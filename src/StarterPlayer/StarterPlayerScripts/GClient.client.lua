@@ -426,10 +426,11 @@ do
 		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(0.24, -0.2, -0.47) * A(0, 0, 30), plain },
 	}, trail = { w = 0.6, life = 0.12, C(255, 110, 200), C(60, 230, 230) } }
 	-- The Crow Caller's crow: two-part wings with fanned feathers that flap from the shoulder (wing = side, hinge =
-	-- the shoulder, amp = how far that part swings, so the tips swing furthest), a tail fan, a crest and glowing eyes.
+	-- the shoulder; the outer half and feathers also bend at the elbow by amp - 1 times as much), a tail fan, a crest
+	-- and glowing eyes.
 	-- The flock circling you and the diving crows are the same bird (special.newCrow).
 	do
-		local body, dark, wing, tip = C(46, 36, 78), C(34, 26, 60), C(78, 62, 128), C(140, 110, 220)
+		local body, dark, wing, tip, quill = C(46, 36, 78), C(34, 26, 60), C(78, 62, 128), C(140, 110, 220), C(40, 30, 72)
 		local bits = {
 			{ "egg", V(0.8, 0.7, 1.7), body },
 			{ "egg", V(0.62, 0.5, 1.2), C(66, 52, 108), 0, N(0, -0.14, 0.05) },
@@ -438,7 +439,7 @@ do
 			{ "egg", V(0.12, 0.08, 0.3), C(200, 140, 50), 0, N(0, 0.06, -1.3) },
 			{ "block", V(0.08, 0.32, 0.26), dark, 0, N(0, 0.55, -0.82) * A(-25, 0, 0) },
 			{ "block", V(0.08, 0.24, 0.22), dark, 0, N(0, 0.5, -0.6) * A(-35, 0, 0) },
-			{ "ball", V(2.3, 2.3, 2.3), C(140, 100, 255), 0.86 },
+			{ "ball", V(1.9, 1.9, 1.9), C(140, 100, 255), 0.88 },
 		}
 		for _, s in ipairs({ -1, 1 }) do
 			table.insert(bits, { "ball", V(0.17, 0.17, 0.17), C(255, 70, 70), 0, N(s * 0.21, 0.32, -1.1) })
@@ -446,9 +447,12 @@ do
 			local hinge = V(s * 0.25, 0.18, 0)
 			table.insert(bits, { "block", V(0.95, 0.08, 0.72), wing, 0, N(s * 0.7, 0.18, -0.05), wing = s, hinge = hinge, amp = 1 })
 			table.insert(bits, { "block", V(0.7, 0.09, 0.2), tip, 0, N(s * 0.75, 0.22, -0.35), wing = s, hinge = hinge, amp = 1 })
-			table.insert(bits, { "block", V(0.8, 0.07, 0.56), wing, 0, N(s * 1.5, 0.18, 0.08), wing = s, hinge = hinge, amp = 1.45 })
+			local elbow = V(s * 1.08, 0.18, 0)
+			table.insert(bits, { "block", V(0.9, 0.07, 0.6), wing, 0, N(s * 1.5, 0.18, 0.08), wing = s, hinge = hinge, elbow = elbow, amp = 1.6 })
 			for k = 0, 3 do
-				table.insert(bits, { "block", V(0.6, 0.05, 0.15), k % 2 == 0 and tip or wing, 0, N(s * 2, 0.18, -0.12 + k * 0.17) * A(0, -s * k * 9, 0), wing = s, hinge = hinge, amp = 1.8 })
+				-- Long dark flight feathers, pale at the tips, fanned back.
+				table.insert(bits, { "block", V(0.78, 0.05, 0.16), quill, 0, N(s * 2.25, 0.18, -0.12 + k * 0.18) * A(0, -s * k * 10, 0), wing = s, hinge = hinge, elbow = elbow, amp = 1.75 })
+				table.insert(bits, { "block", V(0.22, 0.06, 0.17), tip, 0, N(s * 2.25, 0.18, -0.12 + k * 0.18) * A(0, -s * k * 10, 0) * N(s * 0.39, 0, 0), wing = s, hinge = hinge, elbow = elbow, amp = 1.75 })
 			end
 		end
 		for k = -1, 1 do
@@ -462,27 +466,27 @@ do
 	-- tail that stays pointed back the way it came, and throwing sparkles. Its stardust: little twinkling stars.
 	do
 		local bits = {
-			{ "ball", V(0.75, 0.75, 0.75), C(255, 252, 235) },
-			{ "ball", V(1.7, 1.7, 1.7), C(255, 210, 110), 0.72 },
-			{ "cyl", V(0.05, 2.6, 2.6), C(255, 235, 170), 0.55, A(0, 0, 90) },
+			{ "ball", V(0.55, 0.55, 0.55), C(255, 255, 255) },
+			{ "ball", V(1.5, 1.5, 1.5), C(255, 190, 70), 0.84 },
+			{ "cyl", V(0.08, 2.5, 2.5), C(255, 200, 90), 0.45, A(0, 0, 90) },
 			{ "egg", V(0.7, 0.35, 2.6), C(255, 190, 90), 0.55, N(0, 0, 1.6) },
 			{ "egg", V(0.35, 0.2, 3.6), C(255, 240, 200), 0.6, N(0, 0, 2.1) },
 		}
 		for k = 0, 4 do
 			local a = k / 5 * math.pi * 2
 			local dir = Vector3.new(math.sin(a), 0, -math.cos(a))
-			table.insert(bits, { "egg", V(0.36, 0.2, 1.15), C(255, 222, 110), 0, CFrame.lookAt(dir * 0.62, dir * 1.62), turn = 3 })
+			table.insert(bits, { "egg", V(0.38, 0.22, 1.2), C(255, 200, 50), 0, CFrame.lookAt(dir * 0.64, dir * 1.64), turn = 3 })
 			table.insert(bits, { "egg", V(0.14, 0.12, 0.7), C(255, 255, 240), 0, CFrame.lookAt(dir * 0.5 + Vector3.new(0, 0.06, 0), dir * 1.5 + Vector3.new(0, 0.06, 0)), turn = 3 })
 		end
 		bulletLook.styles.starcaller = { r = 0.75, bits = bits, sparkle = { color = C(255, 235, 160), rate = 30 },
 			trail = { w = 1.2, life = 0.35, z = 1, C(255, 230, 140), C(255, 255, 255) } }
 		bulletLook.styles.stardust = { r = 0.45, spin = 9, sway = 0.08, sparkle = { color = C(190, 215, 255), rate = 8 }, bits = {
 			{ "ball", V(0.35, 0.35, 0.35), C(255, 255, 255) },
-			{ "egg", V(0.14, 0.1, 0.95), C(200, 225, 255) },
-			{ "egg", V(0.14, 0.1, 0.95), C(200, 225, 255), 0, A(0, 90, 0) },
+			{ "egg", V(0.15, 0.1, 1.15), C(160, 205, 255) },
+			{ "egg", V(0.15, 0.1, 1.15), C(160, 205, 255), 0, A(0, 90, 0) },
 			{ "egg", V(0.1, 0.08, 0.55), C(255, 255, 255), 0, A(0, 45, 0) },
 			{ "egg", V(0.1, 0.08, 0.55), C(255, 255, 255), 0, A(0, 135, 0) },
-			{ "ball", V(0.9, 0.9, 0.9), C(170, 205, 255), 0.6 },
+			{ "ball", V(0.75, 0.75, 0.75), C(140, 185, 255), 0.78 },
 		}, trail = { w = 0.45, life = 0.3, C(200, 225, 255), C(120, 150, 255) } }
 	end
 	-- A fully charged Soul Charger shot is a skull.
@@ -524,7 +528,7 @@ function bulletLook.build(style, s)
 			weld.C0 = p.CFrame
 			weld.Parent = p
 			bulletLook.movers[root] = bulletLook.movers[root] or {}
-			table.insert(bulletLook.movers[root], { weld = weld, base = weld.C0, side = bit.wing, hinge = CFrame.new((bit.hinge or Vector3.zero) * s), amp = bit.amp or 1, turn = bit.turn })
+			table.insert(bulletLook.movers[root], { weld = weld, base = weld.C0, side = bit.wing, hinge = CFrame.new((bit.hinge or Vector3.zero) * s), elbow = bit.elbow and CFrame.new(bit.elbow * s), amp = bit.amp or 1, turn = bit.turn })
 		else
 			local weld = Instance.new("WeldConstraint")
 			weld.Part0, weld.Part1 = root, p
@@ -624,7 +628,9 @@ end
 -- their angle at time t.
 function bulletLook.animate(root, flap, t)
 	for _, m in ipairs(bulletLook.movers[root] or {}) do
-		if m.side then
+		if m.elbow then
+			m.weld.C0 = m.hinge * CFrame.Angles(0, 0, m.side * flap) * m.hinge:Inverse() * m.elbow * CFrame.Angles(0, 0, m.side * flap * (m.amp - 1)) * m.elbow:Inverse() * m.base
+		elseif m.side then
 			m.weld.C0 = m.hinge * CFrame.Angles(0, 0, m.side * flap * m.amp) * m.hinge:Inverse() * m.base
 		else
 			m.weld.C0 = CFrame.Angles(0, t * m.turn, 0) * m.base

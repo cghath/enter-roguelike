@@ -607,7 +607,7 @@ function bulletLook.place(b, x, z, now)
 	local style = b.style
 	local dx, dz = x - (b.lx or x), z - (b.lz or z)
 	if dx * dx + dz * dz > 1e-6 then b.fx, b.fz = dx, dz end
-	local pos = Vector3.new(x, Y + (b.lift or 0) * math.max(0, 1 - (now - b.t0) / 0.12), z)
+	local pos = Vector3.new(x, Y + (b.lift and b.lift * math.max(0, 1 - (now - (b.born or b.t0)) / 0.12) or 0), z)
 	local cf = (b.fx ~= 0 or b.fz ~= 0) and CFrame.lookAt(pos, pos + Vector3.new(b.fx, 0, b.fz)) or CFrame.new(pos)
 	if style.faceCam then cf = CFrame.lookAt(pos, camera.CFrame.Position) end
 	local age = now - (b.born or b.t0)
@@ -1962,8 +1962,9 @@ local function tryShoot(root, charge)
 	-- A gun's shots leave from its muzzle, aimed from there at your crosshair (a possessed body's from its middle).
 	local origin = root.Position + dir * 1.5
 	local gun = attack.gun and player.Character and player.Character:FindFirstChild("HeldGun")
-	local part, forward = gun and gunFx.muzzle(gun)
-	if part then
+	local part, forward
+	if gun then part, forward = gunFx.muzzle(gun) end -- (not `gun and gunFx.muzzle(gun)`: that keeps only the first result)
+	if part and forward then
 		local tip = part.Position + forward * gunFx.reach(part)
 		local muzzle = Vector3.new(tip.X, root.Position.Y, tip.Z)
 		if ((muzzle - root.Position) * flat).Magnitude < 6.5 then

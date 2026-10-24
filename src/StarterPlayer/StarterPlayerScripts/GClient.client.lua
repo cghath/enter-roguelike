@@ -636,7 +636,7 @@ BulletRemote.OnClientEvent:Connect(function(kind, list)
 			local owner = t[10] and Players:GetPlayerByUserId(t[10])
 			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t[5], life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = t[9],
 				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = owner, kind = t[6] })
-			if owner then shooters[owner] = attack end
+			if owner and not Shared.SPLIT_FORMS[t[6]] then shooters[owner] = attack end
 		end
 		for p, attack in pairs(shooters) do
 			gunFx.shot(p, attack)
@@ -3575,7 +3575,7 @@ RunService.RenderStepped:Connect(function(dt)
 	for _, sp in ipairs(hud.spinners) do
 		local p = sp.base.Position
 		if math.abs(p.X - seen.X) < 160 and math.abs(p.Z - seen.Z) < 160 then
-			sp.model:PivotTo(sp.base * CFrame.Angles(0, t * sp.spin, 0))
+			sp.model:PivotTo(CFrame.new(sp.base.Position) * CFrame.Angles(0, t * sp.spin, 0) * sp.base.Rotation)
 		end
 	end
 

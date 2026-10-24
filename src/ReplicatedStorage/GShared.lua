@@ -101,6 +101,12 @@ Shared.ATTACKS = {
 	seer = { name = "Void beam", cooldown = 0.55, speed = 115, damage = 5, radius = 0.55, angles = { 0 }, pierce = true, color = Color3.fromRGB(190, 110, 255) },
 }
 
+-- The split attacks (a Rose Window's shards, a Starcaller's stardust): shots that come from a hit, not a trigger pull.
+Shared.SPLIT_FORMS = {}
+for _, a in pairs(Shared.ATTACKS) do
+	if a.split then Shared.SPLIT_FORMS[a.split] = true end
+end
+
 -- The Rad Gun's active reload: while it reloads, press reload again while the bar is inside the mark (as a share
 -- of the bar). Each hit in a row multiplies its damage (damage[level + 1], then x1.2 a level past the list), makes
 -- the next reload quicker (reload) and its shots 10% bigger a level (up to 8). A miss, or letting a reload
@@ -289,7 +295,7 @@ Shared.FLOORS = {
 			{ id = "orrery", name = "The Orrery", x = -110, z = -100, w = 64, d = 64, kind = "fight", doors = { "E", "N" },
 				fixed = { { 0, 0, 9 } } }, -- (the great orrery in the middle)
 			{ id = "gallery", name = "Lens Gallery", x = 110, z = -100, w = 64, d = 56, kind = "fight", doors = { "W", "E", "N" } },
-			{ id = "armory", name = "Armory", x = 190, z = -100, w = 36, d = 36, kind = "armory", doors = { "W" }, lockedBy = "starhall" },
+			{ id = "armory", name = "Armory", x = 190, z = -100, w = 36, d = 36, kind = "armory", doors = { "W" }, lockedBy = "gallery" },
 			{ id = "planetarium", name = "Planetarium", x = 0, z = -220, w = 72, d = 72, kind = "fight", doors = { "S", "W", "E", "N" },
 				fixed = { { 0, 0, 7 } } }, -- (the star projector)
 			{ id = "garden", name = "Moon Garden", x = -110, z = -220, w = 64, d = 64, kind = "fight", doors = { "S", "E" },

@@ -33,6 +33,7 @@ tools/
   bridge.py     a local file bridge Studio can read from and write to (127.0.0.1 only)
   export.lua    paste into Studio's command bar to copy every script into src/ through the bridge
 assets/badges/  the badge icons
+docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
 ```
 
 ## Updating the export

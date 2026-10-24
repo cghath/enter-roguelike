@@ -664,7 +664,9 @@ local function nearestPlayer(e)
 	local best, bestD
 	for _, p in ipairs(alivePlayers()) do
 		local root = rootOf(p)
-		if Shared.roomAt(root.Position) == e.room then
+		local r = Shared.roomAt(root.Position)
+		local nearby = (not r or r.kind == "secret") and math.abs(root.Position.X - e.room.x) < e.room.w / 2 + 40 and math.abs(root.Position.Z - e.room.z) < e.room.d / 2 + 40
+		if r == e.room or nearby then
 			local d = ((root.Position - e.pos) * flat).Magnitude
 			if not bestD or d < bestD then best, bestD = root, d end
 		end
@@ -765,7 +767,8 @@ end
 local function updateEnemy(e, dt, now)
 	local target, dist = nearestPlayer(e)
 	if now < e.dazedUntil then
-		-- Dazed: wobbles in place.
+		-- Dazed: wobbles in place (a Void Seer forgets its stare).
+		if e.mode == "stare" then e.mode, e.timer = "walk", 1 end
 		place(e, CFrame.lookAt(e.pos, e.pos + e.face) * CFrame.Angles(0, math.sin(now * 22) * 0.35, 0))
 		return
 	end
@@ -2270,8 +2273,9 @@ local function applyRemix()
 	buildProps(rng)
 	-- Room names follow the swap, so the toasts match what's inside.
 	for f = 1, #Shared.FLOORS do
-		gameState:SetAttribute("RoomName_" .. Shared.floorRoom(f, "armory").id, remix.swap and "Sealed Reliquary" or "Armory")
-		gameState:SetAttribute("RoomName_" .. Shared.floorRoom(f, "reliquary").id, remix.swap and "Armory" or "Reliquary")
+		local arm, rel = Shared.floorRoom(f, "armory"), Shared.floorRoom(f, "reliquary")
+		gameState:SetAttribute("RoomName_" .. arm.id, remix.swap and "Sealed " .. rel.name or arm.name)
+		gameState:SetAttribute("RoomName_" .. rel.id, remix.swap and arm.name or rel.name)
 	end
 end
 
@@ -2335,7 +2339,7 @@ local function startFight(room, trigger)
 	-- Everyone else is pulled into the room, like co-op in Gungeon.
 	for _, p in ipairs(runners()) do
 		local root = rootOf(p)
-		if root and root ~= trigger and Shared.roomAt(root.Position, 2) ~= room then
+		if root and root ~= trigger and Shared.roomAt(root.Position, 2) ~= room and not tower.climbed[p] and Shared.floorAt(root.Position) == room.floor then
 			root.CFrame = trigger.CFrame * CFrame.new(math.random(-3, 3), 0, 3)
 		end
 	end
@@ -2438,6 +2442,7 @@ function cards.take(player, index)
 	player:SetAttribute("Cards", list == "" and id or list .. "," .. id)
 	setWalk(player)
 	fx("cardpick", player.UserId, player.DisplayName, id)
+	if hand.shrine then FxRemote:FireClient(player, "cardsdone") end -- (a shrine's pick has no room waiting on it)
 end
 cards.remote.OnServerEvent:Connect(function(player, index)
 	if type(index) == "number" then cards.take(player, math.floor(index)) end
@@ -3036,6 +3041,17 @@ function tower.pray(p)
 		FxRemote:FireClient(p, "pickup", "The shrine has already answered you")
 		return
 	end
+	if cards.hands[p] then
+		FxRemote:FireClient(p, "pickup", "Finish your card pick first")
+		return
+	end
+	for _, s in ipairs(Shared.SECRETS) do
+		local host = Shared.ROOM_BY_ID[s.to].floor == tower.floor and Shared.ROOM_BY_ID[s.to].base == "shrine" and rooms[s.room]
+		if host and host.status == "fighting" then
+			FxRemote:FireClient(p, "pickup", "The shrine is silent while the fight rages")
+			return
+		end
+	end
 	if p:GetAttribute("MaxHP") <= Shared.SHRINE_COST then
 		FxRemote:FireClient(p, "pickup", "You have no heart to spare")
 		return
@@ -3052,7 +3068,7 @@ function tower.pray(p)
 		table.insert(hand, table.remove(choices, math.random(#choices)))
 	end
 	if #hand == 0 then return end
-	cards.hands[p] = { cards = hand, run = runId }
+	cards.hands[p] = { cards = hand, run = runId, shrine = true }
 	FxRemote:FireClient(p, "cards", hand, Shared.CARD_TIME, "shrine")
 	fx("shrine", p.UserId)
 	local myRun = runId
@@ -3332,7 +3348,7 @@ local function checkRooms()
 	tower.update()
 	for _, room in ipairs(Shared.ROOMS) do
 		local rs = rooms[room.id]
-		if rs.status == "idle" then
+		if rs.status == "idle" and room.floor == tower.floor and not tower.stairs then
 			for _, p in ipairs(alivePlayers()) do
 				local root = rootOf(p)
 				if Shared.roomAt(root.Position, 5) == room then
@@ -3763,7 +3779,8 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 	if attack.lob then
 		-- A lobbed bomb lands where you aimed (dir's length is the distance), up to the attack's range.
 		local land = root.Position + dir.Unit * math.clamp(dir.Magnitude, 6, attack.range)
-		lobBomb(root.Position, Vector3.new(land.X, Y, land.Z), attack.flight, false, attack.damage * (player:GetAttribute("DmgMult") or 1) * (attack.gun and 1 or player:GetAttribute("HostDmg") or 1), attack.blast)
+		local damage = attack.damage + (attack.gun and player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or 0)
+		lobBomb(root.Position, Vector3.new(land.X, Y, land.Z), attack.flight, false, damage * (player:GetAttribute("DmgMult") or 1) * (attack.gun and 1 or player:GetAttribute("HostDmg") or 1), attack.blast)
 		local look = player.Character and player.Character:FindFirstChild("BodyLook")
 		if look then look:SetAttribute("ShotN", (look:GetAttribute("ShotN") or 0) + 1) end
 		return
@@ -4839,7 +4856,7 @@ RunService.Heartbeat:Connect(function(dt)
 			for _, q in ipairs(liveProps) do
 				if not q.dead and math.abs(p.X - q.x) < q.hx + margin and math.abs(p.Z - q.z) < q.hz + margin then
 					enemyBullets[id] = nil
-					if q.kind ~= "barrel" and q.kind ~= "bell" then damageProp(q, Shared.PROP_ENEMY_HIT) end -- (it's for you to set those off)
+					if q.kind ~= "barrel" and q.kind ~= "bell" and q.kind ~= "orb" then damageProp(q, Shared.PROP_ENEMY_HIT) end -- (it's for you to set those off)
 					break
 				end
 			end

@@ -638,6 +638,34 @@ function bulletLook.animate(root, flap, t)
 	end
 end
 
+-- A gun's look in a cosmetic trail's colours (Shared.TRAILS): its first bit takes the core colour and its other glowing
+-- bits the glow colour (dark, non-glowing bits such as eyes keep theirs), and the streak behind it fades to the tail
+-- colour. Made once per look and trail; Prism makes eight, one per hue, and each shot takes the next.
+bulletLook.skins, bulletLook.hue = {}, 0
+function bulletLook.skin(style, c)
+	local hue
+	if c.rainbow then
+		bulletLook.hue = (bulletLook.hue + 1) % 8
+		hue = bulletLook.hue
+	end
+	local key = tostring(style) .. c.id .. (hue or "")
+	if bulletLook.skins[key] then return bulletLook.skins[key] end
+	local core, glow, tail = c.core, c.glow, c.tail
+	if hue then core, glow, tail = Color3.fromHSV(hue / 8, 0.25, 1), Color3.fromHSV(hue / 8, 0.9, 1), Color3.fromHSV(hue / 8, 1, 0.6) end
+	local skin = table.clone(style)
+	skin.bits = {}
+	for i, bit in ipairs(style.bits) do
+		local copy = table.clone(bit)
+		if not bit[6] then copy[3] = i == 1 and core or glow end
+		table.insert(skin.bits, copy)
+	end
+	local t = style.trail
+	skin.trail = { w = t and t.w or style.r * 1.2, life = t and t.life or 0.12, z = t and t.z, fade = t and t.fade, core:Lerp(glow, 0.5), tail }
+	if c.sparkle then skin.sparkle = { color = glow, rate = c.sparkle } end
+	bulletLook.skins[key] = skin
+	return skin
+end
+
 local function addBullet(b)
 	local p
 	local bone = b.boomerang and ReplicatedStorage:FindFirstChild("GunModels") and ReplicatedStorage.GunModels:FindFirstChild("boomerang")
@@ -657,6 +685,9 @@ local function addBullet(b)
 	if style then
 		if style.charged and b.radius >= style.r * 1.8 then style = style.charged end
 		if style.cool and b.owner and (b.owner:GetAttribute("RadLevel") or 0) >= 4 then style = style.cool end
+		-- The shooter's trail, on gun shots (not a possessed body's, and never the Crow Caller's birds).
+		local trail = b.owner and Shared.COSMETIC_BY_ID[b.owner:GetAttribute("Trail") or ""]
+		if trail and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and not style.flap then style = bulletLook.skin(style, trail) end
 		bulletLook.give(b, style)
 		b.lx, b.lz = b.x, b.z
 		table.insert(bullets, b)
@@ -775,6 +806,87 @@ end
 --   and one or two that hit the screen itself: a starburst crack for hard things, a splat of dust with chips
 --   sliding down for soft ones, with a jolt.
 local shakeUntil = 0
+
+-- Possession effects (Shared.POSSESS_FX), played over the usual purple ring when someone takes a body.
+local cosmetic = {}
+function cosmetic.bit(size, cf, color, shape)
+	return make("Part", { Shape = shape or Enum.PartType.Block, Size = size, CFrame = cf, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+		Material = Enum.Material.Neon, Color = color }, fxFolder)
+end
+function cosmetic.fade(p, seconds, goal, style)
+	goal.Transparency = goal.Transparency or 1
+	TweenService:Create(p, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goal):Play()
+	task.delay(seconds, function() p:Destroy() end)
+end
+function cosmetic.possess(id, pos)
+	local base = Vector3.new(pos.X, Y, pos.Z)
+	if id == "bats" then
+		-- Bats fly out and up, flapping (their wings narrow and widen).
+		local bats = {}
+		for _ = 1, 14 do
+			local a = math.random() * math.pi * 2
+			local goal = base + Vector3.new(math.cos(a) * (6 + math.random() * 6), 4 + math.random() * 6, math.sin(a) * (6 + math.random() * 6))
+			local bat = cosmetic.bit(Vector3.new(1.4, 0.15, 0.6), CFrame.lookAt(base, goal), Color3.fromRGB(45, 20, 70))
+			cosmetic.fade(bat, 0.8, { CFrame = CFrame.lookAt(goal, goal + (goal - base)) })
+			table.insert(bats, bat)
+		end
+		task.spawn(function()
+			local t0 = os.clock()
+			while os.clock() - t0 < 0.8 do
+				for i, bat in ipairs(bats) do
+					if bat.Parent then bat.Size = Vector3.new(0.3 + math.abs(math.sin((os.clock() - t0) * 28 + i)) * 1.3, 0.15, 0.6) end
+				end
+				task.wait()
+			end
+		end)
+		playSound("caw", 2.4)
+	elseif id == "lightning" then
+		-- A jagged bolt from the sky onto the body, and a flash.
+		local top = base + Vector3.new(math.random(-4, 4), 45, math.random(-4, 4))
+		local prev = top
+		for k = 1, 7 do
+			local nxt = k == 7 and base or top:Lerp(base, k / 7) + Vector3.new(math.random(-25, 25) / 10, 0, math.random(-25, 25) / 10)
+			cosmetic.fade(cosmetic.bit(Vector3.new(0.4, 0.4, (nxt - prev).Magnitude), CFrame.lookAt((prev + nxt) / 2, nxt), Color3.fromRGB(205, 230, 255)), 0.35, {})
+			prev = nxt
+		end
+		local flash = cosmetic.bit(Vector3.one * 2, CFrame.new(base), WHITE, Enum.PartType.Ball)
+		make("PointLight", { Color = Color3.fromRGB(190, 220, 255), Brightness = 6, Range = 30 }, flash)
+		cosmetic.fade(flash, 0.3, { Size = Vector3.one * 9 })
+		ring(base, 12, Color3.fromRGB(170, 210, 255), 0.4)
+		playSound("blank", 0.45)
+		shakeUntil = math.max(shakeUntil, os.clock() + 0.2)
+	elseif id == "vortex" then
+		-- Souls spiral in from all around and burst into the body.
+		local motes = {}
+		for _ = 1, 12 do
+			table.insert(motes, cosmetic.bit(Vector3.one * 0.7, CFrame.new(base), Color3.fromRGB(150, 255, 230), Enum.PartType.Ball))
+		end
+		ring(base, 11, Color3.fromRGB(190, 110, 255), 0.7)
+		task.spawn(function()
+			local t0 = os.clock()
+			while os.clock() - t0 < 0.65 do
+				local k = (os.clock() - t0) / 0.65
+				for i, m in ipairs(motes) do
+					local a = i / #motes * math.pi * 2 + k * 9
+					m.CFrame = CFrame.new(base + Vector3.new(math.cos(a) * 11 * (1 - k), 1 + k * 2, math.sin(a) * 11 * (1 - k)))
+				end
+				task.wait()
+			end
+			for _, m in ipairs(motes) do m:Destroy() end
+			burst(base + Vector3.new(0, 2, 0), Color3.fromRGB(200, 130, 255), 12, 0.5)
+		end)
+		playSound("possess", 0.8)
+	elseif id == "embers" then
+		-- Embers swirl up out of the body.
+		for _ = 1, 24 do
+			local e = cosmetic.bit(Vector3.one * (0.25 + math.random() * 0.3), CFrame.new(base + Vector3.new(math.random(-20, 20) / 10, 0, math.random(-20, 20) / 10)),
+				math.random() < 0.5 and Color3.fromRGB(255, 140, 40) or Color3.fromRGB(255, 215, 90))
+			local goal = e.Position + Vector3.new(math.random(-40, 40) / 10, 6 + math.random() * 6, math.random(-40, 40) / 10)
+			cosmetic.fade(e, 0.8 + math.random() * 0.5, { CFrame = CFrame.new(goal) * CFrame.Angles(math.random() * 3, math.random() * 3, 0), Size = Vector3.one * 0.1 })
+		end
+		ring(base, 9, Color3.fromRGB(255, 150, 50), 0.45)
+	end
+end
 local debris = {
 	PROFILES = {
 		wood = { shapes = { "splinter", "plank", "chip", "splinter" }, material = Enum.Material.WoodPlanks, fly = 7, floor = 10, dust = Color3.fromRGB(150, 120, 90) },
@@ -1030,7 +1142,7 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- watching; in the lobby only these personal ones get through.
 local lob = {
 	watch = { on = false, index = 1 },
-	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true },
+	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, tipthanks = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
 function lob.involved()
@@ -1191,6 +1303,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "possess" then
 		ring(a, 8, PURPLE, 0.5)
 		playSound("possess")
+		local who = Players:GetPlayerByUserId(b or 0)
+		if who then cosmetic.possess(who:GetAttribute("PossessFx"), a) end
 		if b == player.UserId then hud.showToast("You possessed a " .. c .. "!", PURPLE, 1.6) end
 	elseif kind == "nopossess" then
 		hud.showToast("Shoot an enemy until it glows purple, then possess it up close", PURPLE, 2.2)
@@ -1364,6 +1478,12 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("victory", 1.3)
 	elseif kind == "soul" then
 		playSound("soul", 2 + math.random() * 0.8)
+	elseif kind == "bought" then
+		hud.showToast("Thank you! It's yours: equip it in the STYLE panel", GOLD, 4)
+		playSound("victory", 1.4)
+	elseif kind == "tipthanks" then
+		hud.showToast("Thank you so much for the tip! ♥", GOLD, 4)
+		playSound("victory", 1.4)
 	elseif kind == "tierwin" then
 		-- (a: the tier just beaten; b: the tier it unlocked, if any)
 		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The tower is yours."), GOLD, 6)
@@ -3035,6 +3155,138 @@ task.spawn(function()
 		task.wait(0.25)
 	end
 end)
+
+-- The Style panel ------------------------------------------------------------------------------------------------
+-- Cosmetics (looks only): bullet trails and possession effects to equip, buy as Game Passes or earn with trophies,
+-- plus VIP and the tip jar. Opened from the STYLE button or C, in the lobby.
+local wardrobe = { open = false, cards = {} }
+local MarketplaceService = game:GetService("MarketplaceService")
+wardrobe.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 60, 1, -84), Size = UDim2.new(0, 88, 0, 32), BackgroundColor3 = Color3.fromRGB(150, 100, 30), Text = "STYLE [C]", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
+round(wardrobe.button, 8)
+make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, wardrobe.button)
+wardrobe.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0.9, 0, 0.84, 0), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+round(wardrobe.panel, 14)
+make("UIStroke", { Color = GOLD, Thickness = 2 }, wardrobe.panel)
+make("UISizeConstraint", { MaxSize = Vector2.new(880, 600) }, wardrobe.panel)
+text(wardrobe.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.5, 0, 0, 30), Text = "STYLE", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+wardrobe.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, wardrobe.panel)
+round(wardrobe.close, 8)
+wardrobe.list = make("ScrollingFrame", { Position = UDim2.new(0, 14, 0, 50), Size = UDim2.new(1, -28, 1, -64), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6,
+	AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 41 }, wardrobe.panel)
+make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, wardrobe.list)
+
+-- A section: its heading, then a grid of cards.
+function wardrobe.section(order, title, note)
+	text(wardrobe.list, { LayoutOrder = order, Size = UDim2.new(1, -8, 0, 24), Text = title .. (note and ("   <font color=\"#a89cb8\" size=\"14\">" .. note .. "</font>") or ""), RichText = true, Font = Enum.Font.GothamBlack, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+	local grid = make("Frame", { LayoutOrder = order + 1, Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 41 }, wardrobe.list)
+	make("UIGridLayout", { CellSize = UDim2.new(0, 156, 0, 150), CellPadding = UDim2.new(0, 10, 0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	return grid
+end
+-- A card: a picture (a colour swatch for a trail, an icon otherwise), the name, a line about it, and a button.
+function wardrobe.card(grid, order, item, kind)
+	local card = make("Frame", { LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(48, 40, 64), ZIndex = 42 }, grid)
+	round(card, 10)
+	local stroke = make("UIStroke", { Color = Color3.fromRGB(90, 75, 120), Thickness = 2 }, card)
+	local pic = make("Frame", { Position = UDim2.new(0, 8, 0, 8), Size = UDim2.new(1, -16, 0, 34), BackgroundColor3 = WHITE, ZIndex = 43 }, card)
+	round(pic, 8)
+	if kind == "trail" then
+		local seq = item.rainbow and ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromHSV(0, 0.9, 1)), ColorSequenceKeypoint.new(0.25, Color3.fromHSV(0.17, 0.9, 1)), ColorSequenceKeypoint.new(0.5, Color3.fromHSV(0.4, 0.9, 1)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromHSV(0.62, 0.9, 1)), ColorSequenceKeypoint.new(1, Color3.fromHSV(0.83, 0.9, 1)) })
+			or ColorSequence.new({ ColorSequenceKeypoint.new(0, item.tail), ColorSequenceKeypoint.new(0.6, item.glow), ColorSequenceKeypoint.new(1, item.core) })
+		make("UIGradient", { Color = seq }, pic)
+	else
+		pic.BackgroundColor3 = Color3.fromRGB(30, 24, 42)
+		text(pic, { Size = UDim2.fromScale(1, 1), Text = item.icon or "★", Font = Enum.Font.GothamBlack, ZIndex = 44 })
+	end
+	text(card, { Position = UDim2.new(0, 8, 0, 46), Size = UDim2.new(1, -16, 0, 20), Text = item.name, Font = Enum.Font.GothamBlack, TextColor3 = WHITE, ZIndex = 43 })
+	text(card, { Position = UDim2.new(0, 8, 0, 68), Size = UDim2.new(1, -16, 0, 34), Text = item.desc, TextWrapped = true, TextScaled = false, TextSize = 12, Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(190, 180, 205), TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 43 })
+	local button = make("TextButton", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.new(1, -16, 0, 30), Text = "", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 43 }, card)
+	round(button, 8)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, button)
+	local entry = { item = item, kind = kind, button = button, stroke = stroke }
+	button.Activated:Connect(function() wardrobe.press(entry) end)
+	table.insert(wardrobe.cards, entry)
+end
+do
+	local trails = wardrobe.section(1, "BULLET TRAILS", "your shots, as everyone sees them")
+	for i, t in ipairs(Shared.TRAILS) do wardrobe.card(trails, i, t, "trail") end
+	local possess = wardrobe.section(3, "POSSESSION EFFECTS", "when you take a body")
+	for i, t in ipairs(Shared.POSSESS_FX) do wardrobe.card(possess, i, t, "possess") end
+	local extras = wardrobe.section(5, "VIP & SUPPORT")
+	wardrobe.card(extras, 1, { name = Shared.VIP.name, desc = Shared.VIP.desc, icon = "★" }, "vip")
+	wardrobe.card(extras, 2, { name = Shared.TIP.name, desc = Shared.TIP.desc, icon = "♥" }, "tip")
+end
+
+-- What each card's button says and does, from what you own and have on.
+function wardrobe.state(entry)
+	local item, kind = entry.item, entry.kind
+	local owned = {}
+	for id in string.gmatch(player:GetAttribute("Owned") or "", "[^,]+") do owned[id] = true end
+	local vip = player:GetAttribute("VIP") == true
+	if kind == "vip" then
+		if vip then return "YOU'RE VIP", GOLD end
+		return Shared.VIP.pass ~= 0 and ("R$ " .. Shared.VIP.robux) or "COMING SOON", Color3.fromRGB(60, 140, 80), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass
+	elseif kind == "tip" then
+		return Shared.TIP.product ~= 0 and ("TIP R$ " .. Shared.TIP.robux) or "COMING SOON", Color3.fromRGB(170, 70, 110), Shared.TIP.product ~= 0 and "tip" or nil
+	end
+	local on = player:GetAttribute(kind == "trail" and "Trail" or "PossessFx") == item.id
+	if on then return "EQUIPPED", Color3.fromRGB(150, 100, 30), "unequip" end
+	if owned[item.id] then return "EQUIP", Color3.fromRGB(90, 70, 150), "equip" end
+	if item.earn then return item.how, Color3.fromRGB(70, 62, 86) end
+	if item.vip then return "WITH VIP", Color3.fromRGB(70, 62, 86), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass end
+	if item.pass == 0 then return "COMING SOON", Color3.fromRGB(70, 62, 86) end
+	return "R$ " .. item.robux, Color3.fromRGB(60, 140, 80), "buy", item.pass
+end
+function wardrobe.refresh()
+	for _, entry in ipairs(wardrobe.cards) do
+		local label, color = wardrobe.state(entry)
+		entry.button.Text = label
+		entry.button.BackgroundColor3 = color
+		entry.stroke.Color = label == "EQUIPPED" and GOLD or Color3.fromRGB(90, 75, 120)
+	end
+end
+function wardrobe.press(entry)
+	local _, _, action, pass = wardrobe.state(entry)
+	local slot = entry.kind == "trail" and "trail" or "possess"
+	if action == "equip" then
+		remotes:WaitForChild("Style"):FireServer(slot, entry.item.id)
+	elseif action == "unequip" then
+		remotes:WaitForChild("Style"):FireServer(slot, nil)
+	elseif action == "buy" then
+		MarketplaceService:PromptGamePassPurchase(player, pass)
+	elseif action == "tip" then
+		MarketplaceService:PromptProductPurchase(player, Shared.TIP.product)
+	end
+	playSound("pickup", 1.8)
+end
+function wardrobe.toggle(on)
+	wardrobe.open = on and not player:GetAttribute("InRun")
+	wardrobe.panel.Visible = wardrobe.open
+	if wardrobe.open then
+		book.toggle(false)
+		wardrobe.refresh()
+		playSound("pickup", 1.8)
+	end
+end
+wardrobe.button.Activated:Connect(function() wardrobe.toggle(not wardrobe.open) end)
+wardrobe.close.Activated:Connect(function() wardrobe.toggle(false) end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.C then wardrobe.toggle(not wardrobe.open) end
+end)
+for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "VIP" }) do
+	player:GetAttributeChangedSignal(attr):Connect(function()
+		if wardrobe.open then wardrobe.refresh() end
+	end)
+end
+-- VIPs get a gold tag in chat.
+game:GetService("TextChatService").OnIncomingMessage = function(message)
+	local who = message.TextSource and Players:GetPlayerByUserId(message.TextSource.UserId)
+	if who and who:GetAttribute("VIP") then
+		local props = Instance.new("TextChatMessageProperties")
+		props.PrefixText = '<font color="#FFD24A">[VIP]</font> ' .. message.PrefixText
+		return props
+	end
+end
 player:GetAttributeChangedSignal("Guns"):Connect(function()
 	if book.open then
 		book.refreshTiles()
@@ -3502,6 +3754,8 @@ RunService.RenderStepped:Connect(function(dt)
 	touch.ui.Visible = touch.active and inRun
 	book.button.Visible = not (inRun and touch.active)
 	music.button.Visible = book.button.Visible
+	wardrobe.button.Visible = not inRun
+	if inRun and wardrobe.open then wardrobe.toggle(false) end
 	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
 	if humanoid then
 		humanoid.UseJumpPower = true

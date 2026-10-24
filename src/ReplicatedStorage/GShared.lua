@@ -899,6 +899,41 @@ Shared.DIFFICULTY = {
 		desc = "Far tougher enemies, many more, much faster bullets. Souls x2", trophy = "Beat the Eclipse on Nightmare" },
 }
 
+-- Cosmetics: looks only, never power. Most are Game Passes: pass is its number from the Creator Hub (0 = not made yet,
+-- so the Style panel shows it as coming soon) and robux the price the panel shows (set the same price on the Hub). A
+-- few are earned instead (earn = the saved key of the trophy that unlocks it; how = what to do), and Regal comes with
+-- VIP. The tip jar is a Developer Product, since it can be bought again and again.
+Shared.VIP = { name = "VIP", pass = 0, robux = 199, desc = "A gold VIP tag over your head and in chat, plus the Regal trail" }
+Shared.TIP = { name = "Tip jar", product = 0, robux = 25, desc = "A thank-you to the developer. Nothing in the game changes" }
+-- Trails recolour your shots for everyone: core is a shot's bright centre, glow the rest of it, and the streak behind
+-- it fades to tail.
+Shared.TRAILS = {
+	{ id = "ghostfire", name = "Ghostfire", pass = 0, robux = 49, desc = "Green soul-flame",
+		core = Color3.fromRGB(225, 255, 230), glow = Color3.fromRGB(60, 255, 120), tail = Color3.fromRGB(20, 150, 70) },
+	{ id = "bloodmoon", name = "Blood Moon", pass = 0, robux = 49, desc = "Deep red, trailing dark",
+		core = Color3.fromRGB(255, 215, 205), glow = Color3.fromRGB(210, 25, 45), tail = Color3.fromRGB(80, 0, 15) },
+	{ id = "starlight", name = "Starlight", pass = 0, robux = 79, desc = "White-gold, shedding sparkles", sparkle = 14,
+		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(255, 225, 140), tail = Color3.fromRGB(140, 170, 255) },
+	{ id = "prism", name = "Prism", pass = 0, robux = 99, desc = "Every shot a new colour of the rainbow", rainbow = true },
+	{ id = "regal", name = "Regal", vip = true, desc = "Gold and glittering", sparkle = 10,
+		core = Color3.fromRGB(255, 250, 225), glow = Color3.fromRGB(255, 195, 50), tail = Color3.fromRGB(190, 110, 10) },
+	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Earn the Master Round", desc = "Silver-white",
+		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(200, 230, 255), tail = Color3.fromRGB(110, 150, 255) },
+	{ id = "nightmare", name = "Nightmare", earn = "beat_nightmare", how = "Conquer Nightmare", desc = "Crimson and black",
+		core = Color3.fromRGB(255, 130, 150), glow = Color3.fromRGB(150, 0, 40), tail = Color3.fromRGB(25, 0, 10) },
+}
+-- Possession effects play when you take a body, over the usual purple ring. icon is the Style panel's picture.
+Shared.POSSESS_FX = {
+	{ id = "bats", name = "Bat Swarm", pass = 0, robux = 79, icon = "🦇", desc = "Bats burst out as you take the body" },
+	{ id = "lightning", name = "Lightning Strike", pass = 0, robux = 99, icon = "⚡", desc = "A bolt from above and a flash" },
+	{ id = "vortex", name = "Soul Vortex", pass = 0, robux = 149, icon = "🌀", desc = "Souls spiral into the body" },
+	{ id = "embers", name = "Embers", earn = "beat_hard", how = "Conquer Hard", icon = "🔥", desc = "A burst of rising embers" },
+}
+Shared.COSMETIC_BY_ID = {}
+for _, list in ipairs({ Shared.TRAILS, Shared.POSSESS_FX }) do
+	for _, c in ipairs(list) do Shared.COSMETIC_BY_ID[c.id] = c end
+end
+
 -- Music: the lobby's track, a hype track for each floor and one for each boss fight. All are licensed APM Music tracks
 -- from the Creator Store; to swap one, change its id.
 Shared.MUSIC = {

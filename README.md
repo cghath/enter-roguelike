@@ -18,6 +18,9 @@ Floor guns are found on their floor first (chests and the Armory), then go on sa
 Runs come in three difficulty tiers, picked at the normal portal: Normal, Hard and Nightmare (Shared.DIFFICULTY).
 Beating the Eclipse on a tier unlocks the next one and earns its trophy in the Hall of Souls. Harder tiers have
 tougher, more numerous enemies and faster bullets, and drop more souls. The daily is always Normal.
+Cosmetics (looks only) live in the STYLE panel: bullet trails and possession effects, sold as Game Passes or
+earned with trophies, plus a VIP pass and a tip jar (Shared.TRAILS, Shared.POSSESS_FX, Shared.VIP, Shared.TIP;
+a pass number of 0 shows as coming soon).
 Each floor has its own music track and each boss fight its own (Shared.MUSIC in GShared; the ♪ button or M mutes it).
 Floors 2 and 3 each hide two secrets: a cracked wall a ward or blast breaks open, plus a hidden lever (floor 2) or
 three floor stars to stand on (floor 3).

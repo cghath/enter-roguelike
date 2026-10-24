@@ -53,6 +53,7 @@ local START_SPOT = CFrame.new(0, 4, 6)
 -- The tower (Shared.FLOORS): the floor the run is on, plus the stairs, landing and merchant between floors
 -- (see the Tower section).
 local tower = { floor = 1, tier = 1 } -- (tier: the run's Shared.DIFFICULTY)
+local shop = { passes = {} } -- cosmetics: the Game Passes each player owns, and the rules (see Cosmetics)
 
 local rooms = {} -- room id -> { status = "idle" | "fighting" | "cleared", wave, spawning }
 local enemies = {} -- every live enemy
@@ -266,6 +267,7 @@ local function syncProfile(player)
 	local today = Shared.today()
 	player:SetAttribute("DailyStreak", (p.dailyDay or 0) >= today - 1 and (p.streak or 0) or 0)
 	player:SetAttribute("DailyDone", p.dailyDay == today)
+	if shop.refresh then shop.refresh(player) end
 end
 
 local saveProfile -- (below)
@@ -318,6 +320,8 @@ local function loadProfile(player)
 				if type(data.start) == "string" and p.guns[data.start] and Shared.canStartWith(data.start) then p.start = data.start end
 				p.dailyDay = tonumber(data.dailyDay) or 0
 				p.streak = tonumber(data.streak) or 0
+				p.trail = type(data.trail) == "string" and data.trail or nil
+				p.possess = type(data.possess) == "string" and data.possess or nil
 			end
 		else
 			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
@@ -354,7 +358,8 @@ function saveProfile(player, final)
 		if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
 			p.dirty = false
 			local release = p.final
-			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0 }
+			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
+				trail = p.trail, possess = p.possess }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)
@@ -4123,6 +4128,121 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 		if boss then killEnemy(boss) end
 	end
 end)
+
+-- Cosmetics -------------------------------------------------------------------------------------------------------
+-- Looks only (Shared.TRAILS, Shared.POSSESS_FX, Shared.VIP). Roblox is asked which Game Passes you own when you
+-- join and after a purchase; trophies and VIP unlock the rest. Your screen reads your Owned list, and everyone's
+-- screen reads the equipped Trail and PossessFx (and VIP) from player attributes. What you equip is saved.
+shop.market = game:GetService("MarketplaceService")
+shop.remote = remote("Style")
+function shop.owns(player, c)
+	local p, passes = profiles[player], shop.passes[player]
+	if c.earn then return p ~= nil and p.seen[c.earn] == true end
+	if c.vip then return passes ~= nil and passes[Shared.VIP.pass] == true end
+	return passes ~= nil and c.pass ~= 0 and passes[c.pass] == true
+end
+function shop.refresh(player)
+	local p = profiles[player]
+	if not p then return end
+	local passes = shop.passes[player]
+	local owned = {}
+	for id, c in pairs(Shared.COSMETIC_BY_ID) do
+		if shop.owns(player, c) then table.insert(owned, id) end
+	end
+	table.sort(owned)
+	player:SetAttribute("Owned", table.concat(owned, ","))
+	player:SetAttribute("VIP", passes ~= nil and passes[Shared.VIP.pass] == true or nil)
+	for slot, attr in pairs({ trail = "Trail", possess = "PossessFx" }) do
+		local id = p[slot]
+		local ok = id ~= nil and Shared.COSMETIC_BY_ID[id] ~= nil and shop.owns(player, Shared.COSMETIC_BY_ID[id])
+		-- (Something no longer owned, say a refunded pass, comes off, but only once Roblox has surely answered.)
+		if id and not ok and passes and not passes.unsure then
+			p[slot] = nil
+			p.dirty = true
+		end
+		player:SetAttribute(attr, ok and id or nil)
+	end
+	shop.tag(player)
+end
+-- VIP's gold tag over your head.
+function shop.tag(player)
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	if not head then return end
+	local tag = head:FindFirstChild("VipTag")
+	if player:GetAttribute("VIP") and not tag then
+		tag = Instance.new("BillboardGui")
+		tag.Name = "VipTag"
+		tag.Size = UDim2.new(4, 0, 1, 0)
+		tag.StudsOffset = Vector3.new(0, 2.6, 0)
+		tag.LightInfluence = 0
+		tag.MaxDistance = 150
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = Color3.fromRGB(255, 210, 74)
+		label.TextStrokeTransparency = 0.3
+		label.Text = "★ VIP"
+		label.Parent = tag
+		tag.Parent = head
+	elseif tag and not player:GetAttribute("VIP") then
+		tag:Destroy()
+	end
+end
+function shop.checkPasses(player)
+	local owned = {}
+	local ids = { Shared.VIP.pass }
+	for _, c in pairs(Shared.COSMETIC_BY_ID) do
+		if c.pass then table.insert(ids, c.pass) end
+	end
+	for _, id in ipairs(ids) do
+		if id ~= 0 then
+			local ok, has = pcall(function() return shop.market:UserOwnsGamePassAsync(player.UserId, id) end)
+			if not ok then owned.unsure = true elseif has then owned[id] = true end
+		end
+	end
+	if not player.Parent then return end
+	shop.passes[player] = owned
+	shop.refresh(player)
+end
+-- Equip one you own (or nil to take it off).
+shop.remote.OnServerEvent:Connect(function(player, slot, id)
+	local p = profiles[player]
+	if not p or (slot ~= "trail" and slot ~= "possess") then return end
+	if id ~= nil then
+		local c = type(id) == "string" and Shared.COSMETIC_BY_ID[id]
+		if not c or not table.find(slot == "trail" and Shared.TRAILS or Shared.POSSESS_FX, c) or not shop.owns(player, c) then return end
+	end
+	p[slot] = id
+	p.dirty = true
+	shop.refresh(player)
+end)
+shop.market.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
+	if not bought then return end
+	local passes = shop.passes[player]
+	if passes then passes[passId] = true end
+	shop.refresh(player)
+	FxRemote:FireClient(player, "bought")
+end)
+-- The tip jar: nothing to hand over, just thanks.
+shop.market.ProcessReceipt = function(info)
+	if Shared.TIP.product ~= 0 and info.ProductId == Shared.TIP.product then
+		local player = Players:GetPlayerByUserId(info.PlayerId)
+		if player then FxRemote:FireClient(player, "tipthanks") end
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	return Enum.ProductPurchaseDecision.NotProcessedYet
+end
+Players.PlayerAdded:Connect(function(player)
+	task.spawn(shop.checkPasses, player)
+	player.CharacterAdded:Connect(function(char)
+		char:WaitForChild("Head", 5)
+		shop.tag(player)
+	end)
+end)
+Players.PlayerRemoving:Connect(function(player) shop.passes[player] = nil end)
+for _, player in ipairs(Players:GetPlayers()) do task.spawn(shop.checkPasses, player) end
 
 Players.PlayerAdded:Connect(function(player)
 	if RunService:IsStudio() or DEV_USERS[player.UserId] or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then player:SetAttribute("Dev", true) end

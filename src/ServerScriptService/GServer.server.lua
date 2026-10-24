@@ -52,7 +52,7 @@ local flat = Vector3.new(1, 0, 1)
 local START_SPOT = CFrame.new(0, 4, 6)
 -- The tower (Shared.FLOORS): the floor the run is on, plus the stairs, landing and merchant between floors
 -- (see the Tower section).
-local tower = { floor = 1 }
+local tower = { floor = 1, tier = 1 } -- (tier: the run's Shared.DIFFICULTY)
 
 local rooms = {} -- room id -> { status = "idle" | "fighting" | "cleared", wave, spawning }
 local enemies = {} -- every live enemy
@@ -164,6 +164,9 @@ local BADGES = {
 	buddy = 4042679031578468, -- "Buddy System": beat the Keeper with a Roblox friend in your run
 	streak = 56789648254897, -- "Night Owl": beat the daily 7 days in a row
 	collector = 0, -- "Hall of Souls": fill the whole Bestiary
+	normal = 0, -- "Tower Conquered": beat the Eclipse
+	hard = 0, -- "Hard Conquered": beat the Eclipse on Hard
+	nightmare = 0, -- "Nightmare Conquered": beat the Eclipse on Nightmare
 }
 local BadgeService = game:GetService("BadgeService")
 local function awardBadge(player, key)
@@ -624,7 +627,7 @@ local function spawnEnemy(kind, room, pos, golden)
 	local scale = 1 + 0.35 * math.max(0, crew - 1)
 	local e = {
 		kind = kind, def = def, model = model, pos = pos, room = room, radius = def.radius,
-		hp = def.hp * scale * Shared.FLOORS[room.floor].hp, timer = 1 + math.random() * 1.2, mode = "walk", modeT = 0,
+		hp = def.hp * scale * Shared.FLOORS[room.floor].hp * Shared.DIFFICULTY[tower.tier].hp, timer = 1 + math.random() * 1.2, mode = "walk", modeT = 0,
 		strafe = math.random() < 0.5 and 1 or -1, face = Vector3.new(0, 0, 1), dazedUntil = 0,
 	}
 	e.max = e.hp
@@ -714,6 +717,7 @@ end
 -- Fires an enemy bullet. w (radians a second) makes it curve.
 local function enemyShot(x, z, angle, speed, w)
 	if twistIs("storm") then speed *= 1.3 end
+	speed *= Shared.DIFFICULTY[tower.tier].speed
 	nextBulletId += 1
 	local a = math.rad(angle)
 	local b = { id = nextBulletId, x = x, z = z, vx = math.sin(a) * speed, vz = -math.cos(a) * speed, w = w, t0 = workspace:GetServerTimeNow() }
@@ -835,6 +839,7 @@ local function lobBomb(from, to, flight, byEnemy, damage, blast)
 end
 
 local function updateEnemy(e, dt, now)
+	local fire = dt * Shared.DIFFICULTY[tower.tier].fire
 	local target, dist = nearestPlayer(e)
 	if now < e.dazedUntil then
 		-- Dazed: wobbles in place (a Void Seer forgets its stare).
@@ -861,7 +866,7 @@ local function updateEnemy(e, dt, now)
 			want = Vector3.new(-toT.Z, 0, toT.X) * e.strafe
 		end
 		step(e, want, e.def.speed, dt)
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 1.6 + math.random() * 0.7
 			if math.random() < 0.3 then e.strafe = -e.strafe end
@@ -877,7 +882,7 @@ local function updateEnemy(e, dt, now)
 			e.wander = Vector3.new(math.cos(a), 0, math.sin(a))
 		end
 		step(e, e.wander, e.def.speed, dt)
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 2.6
 			e.ring = (e.ring or 0) + 22.5
@@ -890,7 +895,7 @@ local function updateEnemy(e, dt, now)
 		-- Walks at you, winds up, charges, then blasts a spread.
 		if e.mode == "walk" then
 			step(e, toT, e.def.speed, dt)
-			e.timer -= dt
+			e.timer -= fire
 			if e.timer <= 0 and dist < 30 then
 				e.mode = "windup"
 				e.modeT = 0.6
@@ -929,7 +934,7 @@ local function updateEnemy(e, dt, now)
 		-- Keeps back and lobs bone-bombs where you're heading.
 		local want = dist > 24 and toT or dist < 14 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe
 		step(e, want, e.def.speed, dt)
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 2.6 + math.random() * 0.8
 			if math.random() < 0.4 then e.strafe = -e.strafe end
@@ -940,7 +945,7 @@ local function updateEnemy(e, dt, now)
 	elseif e.kind == "banshee" then
 		-- Circles you, then blinks somewhere new and fires three slow wails; the outer two curve inward.
 		step(e, Vector3.new(-toT.Z, 0, toT.X) * e.strafe + (dist > 20 and toT.Unit or Vector3.zero), e.def.speed, dt)
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 2.8 + math.random() * 0.8
 			local from = e.pos
@@ -974,7 +979,7 @@ local function updateEnemy(e, dt, now)
 		local turn = math.clamp(math.atan2(cur:Cross(want).Y, cur:Dot(want)), -rate * dt, rate * dt)
 		e.shieldFace = (CFrame.Angles(0, turn, 0) * cur).Unit
 		if dist > 9 then step(e, toT, e.def.speed, dt) end
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 and dist < 32 then
 			e.timer = 2.4
 			local myRun = runId
@@ -991,7 +996,7 @@ local function updateEnemy(e, dt, now)
 		-- Floats at a middling distance and sings fans of notes; the outer notes weave in across the middle ones,
 		-- one way and then the other.
 		step(e, dist > 24 and toT or dist < 14 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 2.3 + math.random() * 0.6
 			if math.random() < 0.35 then e.strafe = -e.strafe end
@@ -1008,7 +1013,7 @@ local function updateEnemy(e, dt, now)
 		-- then sits as stone for a moment: shots bounce off it then (see damageEnemy).
 		if e.mode == "walk" then
 			step(e, dist > 16 and toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
-			e.timer -= dt
+			e.timer -= fire
 			if e.timer <= 0 and dist < 34 then
 				e.mode, e.modeT = "windup", 0.5
 				fx("windup", e.model)
@@ -1045,7 +1050,7 @@ local function updateEnemy(e, dt, now)
 	elseif e.kind == "bellringer" then
 		-- Plods into range and rings its handbell twice: rings of slow bullets, each with a gap somewhere near you.
 		if dist > 16 then step(e, toT, e.def.speed, dt) elseif dist < 9 then step(e, -toT, e.def.speed, dt) end
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 3 + math.random() * 0.6
 			local a = angleTo(e.pos, tp)
@@ -1168,7 +1173,7 @@ local function updateEnemy(e, dt, now)
 		-- Plods into range and flings its three planets: the outer two start wide and curve back across your path.
 		-- Every third time it throws the whole system instead: two rings turning opposite ways.
 		if dist > 14 then step(e, toT, e.def.speed, dt) elseif dist < 8 then step(e, -toT, e.def.speed, dt) end
-		e.timer -= dt
+		e.timer -= fire
 		if e.timer <= 0 then
 			e.timer = 2.4 + math.random() * 0.6
 			e.count = (e.count or 0) + 1
@@ -1203,7 +1208,7 @@ local function updateEnemy(e, dt, now)
 			end
 		else
 			step(e, dist > 26 and toT or dist < 16 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
-			e.timer -= dt
+			e.timer -= fire
 			if e.timer <= 0 then
 				if math.random() < 0.4 then e.strafe = -e.strafe end
 				e.mode, e.modeT = "stare", 0.75
@@ -1341,6 +1346,7 @@ soulFolder.Parent = workspace
 local souls = {} -- { part, born }
 
 local function dropSouls(pos, n)
+	n = math.floor(n * Shared.DIFFICULTY[tower.tier].souls + math.random()) -- (harder tiers drop more)
 	for _ = 1, n do
 		local orb = Instance.new("Part")
 		orb.Name = "Soul"
@@ -2359,7 +2365,7 @@ local function nextWave(room)
 	for kind in pairs(wave) do table.insert(kinds, kind) end
 	table.sort(kinds)
 	for _, kind in ipairs(kinds) do
-		for _ = 1, wave[kind] do
+		for _ = 1, math.floor(wave[kind] * Shared.DIFFICULTY[tower.tier].count + math.random()) do
 			table.insert(list, { kind = kind, pos = spawnSpot(room) })
 		end
 	end
@@ -3225,6 +3231,7 @@ function killEnemy(e, possessed)
 		for _, p in ipairs(group) do
 			markSeen(p, e.kind, e.def.name)
 			if top then FxRemote:FireClient(p, "runsouls", runSouls[p] or 0) end
+			if top and runMode == "normal" then tower.conquer(p) end
 			runStep(p, (floor - 1) * 10 + 9, "Beat " .. e.def.name)
 			if floor > 1 then continue end -- (the badges below are for the Crypt's Keeper)
 			awardBadge(p, "keeper")
@@ -3345,6 +3352,8 @@ local function startRun(mode, group)
 	daily = mode == "daily" and Shared.daily(Shared.today()) or nil
 	for _, p in ipairs(group) do p:SetAttribute("InRun", true) end
 	resetRun()
+	tower.tier = mode == "normal" and (gameState:GetAttribute("Tier") or 1) or 1
+	gameState:SetAttribute("RunTier", tower.tier)
 	runFunnelId = game:GetService("HttpService"):GenerateGUID(false)
 	for _, p in ipairs(group) do
 		onboardingStep(p, 2)
@@ -3357,7 +3366,7 @@ local function startRun(mode, group)
 	gameState:SetAttribute("RunActive", true)
 	gameState:SetAttribute("RunMode", mode)
 	for _, p in ipairs(group) do
-		FxRemote:FireClient(p, "runstart", mode, daily and daily.twist.name, daily and daily.twist.desc)
+		FxRemote:FireClient(p, "runstart", mode, daily and daily.twist.name, daily and daily.twist.desc, tower.tier)
 	end
 end
 
@@ -3374,6 +3383,8 @@ function endRun()
 		FxRemote:FireClient(p, "lobby")
 	end
 	resetRun()
+	tower.tier = 1
+	gameState:SetAttribute("RunTier", 1)
 	gameState:SetAttribute("RunActive", false)
 	gameState:SetAttribute("RunMode", "")
 end
@@ -3408,6 +3419,54 @@ local function updatePortals(step)
 			gameState:SetAttribute("Waiting" .. portal.Name, #group)
 		end
 	end
+end
+
+-- The difficulty picker: a prompt on the normal portal steps through the tiers the person using it has unlocked.
+-- The tier shown on the portal is the one the next run there plays at.
+function tower.pickTier(player)
+	local p = profiles[player]
+	if not p then return end
+	local t = gameState:GetAttribute("Tier") or 1
+	for _ = 1, #Shared.DIFFICULTY do
+		t = t % #Shared.DIFFICULTY + 1
+		local d = Shared.DIFFICULTY[t]
+		if not d.unlock or p.seen[d.unlock] then break end
+	end
+	gameState:SetAttribute("Tier", t)
+	local nextTier = Shared.DIFFICULTY[2]
+	if t == 1 and not p.seen[nextTier.unlock] then FxRemote:FireClient(player, "tierlocked", nextTier.name) end
+end
+gameState:SetAttribute("Tier", 1)
+gameState:SetAttribute("RunTier", 1)
+do
+	local pad = lobby.Portals:FindFirstChild("Normal") and lobby.Portals.Normal:FindFirstChild("Pad")
+	if pad then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "TierPrompt"
+		prompt.ActionText = "Change difficulty"
+		prompt.ObjectText = "Difficulty"
+		prompt.KeyboardKeyCode = Enum.KeyCode.F
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 9
+		prompt.RequiresLineOfSight = false
+		prompt.Parent = pad
+		prompt.Triggered:Connect(tower.pickTier)
+	end
+end
+
+-- Beating the Eclipse: this tier's trophy (and badge), and the next tier opens up. Told after the victory banner.
+function tower.conquer(player)
+	local p = profiles[player]
+	local d = Shared.DIFFICULTY[tower.tier]
+	if not p or p.seen["beat_" .. d.id] then return end
+	p.seen["beat_" .. d.id] = true
+	p.dirty = true
+	syncProfile(player)
+	awardBadge(player, d.id)
+	local nextTier = Shared.DIFFICULTY[tower.tier + 1]
+	task.delay(3.5, function()
+		if player.Parent then FxRemote:FireClient(player, "tierwin", d.name, nextTier and nextTier.name) end
+	end)
 end
 
 local function checkRooms()
@@ -4892,7 +4951,8 @@ RunService.Heartbeat:Connect(function(dt)
 	if runActive and runMode ~= "phantom" and next(enemyBullets) then
 		for _, p in ipairs(alivePlayers()) do
 			local i, root = info[p], rootOf(p)
-			if i and root and now >= i.invulnUntil and now >= i.rollUntil then
+			-- (Not in dev god mode: hits there never start the server's invulnerability, so it would misfire.)
+			if i and root and now >= i.invulnUntil and now >= i.rollUntil and not p:GetAttribute("DevGod") then
 				local body = p:GetAttribute("Body") or ""
 				local shielded = body ~= "" and Shared.ATTACKS[Shared.ENEMIES[body].attack].shield
 				local reach = i.suspect and Shared.ENEMY_BULLET_RADIUS + Shared.PLAYER_RADIUS or 0.75

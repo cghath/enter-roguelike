@@ -886,6 +886,19 @@ function Shared.dailyReward(streak)
 	return Shared.DAILY_BASE + Shared.DAILY_STREAK_BONUS * (math.clamp(streak, 1, Shared.DAILY_STREAK_MAX) - 1)
 end
 
+-- Difficulty tiers, picked at the normal portal (the daily is always Normal). Beating the Eclipse on a tier unlocks
+-- the next one and earns that tier's trophy in the Hall of Souls (saved as "beat_<id>"). hp and count multiply enemy
+-- health and wave sizes, speed the enemy bullets' speed, fire how fast enemies get to their next attack, and souls
+-- the souls they drop.
+Shared.DIFFICULTY = {
+	{ id = "normal", name = "Normal", color = Color3.fromRGB(150, 220, 255), hp = 1, count = 1, speed = 1, fire = 1, souls = 1,
+		desc = "The tower as it was built", trophy = "Beat the Eclipse on Normal" },
+	{ id = "hard", name = "Hard", color = Color3.fromRGB(255, 170, 80), unlock = "beat_normal", hp = 1.35, count = 1.25, speed = 1.15, fire = 1.15, souls = 1.5,
+		desc = "Tougher enemies, more of them, faster bullets. Souls x1.5", trophy = "Beat the Eclipse on Hard" },
+	{ id = "nightmare", name = "Nightmare", color = Color3.fromRGB(255, 70, 90), unlock = "beat_hard", hp = 1.75, count = 1.5, speed = 1.3, fire = 1.3, souls = 2,
+		desc = "Far tougher enemies, many more, much faster bullets. Souls x2", trophy = "Beat the Eclipse on Nightmare" },
+}
+
 -- Music: the lobby's track, a hype track for each floor and one for each boss fight. All are licensed APM Music tracks
 -- from the Creator Store; to swap one, change its id.
 Shared.MUSIC = {

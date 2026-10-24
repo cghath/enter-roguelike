@@ -1030,7 +1030,7 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- watching; in the lobby only these personal ones get through.
 local lob = {
 	watch = { on = false, index = 1 },
-	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true },
+	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
 function lob.involved()
@@ -1322,8 +1322,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		ammo.reset()
 		clearEnemyBullets()
 		lob.watch.on = false
+		local tier = Shared.DIFFICULTY[d or 1]
 		if a == "daily" then
 			hud.showBanner("DAILY: " .. string.upper(b or ""), GOLD, 3.2, c)
+		elseif tier and tier.id ~= "normal" then
+			hud.showBanner("ENTER THE CRYPT  ·  " .. string.upper(tier.name), tier.color, 3, tier.desc)
 		else
 			hud.showBanner("ENTER THE CRYPT", GHOST, 2.4, "Clear the rooms and beat each floor's Keeper to climb the tower")
 		end
@@ -1361,6 +1364,12 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("victory", 1.3)
 	elseif kind == "soul" then
 		playSound("soul", 2 + math.random() * 0.8)
+	elseif kind == "tierwin" then
+		-- (a: the tier just beaten; b: the tier it unlocked, if any)
+		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The tower is yours."), GOLD, 6)
+		playSound("victory", 1.3)
+	elseif kind == "tierlocked" then
+		hud.showToast("Beat the Eclipse on Normal to unlock " .. a, GHOST, 3)
 	elseif kind == "collected" then
 		hud.showToast("NEW IN YOUR BESTIARY: " .. string.upper(a), PURPLE, 2.6)
 		playSound("victory", 1.6)
@@ -1729,25 +1738,32 @@ local function refreshCollection()
 				g.Info.Text = info
 			end
 		end
-		-- The Master Round trophy: dark until you beat the Keeper without a hit.
-		local trophy = bestiary:FindFirstChild("Trophy_master")
-		if trophy then
-			local known = collected.keeper_master
-			local round = trophy:FindFirstChild("Round") or trophy -- (only the golden round goes dark, not its label)
-			local shadow = round:FindFirstChild("Locked")
-			if not known and not shadow then
-				make("Highlight", { Name = "Locked", FillColor = DARK, FillTransparency = 0, OutlineColor = GOLD, OutlineTransparency = 0.4, DepthMode = Enum.HighlightDepthMode.Occluded }, round)
-			elseif known and shadow then
-				shadow:Destroy()
-			end
-			local s = round:FindFirstChild("Locked")
-			if s then s.Enabled = lobbyView end
-			local glow = round:FindFirstChild("PointLight", true)
-			if glow then glow.Enabled = known == true end
-			local tg = trophy.Base:FindFirstChildOfClass("SurfaceGui")
-			if tg then
-				tg.Title.Text = known and "MASTER ROUND" or "???"
-				tg.Info.Text = known and "The Keeper, beaten without a single hit" or "Beat the Keeper without getting hit"
+		-- The trophies, dark until earned: the Master Round (the Keeper beaten without a hit), and one for beating the
+		-- Eclipse on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
+		local trophies = { { "Trophy_master", "keeper_master", "MASTER ROUND", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
+		for _, t in ipairs(Shared.DIFFICULTY) do
+			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole tower, beaten on " .. t.name, t.trophy, t.color })
+		end
+		for _, t in ipairs(trophies) do
+			local trophy = bestiary:FindFirstChild(t[1])
+			if trophy then
+				local known = collected[t[2]]
+				local round = trophy:FindFirstChild("Round") or trophy -- (only the round goes dark, not its label)
+				local shadow = round:FindFirstChild("Locked")
+				if not known and not shadow then
+					make("Highlight", { Name = "Locked", FillColor = DARK, FillTransparency = 0, OutlineColor = t[6], OutlineTransparency = 0.4, DepthMode = Enum.HighlightDepthMode.Occluded }, round)
+				elseif known and shadow then
+					shadow:Destroy()
+				end
+				local s = round:FindFirstChild("Locked")
+				if s then s.Enabled = lobbyView end
+				local glow = round:FindFirstChild("PointLight", true)
+				if glow then glow.Enabled = known == true end
+				local tg = trophy.Base:FindFirstChildOfClass("SurfaceGui")
+				if tg then
+					tg.Title.Text = known and t[3] or "???"
+					tg.Info.Text = known and t[4] or t[5]
+				end
 			end
 		end
 	end
@@ -3331,7 +3347,8 @@ function lob.drawMirror()
 		g.Hint.Text = "Step into a glowing circle to go down"
 	else
 		local runMode = gameState:GetAttribute("RunMode")
-		local mode = (runMode == "daily" and "Daily: " or runMode == "phantom" and "Phantom crew: " or "") .. (floor > 1 and Shared.FLOORS[floor].name .. "  ·  " or "")
+		local tier = Shared.DIFFICULTY[gameState:GetAttribute("RunTier") or 1]
+		local mode = (runMode == "daily" and "Daily: " or runMode == "phantom" and "Phantom crew: " or tier.id ~= "normal" and (tier.name .. ": ") or "") .. (floor > 1 and Shared.FLOORS[floor].name .. "  ·  " or "")
 		local bossName = gameState:GetAttribute("BossName") or ""
 		local extra = bossName ~= "" and string.format("  ·  " .. bossName .. " at %d%%", math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1))) or (where and ("  ·  " .. where.name) or "")
 		g.Status.Text = mode .. table.concat(runnerNames, ", ") .. extra
@@ -3377,7 +3394,10 @@ function lob.refresh()
 		local label = portal:FindFirstChild("Pad") and portal.Pad:FindFirstChild("Label")
 		if label then
 			local isDaily = portal.Name == "Daily"
-			label.Title.Text = isDaily and ("DAILY: " .. string.upper(d.twist.name)) or "ENTER THE CRYPT"
+			local tier = Shared.DIFFICULTY[gameState:GetAttribute(active and "RunTier" or "Tier") or 1]
+			label.Title.RichText = true
+			label.Title.Text = isDaily and ("DAILY: " .. string.upper(d.twist.name))
+				or "ENTER THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
 			local cd = gameState:GetAttribute("Countdown" .. portal.Name) or 0
 			local waiting = gameState:GetAttribute("Waiting" .. portal.Name) or 0
 			if active then
@@ -3387,7 +3407,7 @@ function lob.refresh()
 			elseif isDaily then
 				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or "reward waiting")
 			else
-				label.Sub.Text = "Stand in the circle to go down"
+				label.Sub.Text = "Stand in the circle to go down  ·  Difficulty: " .. tier.name
 			end
 		end
 	end

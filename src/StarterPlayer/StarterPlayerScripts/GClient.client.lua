@@ -307,16 +307,6 @@ do
 			{ "egg", V(0.35, 0.35, 0.95), C(255, 210, 100) },
 			{ "egg", V(0.3, 0.3, 0.4), C(255, 245, 200), 0, N(0, 0, -0.35) },
 		}, trail = { w = 0.3, life = 0.06, z = 0.4, C(255, 220, 120), C(255, 130, 40) } },
-		-- Crow Caller: a crow, wings spread.
-		crow = { r = 0.6, bits = {
-			{ "egg", V(0.5, 0.4, 1), C(60, 48, 95) },
-			{ "ball", V(0.4, 0.4, 0.4), C(50, 40, 80), 0, N(0, 0.1, -0.55) },
-			{ "egg", V(0.12, 0.12, 0.35), C(255, 200, 80), 0, N(0, 0.06, -0.85) },
-			{ "ball", V(0.1, 0.1, 0.1), C(255, 60, 60), 0, N(-0.12, 0.2, -0.66) },
-			{ "ball", V(0.1, 0.1, 0.1), C(255, 60, 60), 0, N(0.12, 0.2, -0.66) },
-			{ "block", V(1.6, 0.06, 0.42), C(75, 60, 120), 0, N(0, 0.06, 0.05) },
-			{ "egg", V(0.32, 0.1, 0.6), C(60, 48, 95), 0, N(0, 0.04, 0.65) },
-		}, trail = { w = 0.9, life = 0.12, C(160, 120, 255), C(40, 25, 70) } },
 		-- Lich's Lantern: green ghost fire (the bullets it swallowed).
 		lantern = { r = 0.5, sway = 0.12, bits = {
 			{ "ball", V(0.55, 0.55, 0.55), C(220, 255, 225) },
@@ -409,18 +399,7 @@ do
 			{ "cyl", V(0.15, 1, 1), C(255, 210, 120), 0.2 },
 			{ "cyl", V(0.1, 1.5, 1.5), C(255, 190, 90), 0.6 },
 		}, trail = { w = 0.6, life = 0.1, C(255, 210, 130), C(200, 140, 50) } },
-		-- The Starlit Observatory's guns. Starcaller: a fat, slowly turning gold star; its stardust: blue-white motes.
-		starcaller = { r = 0.75, spin = 6, bits = {
-			{ "ball", V(0.7, 0.7, 0.7), C(255, 250, 220) },
-			{ "block", V(1.6, 0.14, 0.32), C(255, 225, 120) },
-			{ "block", V(1.6, 0.14, 0.32), C(255, 225, 120), 0, A(0, 60, 0) },
-			{ "block", V(1.6, 0.14, 0.32), C(255, 225, 120), 0, A(0, 120, 0) },
-			{ "ball", V(1.5, 1.5, 1.5), C(255, 210, 110), 0.72 },
-		}, trail = { w = 0.8, life = 0.22, C(255, 230, 140), C(255, 150, 60) } },
-		stardust = { r = 0.45, sway = 0.1, bits = {
-			{ "ball", V(0.35, 0.35, 0.35), C(255, 255, 255) },
-			{ "ball", V(0.85, 0.85, 0.85), C(170, 205, 255), 0.55 },
-		}, trail = { w = 0.35, life = 0.25, C(200, 225, 255), C(120, 150, 255) } },
+		-- (The Crow Caller's crow and the Starcaller's star and stardust are built in code below.)
 		-- The observatory's bodies. Star Wisp: a twinkle; Orrery Golem: a little ringed planet; Void Seer: a violet bolt.
 		wisp = { r = 0.45, spin = 12, bits = {
 			{ "ball", V(0.4, 0.4, 0.4), C(255, 250, 220) },
@@ -446,6 +425,66 @@ do
 		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(-0.24, -0.2, -0.47) * A(0, 0, -30), plain },
 		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(0.24, -0.2, -0.47) * A(0, 0, 30), plain },
 	}, trail = { w = 0.6, life = 0.12, C(255, 110, 200), C(60, 230, 230) } }
+	-- The Crow Caller's crow: two-part wings with fanned feathers that flap from the shoulder (wing = side, hinge =
+	-- the shoulder, amp = how far that part swings, so the tips swing furthest), a tail fan, a crest and glowing eyes.
+	-- The flock circling you and the diving crows are the same bird (special.newCrow).
+	do
+		local body, dark, wing, tip = C(46, 36, 78), C(34, 26, 60), C(78, 62, 128), C(140, 110, 220)
+		local bits = {
+			{ "egg", V(0.8, 0.7, 1.7), body },
+			{ "egg", V(0.62, 0.5, 1.2), C(66, 52, 108), 0, N(0, -0.14, 0.05) },
+			{ "ball", V(0.68, 0.68, 0.68), C(38, 30, 66), 0, N(0, 0.2, -0.9) },
+			{ "egg", V(0.2, 0.16, 0.62), C(255, 200, 80), 0, N(0, 0.14, -1.38) },
+			{ "egg", V(0.12, 0.08, 0.3), C(200, 140, 50), 0, N(0, 0.06, -1.3) },
+			{ "block", V(0.08, 0.32, 0.26), dark, 0, N(0, 0.55, -0.82) * A(-25, 0, 0) },
+			{ "block", V(0.08, 0.24, 0.22), dark, 0, N(0, 0.5, -0.6) * A(-35, 0, 0) },
+			{ "ball", V(2.3, 2.3, 2.3), C(140, 100, 255), 0.86 },
+		}
+		for _, s in ipairs({ -1, 1 }) do
+			table.insert(bits, { "ball", V(0.17, 0.17, 0.17), C(255, 70, 70), 0, N(s * 0.21, 0.32, -1.1) })
+			table.insert(bits, { "ball", V(0.36, 0.36, 0.36), C(255, 60, 60), 0.65, N(s * 0.21, 0.32, -1.08) })
+			local hinge = V(s * 0.25, 0.18, 0)
+			table.insert(bits, { "block", V(0.95, 0.08, 0.72), wing, 0, N(s * 0.7, 0.18, -0.05), wing = s, hinge = hinge, amp = 1 })
+			table.insert(bits, { "block", V(0.7, 0.09, 0.2), tip, 0, N(s * 0.75, 0.22, -0.35), wing = s, hinge = hinge, amp = 1 })
+			table.insert(bits, { "block", V(0.8, 0.07, 0.56), wing, 0, N(s * 1.5, 0.18, 0.08), wing = s, hinge = hinge, amp = 1.45 })
+			for k = 0, 3 do
+				table.insert(bits, { "block", V(0.6, 0.05, 0.15), k % 2 == 0 and tip or wing, 0, N(s * 2, 0.18, -0.12 + k * 0.17) * A(0, -s * k * 9, 0), wing = s, hinge = hinge, amp = 1.8 })
+			end
+		end
+		for k = -1, 1 do
+			table.insert(bits, { "egg", V(0.26, 0.07, 1), body, 0, N(k * 0.18, 0.08, 1.25) * A(0, k * 16, 0) })
+			table.insert(bits, { "block", V(0.3, 0.05, 0.12), tip, 0, N(k * 0.32, 0.08, 1.72) * A(0, k * 16, 0) })
+		end
+		bulletLook.styles.crow = { r = 0.6, flap = { 16, math.rad(32) }, bits = bits, sparkle = { color = C(170, 130, 255), rate = 10 },
+			trail = { w = 1.8, life = 0.18, z = 0.3, C(170, 130, 255), C(40, 25, 70) } }
+	end
+	-- The Starcaller's star: five glowing points that turn (turn = radians a second) inside a halo, trailing a comet
+	-- tail that stays pointed back the way it came, and throwing sparkles. Its stardust: little twinkling stars.
+	do
+		local bits = {
+			{ "ball", V(0.75, 0.75, 0.75), C(255, 252, 235) },
+			{ "ball", V(1.7, 1.7, 1.7), C(255, 210, 110), 0.72 },
+			{ "cyl", V(0.05, 2.6, 2.6), C(255, 235, 170), 0.55, A(0, 0, 90) },
+			{ "egg", V(0.7, 0.35, 2.6), C(255, 190, 90), 0.55, N(0, 0, 1.6) },
+			{ "egg", V(0.35, 0.2, 3.6), C(255, 240, 200), 0.6, N(0, 0, 2.1) },
+		}
+		for k = 0, 4 do
+			local a = k / 5 * math.pi * 2
+			local dir = Vector3.new(math.sin(a), 0, -math.cos(a))
+			table.insert(bits, { "egg", V(0.36, 0.2, 1.15), C(255, 222, 110), 0, CFrame.lookAt(dir * 0.62, dir * 1.62), turn = 3 })
+			table.insert(bits, { "egg", V(0.14, 0.12, 0.7), C(255, 255, 240), 0, CFrame.lookAt(dir * 0.5 + Vector3.new(0, 0.06, 0), dir * 1.5 + Vector3.new(0, 0.06, 0)), turn = 3 })
+		end
+		bulletLook.styles.starcaller = { r = 0.75, bits = bits, sparkle = { color = C(255, 235, 160), rate = 30 },
+			trail = { w = 1.2, life = 0.35, z = 1, C(255, 230, 140), C(255, 255, 255) } }
+		bulletLook.styles.stardust = { r = 0.45, spin = 9, sway = 0.08, sparkle = { color = C(190, 215, 255), rate = 8 }, bits = {
+			{ "ball", V(0.35, 0.35, 0.35), C(255, 255, 255) },
+			{ "egg", V(0.14, 0.1, 0.95), C(200, 225, 255) },
+			{ "egg", V(0.14, 0.1, 0.95), C(200, 225, 255), 0, A(0, 90, 0) },
+			{ "egg", V(0.1, 0.08, 0.55), C(255, 255, 255), 0, A(0, 45, 0) },
+			{ "egg", V(0.1, 0.08, 0.55), C(255, 255, 255), 0, A(0, 135, 0) },
+			{ "ball", V(0.9, 0.9, 0.9), C(170, 205, 255), 0.6 },
+		}, trail = { w = 0.45, life = 0.3, C(200, 225, 255), C(120, 150, 255) } }
+	end
 	-- A fully charged Soul Charger shot is a skull.
 	bulletLook.styles.charger.charged = { r = 1.1, bits = {
 		{ "ball", V(1.9, 1.9, 1.9), C(200, 250, 235) },
@@ -455,6 +494,8 @@ do
 		{ "block", V(0.18, 0.22, 0.15), C(10, 25, 25), 0, N(0, -0.05, -0.95), plain },
 	}, trail = { w = 1.4, life = 0.2, z = 0.6, C(150, 255, 230), C(30, 180, 150) } }
 end
+
+bulletLook.movers = {} -- root -> its moving bits (wings that flap, points that turn), bent every frame
 
 function bulletLook.build(style, s)
 	local root = Instance.new("Part")
@@ -476,10 +517,32 @@ function bulletLook.build(style, s)
 		p.Anchored, p.Massless, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, true, false, false, false, false
 		offset = offset or CFrame.identity
 		p.CFrame = CFrame.new(offset.Position * s) * offset.Rotation
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0, weld.Part1 = root, p
-		weld.Parent = p
+		if bit.wing or bit.turn then
+			-- A moving bit hangs on a Weld, so its C0 can be bent each frame (bulletLook.animate).
+			local weld = Instance.new("Weld")
+			weld.Part0, weld.Part1 = root, p
+			weld.C0 = p.CFrame
+			weld.Parent = p
+			bulletLook.movers[root] = bulletLook.movers[root] or {}
+			table.insert(bulletLook.movers[root], { weld = weld, base = weld.C0, side = bit.wing, hinge = CFrame.new((bit.hinge or Vector3.zero) * s), amp = bit.amp or 1, turn = bit.turn })
+		else
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = root, p
+			weld.Parent = p
+		end
 		p.Parent = root
+	end
+	if style.sparkle then
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		e.Color = ColorSequence.new(style.sparkle.color)
+		e.LightEmission = 1
+		e.Size = NumberSequence.new(0.35 * s, 0)
+		e.Lifetime = NumberRange.new(0.35, 0.7)
+		e.Rate = style.sparkle.rate
+		e.Speed = NumberRange.new(0.5, 1.5)
+		e.SpreadAngle = Vector2.new(180, 180)
+		e.Parent = root
 	end
 	local t = style.trail
 	local trail
@@ -518,10 +581,14 @@ function bulletLook.give(b, style)
 	b.fx, b.fz = b.vx, b.vz
 	root.CFrame = bulletLook.place(b, b.x, b.z, workspace:GetServerTimeNow())
 	if trail then trail:Clear() end -- (and it's switched on once it starts moving, so it doesn't streak from the pool)
+	local sparkle = root:FindFirstChildOfClass("ParticleEmitter")
+	if sparkle then sparkle.Enabled = true end
 end
 
 function bulletLook.drop(b)
 	if b.trail then b.trail.Enabled = false end
+	local sparkle = b.part:FindFirstChildOfClass("ParticleEmitter")
+	if sparkle then sparkle.Enabled = false end
 	b.part.CFrame = CFrame.new(0, -500, 0)
 	local pool = bulletLook.pools[b.poolKey]
 	if not pool then
@@ -547,7 +614,22 @@ function bulletLook.place(b, x, z, now)
 	end
 	if style.sway then cf *= CFrame.new(math.sin(now * 12 + b.phase) * style.sway, 0, 0) end
 	if b.trail and b.lx and not b.trail.Enabled then b.trail.Enabled = true end
+	if bulletLook.movers[b.part] then
+		bulletLook.animate(b.part, style.flap and math.sin(now * style.flap[1] + b.phase) * style.flap[2] or 0, now + b.phase)
+	end
 	return cf
+end
+
+-- Bends a look's moving bits: wings to flap radians (each part by its amp, about its shoulder), turning bits to
+-- their angle at time t.
+function bulletLook.animate(root, flap, t)
+	for _, m in ipairs(bulletLook.movers[root] or {}) do
+		if m.side then
+			m.weld.C0 = m.hinge * CFrame.Angles(0, 0, m.side * flap * m.amp) * m.hinge:Inverse() * m.base
+		else
+			m.weld.C0 = CFrame.Angles(0, t * m.turn, 0) * m.base
+		end
+	end
 end
 
 local function addBullet(b)
@@ -2064,33 +2146,21 @@ special.lanternAt, special.lanternReady = 0, 0 -- when yours opened, and when it
 special.aimSentAt, special.gulpAt = 0, 0
 special.folder = make("Folder", { Name = "SpecialGuns" }, workspace)
 
--- A crow, built from a few glowing parts placed by hand each frame (wing = which side, for flapping).
-special.CROW = {
-	{ "egg", Vector3.new(0.5, 0.42, 1), CFrame.new(), Color3.fromRGB(60, 48, 95) },
-	{ "ball", Vector3.new(0.42, 0.42, 0.42), CFrame.new(0, 0.12, -0.55), Color3.fromRGB(50, 40, 80) },
-	{ "egg", Vector3.new(0.12, 0.12, 0.38), CFrame.new(0, 0.07, -0.86), Color3.fromRGB(255, 200, 80) },
-	{ "ball", Vector3.new(0.11, 0.11, 0.11), CFrame.new(-0.13, 0.22, -0.66), Color3.fromRGB(255, 60, 60) },
-	{ "ball", Vector3.new(0.11, 0.11, 0.11), CFrame.new(0.13, 0.22, -0.66), Color3.fromRGB(255, 60, 60) },
-	{ "egg", Vector3.new(0.34, 0.1, 0.62), CFrame.new(0, 0.04, 0.66), Color3.fromRGB(60, 48, 95) },
-	{ "block", Vector3.new(0.85, 0.06, 0.42), nil, Color3.fromRGB(75, 60, 120), wing = -1 },
-	{ "block", Vector3.new(0.85, 0.06, 0.42), nil, Color3.fromRGB(75, 60, 120), wing = 1 },
-}
+-- A crow for the flock or a dive: the Crow Caller's shot look (bulletLook.styles.crow), a little smaller, with its
+-- trail and sparkles off until it dives.
 function special.newCrow()
-	local crow = {}
-	for _, d in ipairs(special.CROW) do
-		local p = make("Part", { Size = d[2], Color = d[4], Material = Enum.Material.Neon, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, special.folder)
-		if d[1] == "ball" then p.Shape = Enum.PartType.Ball elseif d[1] == "egg" then make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, p) end
-		table.insert(crow, p)
-	end
+	local crow = bulletLook.build(bulletLook.styles.crow, 0.8)
+	crow:FindFirstChildOfClass("ParticleEmitter").Enabled = false
+	crow.Parent = special.folder
 	return crow
 end
 function special.drawCrow(crow, cf, flap)
-	for k, d in ipairs(special.CROW) do
-		crow[k].CFrame = d.wing and cf * CFrame.new(d.wing * 0.2, 0.1, 0) * CFrame.Angles(0, 0, d.wing * flap) * CFrame.new(d.wing * 0.42, 0, 0) or cf * d[3]
-	end
+	crow.CFrame = cf
+	bulletLook.animate(crow, flap, 0)
 end
 function special.dropCrow(crow)
-	for _, p in ipairs(crow) do p:Destroy() end
+	bulletLook.movers[crow] = nil
+	crow:Destroy()
 end
 
 -- Everyone's flock circling over their head, minus the crows that are off diving.
@@ -2133,10 +2203,12 @@ function special.crowDive(userId, model, out, back)
 	local core = model and model:FindFirstChild("Core")
 	if not root or not core then return end
 	local flock = special.flocks[p]
-	local start = flock and flock.crows[1] and flock.crows[1][1].Position or root.Position + Vector3.new(0, 2.8, 0)
+	local start = flock and flock.crows[1] and flock.crows[1].Position or root.Position + Vector3.new(0, 2.8, 0)
 	if flock then flock.diving += 1 end
 	if p == player then playSound("crowdive", 1.35 + math.random() * 0.2) end
 	local crow = special.newCrow()
+	crow:FindFirstChildOfClass("Trail").Enabled = true
+	crow:FindFirstChildOfClass("ParticleEmitter").Enabled = true
 	local target = core.Position
 	local t0, struck = os.clock(), false
 	local conn

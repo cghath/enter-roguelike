@@ -886,4 +886,20 @@ function Shared.dailyReward(streak)
 	return Shared.DAILY_BASE + Shared.DAILY_STREAK_BONUS * (math.clamp(streak, 1, Shared.DAILY_STREAK_MAX) - 1)
 end
 
+-- Music: the lobby's track, a hype track for each floor and one for each boss fight. All are licensed APM Music tracks
+-- from the Creator Store; to swap one, change its id.
+Shared.MUSIC = {
+	lobby = { id = 9043602056, volume = 0.22 }, -- "Ghost Ship": spooky, swashbuckling gothic orchestra
+	floors = {
+		{ id = 9045744403, volume = 0.32 }, -- The Crypt: "Night on the Bare Mountain", orchestra and rock
+		{ id = 9046503137, volume = 0.32 }, -- The Hollow Cathedral: "Imminent Closure", organ into driving strings and brass
+		{ id = 1839889717, volume = 0.32 }, -- The Starlit Observatory: "Get Ahead", otherworldly electronica
+	},
+	bosses = {
+		keeper = { id = 9045953483, volume = 0.38 }, -- "Last Man Standing": huge trailer orchestra and choir
+		bell = { id = 9042559426, volume = 0.38 }, -- "Destiny War": menacing horns and big percussion
+		eclipse = { id = 9043171470, volume = 0.38 }, -- "Edge Of Extinction": pulsing synths into orchestra and choir
+	},
+}
+
 return Shared

@@ -15,6 +15,7 @@ souls. Souls unlock guns at the Soul Forge in the lobby.
 | 3 | The Starlit Observatory | The Eclipse | Star Wisp, Orrery Golem, Void Seer | Meteor Mortar, Starcaller |
 
 Floor guns are found on their floor first (chests and the Armory), then go on sale at the Forge.
+Each floor has its own music track and each boss fight its own (Shared.MUSIC in GShared; the ♪ button or M mutes it).
 Floors 2 and 3 each hide two secrets: a cracked wall a ward or blast breaks open, plus a hidden lever (floor 2) or
 three floor stars to stand on (floor 3).
 

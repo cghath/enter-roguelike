@@ -2973,6 +2973,52 @@ book.close.Activated:Connect(function() book.toggle(false) end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.G then book.toggle(not book.open) end
 end)
+
+-- Music ---------------------------------------------------------------------------------------------------------
+-- One track at a time, crossfading: the lobby's, then the floor's while you're in a run (or watching one), and the
+-- boss's during its fight. The ♪ button, or M, turns it off and on.
+local music = { on = true }
+music.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -84), Size = UDim2.new(0, 32, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "♪", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
+round(music.button, 8)
+function music.want()
+	if not music.on then return nil end
+	if not lob.involved() then return Shared.MUSIC.lobby end
+	local floor = gameState:GetAttribute("Floor") or 1
+	if (gameState:GetAttribute("BossName") or "") ~= "" then
+		return Shared.MUSIC.bosses[Shared.FLOORS[floor].boss or "keeper"] or Shared.MUSIC.floors[floor]
+	end
+	return Shared.MUSIC.floors[floor]
+end
+function music.update()
+	local want = music.want()
+	if want == music.track then return end
+	music.track = want
+	local old = music.sound
+	if old then
+		TweenService:Create(old, TweenInfo.new(1.2), { Volume = 0 }):Play()
+		task.delay(1.3, function() old:Destroy() end)
+	end
+	music.sound = want and make("Sound", { Name = "Music", SoundId = "rbxassetid://" .. want.id, Volume = 0, Looped = true }, SoundService)
+	if music.sound then
+		music.sound:Play()
+		TweenService:Create(music.sound, TweenInfo.new(1.5), { Volume = want.volume }):Play()
+	end
+end
+function music.toggle()
+	music.on = not music.on
+	music.button.TextTransparency = music.on and 0 or 0.6
+	music.update()
+end
+music.button.Activated:Connect(music.toggle)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.M then music.toggle() end
+end)
+task.spawn(function()
+	while true do
+		pcall(music.update)
+		task.wait(0.25)
+	end
+end)
 player:GetAttributeChangedSignal("Guns"):Connect(function()
 	if book.open then
 		book.refreshTiles()
@@ -3435,6 +3481,7 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.cross.Visible = inRun and not touch.active and not cards.open and not dev.open and not book.open
 	touch.ui.Visible = touch.active and inRun
 	book.button.Visible = not (inRun and touch.active)
+	music.button.Visible = book.button.Visible
 	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
 	if humanoid then
 		humanoid.UseJumpPower = true

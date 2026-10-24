@@ -2922,7 +2922,7 @@ do
 		b.Activated:Connect(function() dev.remote:FireServer("gun", id) end)
 	end
 	-- (Three columns, as tall as the list needs, with the run shortcuts and the god toggle underneath.)
-	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 100)
+	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 196)
 end
 -- Run shortcuts for testing the tower: everyone to this floor's boss, and every enemy here dead (the boss too).
 for i, action in ipairs({ { "boss", "GO TO BOSS" }, { "killall", "KILL ALL" } }) do
@@ -2935,6 +2935,35 @@ dev.god = make("TextButton", { Position = UDim2.new(0, 12, 1, -50), Size = UDim2
 round(dev.god, 8)
 dev.god.Activated:Connect(function() dev.remote:FireServer("god", not player:GetAttribute("DevGod")) end)
 dev.button.Activated:Connect(function() dev.open = not dev.open end)
+dev.scale = make("UIScale", {}, dev.panel) -- (shrinks the panel to fit a short screen; see dev.update)
+-- Store cosmetics to try anywhere, a run too (this session only; the STYLE panel is what's saved): step through the
+-- trails and possession effects, switch VIP, and play your possession effect just in front of you.
+dev.style = {}
+function dev.cycle(list, current)
+	local ids = { "none" }
+	for _, c in ipairs(list) do table.insert(ids, c.id) end
+	return ids[(table.find(ids, current or "none") or 1) % #ids + 1]
+end
+for i, item in ipairs({
+	{ "trail", function() dev.remote:FireServer("trail", dev.cycle(Shared.TRAILS, player:GetAttribute("Trail"))) end },
+	{ "possess", function() dev.remote:FireServer("possess", dev.cycle(Shared.POSSESS_FX, player:GetAttribute("PossessFx"))) end },
+	{ "vip", function() dev.remote:FireServer("vip", not player:GetAttribute("VIP")) end },
+	{ "play", function()
+		local root = getRoot()
+		if not root then return end
+		local pos = root.Position + root.CFrame.LookVector * 6
+		ring(pos, 8, PURPLE, 0.5)
+		playSound("possess")
+		cosmetic.possess(player:GetAttribute("PossessFx"), pos)
+	end },
+}) do
+	local left = (i - 1) % 2 == 0
+	local b = make("TextButton", { Position = UDim2.new(left and 0 or 0.5, left and 12 or 4, 1, i <= 2 and -190 or -142), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(120, 85, 30), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+	round(b, 8)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
+	b.Activated:Connect(item[2])
+	dev.style[item[1]] = b
+end
 
 -- Every frame: show the button to devs, and mark the chosen gun and god mode.
 function dev.update()
@@ -2943,11 +2972,18 @@ function dev.update()
 	if not on then dev.open = false end
 	dev.panel.Visible = dev.open
 	if dev.open then
+		dev.scale.Scale = math.min(1, (camera.ViewportSize.Y - 84 - 70) / dev.panel.Size.Y.Offset)
 		local chosen = player:GetAttribute("DevGun") or "pistol"
 		for id, stroke in pairs(dev.guns) do stroke.Thickness = id == chosen and 3 or 0 end
 		local god = player:GetAttribute("DevGod") == true
 		dev.god.Text = god and "GOD MODE: ON (no damage)" or "GOD MODE: OFF"
 		dev.god.BackgroundColor3 = god and Color3.fromRGB(60, 130, 80) or Color3.fromRGB(50, 42, 66)
+		local trail = Shared.COSMETIC_BY_ID[player:GetAttribute("Trail") or ""]
+		local fx = Shared.COSMETIC_BY_ID[player:GetAttribute("PossessFx") or ""]
+		dev.style.trail.Text = "TRAIL: " .. (trail and string.upper(trail.name) or "NONE")
+		dev.style.possess.Text = "POSSESS FX: " .. (fx and string.upper(fx.name) or "NONE")
+		dev.style.vip.Text = player:GetAttribute("VIP") and "VIP: ON" or "VIP: OFF"
+		dev.style.play.Text = "PLAY POSSESS FX"
 	end
 end
 

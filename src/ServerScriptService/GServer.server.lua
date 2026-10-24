@@ -4118,6 +4118,16 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 			if root then root.CFrame = Shared.floorStart(f) * CFrame.new((i - 2.5) * 3, 0, 0) end
 		end
 		tower.landing()
+	elseif action == "trail" or action == "possess" then
+		-- Try on any trail or possession effect, anywhere, for this session only ("none" wears nothing).
+		local c = Shared.COSMETIC_BY_ID[type(value) == "string" and value or ""]
+		if value == "none" or (c and table.find(action == "trail" and Shared.TRAILS or Shared.POSSESS_FX, c)) then
+			player:SetAttribute(action == "trail" and "DevTrail" or "DevPossessFx", value)
+			shop.refresh(player)
+		end
+	elseif action == "vip" then
+		player:SetAttribute("DevVIP", value == true)
+		shop.refresh(player)
 	elseif action == "killall" and player:GetAttribute("InRun") then
 		local boss
 		for _, e in ipairs(enemies) do
@@ -4151,7 +4161,9 @@ function shop.refresh(player)
 	end
 	table.sort(owned)
 	player:SetAttribute("Owned", table.concat(owned, ","))
-	player:SetAttribute("VIP", passes ~= nil and passes[Shared.VIP.pass] == true or nil)
+	-- (A dev's try-ons, DevVIP, DevTrail and DevPossessFx, win over what's owned and saved; see the Dev remote.)
+	local devVip = player:GetAttribute("DevVIP")
+	player:SetAttribute("VIP", (devVip == nil and passes ~= nil and passes[Shared.VIP.pass] == true) or devVip == true or nil)
 	player:SetAttribute("Tipped", passes ~= nil and passes[Shared.TIP.pass] == true or nil)
 	for slot, attr in pairs({ trail = "Trail", possess = "PossessFx" }) do
 		local id = p[slot]
@@ -4161,7 +4173,12 @@ function shop.refresh(player)
 			p[slot] = nil
 			p.dirty = true
 		end
-		player:SetAttribute(attr, ok and id or nil)
+		local try = player:GetAttribute("Dev" .. attr)
+		if try then
+			player:SetAttribute(attr, try ~= "none" and try or nil)
+		else
+			player:SetAttribute(attr, ok and id or nil)
+		end
 	end
 	shop.tag(player)
 end

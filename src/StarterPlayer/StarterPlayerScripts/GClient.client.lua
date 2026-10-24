@@ -1382,7 +1382,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "revive" then
 		if a == player.UserId then hud.showToast("You're back!", GOLD, 1.6) end
 	elseif kind == "crowdive" then
-		special.crowDive(a, b, c, d) -- (whose crow, at which enemy's model, seconds there, seconds back)
+		special.crowDive(a, b, c) -- (whose crow, at which enemy's model, seconds to get there)
+	elseif kind == "crowrise" then
+		special.crowRise(a, b, c) -- (whose crow, where the missed shot landed, seconds to reach the flock)
 	elseif kind == "clash" then
 		special.clashFx(a, b)
 	end
@@ -2144,7 +2146,8 @@ end
 -- Lich's Lantern (LanternOpen, and Lantern: how many bullets it holds) and the co-op soul burst.
 special.lanternRemote = remotes:WaitForChild("Lantern")
 special.aimRemote = remotes:WaitForChild("Aim")
-special.flocks = {} -- player -> { crows = { crow... }, diving = how many of theirs are off diving }
+special.flocks = {} -- player -> { crows = { crow... } }
+special.lastSwoop = 0 -- when one of your crows last swooped at your screen
 special.glows = {} -- player -> the glow of their open lantern
 special.soak = {} -- enemy bullet ids your lantern swallowed this frame, for the server
 special.lanternOpen, special.lanternHeld = false, false
@@ -2169,7 +2172,7 @@ function special.dropCrow(crow)
 	crow:Destroy()
 end
 
--- Everyone's flock circling over their head, minus the crows that are off diving.
+-- Everyone's flock circling over their head.
 function special.updateFlocks(now)
 	local C = Shared.CROWS
 	for p, flock in pairs(special.flocks) do
@@ -2183,13 +2186,13 @@ function special.updateFlocks(now)
 		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 		local flock = special.flocks[p]
 		if want > 0 and not flock then
-			flock = { crows = {}, diving = 0 }
+			flock = { crows = {} }
 			special.flocks[p] = flock
 		end
 		if flock then
 			if p == player and want > (flock.want or 0) then playSound("caw", 0.9 + math.random() * 0.3) end -- a new crow
 			flock.want = want
-			local n = root and math.max(0, want - flock.diving) or 0
+			local n = root and want or 0
 			while #flock.crows < n do table.insert(flock.crows, special.newCrow()) end
 			while #flock.crows > n do special.dropCrow(table.remove(flock.crows)) end
 			for k, crow in ipairs(flock.crows) do
@@ -2197,50 +2200,135 @@ function special.updateFlocks(now)
 				local pos = root.Position + Vector3.new(math.cos(a) * C.orbit, 2.8 + math.sin(now * 3 + k) * 0.3, math.sin(a) * C.orbit)
 				special.drawCrow(crow, CFrame.lookAt(pos, pos + Vector3.new(-math.sin(a), 0, math.cos(a))), math.sin(now * 18 + k) * 0.6)
 			end
-			if want == 0 and flock.diving == 0 then special.flocks[p] = nil end
+			if want == 0 then special.flocks[p] = nil end
 		end
 	end
 end
 
--- One of a player's crows dives at an enemy (its model) and flies home.
-function special.crowDive(userId, model, out, back)
+-- A puff of crow feathers at pos: they burst out, then drift down, swaying, and fade.
+function special.feathers(pos, n)
+	local list = {}
+	for k = 1, n do
+		local part = make("Part", { Size = Vector3.new(0.14, 0.04, 0.55), Color = k % 3 == 0 and Color3.fromRGB(140, 110, 220) or Color3.fromRGB(46, 36, 78), Material = Enum.Material.Neon,
+			Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, special.folder)
+		table.insert(list, { part = part, vel = Vector3.new((math.random() - 0.5) * 8, 3 + math.random() * 4, (math.random() - 0.5) * 8),
+			spin = Vector3.new(math.random() * 8, math.random() * 8, math.random() * 8), cf = CFrame.new(pos) * CFrame.Angles(math.random() * 6, math.random() * 6, 0) })
+	end
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function(dt)
+		local t = os.clock() - t0
+		if t > 1.1 then
+			conn:Disconnect()
+			for _, f in ipairs(list) do f.part:Destroy() end
+			return
+		end
+		local drag = math.exp(-4 * dt)
+		for _, f in ipairs(list) do
+			f.vel = Vector3.new(f.vel.X * drag, math.max(f.vel.Y - 14 * dt, -2.5), f.vel.Z * drag)
+			f.cf = (f.cf + f.vel * dt) * CFrame.Angles(f.spin.X * dt, f.spin.Y * dt, f.spin.Z * dt)
+			f.part.CFrame = f.cf * CFrame.new(math.sin(t * 9 + f.spin.X) * 0.15, 0, 0)
+			f.part.Transparency = math.max(0, (t - 0.7) / 0.4)
+		end
+	end)
+end
+
+-- Points a crow from pos toward look (or along +Z when they're the same spot) and flaps it.
+function special.flyCrow(crow, pos, look, flap)
+	if (look - pos).Magnitude < 0.05 then look = pos + Vector3.zAxis end
+	special.drawCrow(crow, CFrame.lookAt(pos, look), flap)
+end
+
+-- One of a player's crows dives at an enemy (its model), strikes and is spent: it bursts into feathers. Now and
+-- then one of your own (about one dive in four, at most every 5 s) peels off instead and swoops up at your screen,
+-- like the pieces of a breaking prop, and is gone in a puff of feathers right in front of you.
+function special.crowDive(userId, model, out)
 	local p = Players:GetPlayerByUserId(userId)
 	local root = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 	local core = model and model:FindFirstChild("Core")
 	if not root or not core then return end
 	local flock = special.flocks[p]
-	local start = flock and flock.crows[1] and flock.crows[1].Position or root.Position + Vector3.new(0, 2.8, 0)
-	if flock then flock.diving += 1 end
+	local last = flock and flock.crows[#flock.crows]
+	local start = last and last.Position or root.Position + Vector3.new(0, 2.8, 0)
 	if p == player then playSound("crowdive", 1.35 + math.random() * 0.2) end
+	local swoop = p == player and math.random() < 0.25 and os.clock() - special.lastSwoop > 5
+	if swoop then special.lastSwoop = os.clock() end
 	local crow = special.newCrow()
 	crow:FindFirstChildOfClass("Trail").Enabled = true
 	crow:FindFirstChildOfClass("ParticleEmitter").Enabled = true
 	local target = core.Position
-	local t0, struck = os.clock(), false
+	local side = math.random() < 0.5 and -1 or 1
+	local hop = Vector3.new(side * (3 + math.random() * 3), 7 + math.random() * 3, (math.random() - 0.5) * 4)
+	local SWOOP = 0.8
+	local t0, struck, puffed = os.clock(), false, false
 	local conn
 	conn = RunService.RenderStepped:Connect(function()
 		local t = os.clock() - t0
-		if core.Parent then target = core.Position end
-		local home = root.Parent and root.Position + Vector3.new(0, 2.8, 0) or start
-		local pos, look
 		if t < out then
-			pos, look = start:Lerp(target, (t / out) ^ 2), target
-		elseif t < out + back then
-			if not struck then
-				struck = true
-				burst(target, Color3.fromRGB(90, 70, 140), 5, 0.3)
-				playSound("ehit", 1.7)
-			end
-			local k = (t - out) / back
-			pos, look = target:Lerp(home, 1 - (1 - k) ^ 2) + Vector3.new(0, math.sin(k * math.pi) * 2, 0), home
-		else
-			conn:Disconnect()
-			special.dropCrow(crow)
-			if flock then flock.diving = math.max(0, flock.diving - 1) end
+			if core.Parent then target = core.Position end
+			special.flyCrow(crow, start:Lerp(target, (t / out) ^ 2), target, math.sin(t * 30) * 0.7)
 			return
 		end
-		if (look - pos).Magnitude < 0.05 then look = pos + Vector3.zAxis end
-		special.drawCrow(crow, CFrame.lookAt(pos, look), math.sin(t * 30) * 0.7)
+		if not struck then
+			struck = true
+			burst(target, Color3.fromRGB(90, 70, 140), 5, 0.3)
+			special.feathers(target, 7)
+			playSound("ehit", 1.7)
+			if not swoop then
+				conn:Disconnect()
+				special.dropCrow(crow)
+				return
+			end
+			playSound("caw", 1.1)
+		end
+		-- The swoop: up through the top of a hop and straight at you, speeding up, wings beating hard.
+		local k = (t - out) / SWOOP
+		if k >= 1 then
+			conn:Disconnect()
+			special.dropCrow(crow)
+			return
+		end
+		local cam = camera.CFrame
+		local goal = cam.Position + cam.LookVector * 2.5 + cam.RightVector * side * 1.8 + cam.UpVector * 0.2
+		local e = k ^ 1.3
+		local top = target + hop
+		local pos = target:Lerp(top, e):Lerp(top:Lerp(goal, e), e)
+		special.flyCrow(crow, pos, top:Lerp(goal, math.min(1, e + 0.08)), math.sin(t * 40) * 0.8)
+		if k > 0.92 then
+			for _, part in ipairs(crow:GetChildren()) do
+				if part:IsA("BasePart") then part.LocalTransparencyModifier = (k - 0.92) / 0.08 end
+			end
+		end
+		if k > 0.9 and not puffed then
+			puffed = true
+			special.feathers(pos, 6)
+		end
+	end)
+end
+
+-- A missed Crow Caller shot: a crow rises from where it landed and flies to its owner's flock (the server adds it
+-- to the flock as it arrives, after rise seconds).
+function special.crowRise(userId, pos, rise)
+	local p = Players:GetPlayerByUserId(userId)
+	local root = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+	local crow = special.newCrow()
+	crow:FindFirstChildOfClass("Trail").Enabled = true
+	local start = Vector3.new(pos.X, 1.5, pos.Z)
+	special.feathers(start, 3)
+	local t0 = os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		local k = t / rise
+		if k >= 1 or not root.Parent then
+			conn:Disconnect()
+			special.dropCrow(crow)
+			return
+		end
+		local home = root.Position + Vector3.new(0, 2.8, 0)
+		local at = start:Lerp(home, k * k * (3 - 2 * k)) + Vector3.new(0, math.sin(k * math.pi) * 4, 0)
+		special.flyCrow(crow, at, home + Vector3.new(0, math.sin(k * math.pi) * 2, 0), math.sin(t * 26) * 0.7)
 	end)
 end
 

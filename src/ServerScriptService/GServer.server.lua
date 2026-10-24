@@ -3568,7 +3568,7 @@ function special.addCrow(player)
 		table.sort(flock.list, function(a, b) return a.born < b.born end)
 		flock.list[1].born = now
 	else
-		table.insert(flock.list, { born = now, busyUntil = 0 })
+		table.insert(flock.list, { born = now })
 	end
 	player:SetAttribute("Crows", #flock.list)
 end
@@ -3586,7 +3586,15 @@ function special.crowTarget(player, root)
 	end
 	return best
 end
--- Every frame: old crows fly off, and a rested crow dives every so often.
+-- A Crow Caller shot that missed everything: a crow rises from where it landed and joins the flock.
+function special.missCrow(player, pos)
+	fx("crowrise", player.UserId, pos, Shared.CROWS.rise)
+	local myRun = runId
+	task.delay(Shared.CROWS.rise, function()
+		if myRun == runId and player.Parent and player:GetAttribute("InRun") and not player:GetAttribute("Down") then special.addCrow(player) end
+	end)
+end
+-- Every frame: old crows fly off, and a crow dives (and is spent) every so often.
 function special.updateCrows(now)
 	local C = Shared.CROWS
 	for player, flock in pairs(special.crows) do
@@ -3599,15 +3607,12 @@ function special.updateCrows(now)
 		if not count or not player.Parent then
 			special.crows[player] = nil
 		elseif root and now >= flock.nextDive and player:GetAttribute("InRun") and not player:GetAttribute("Down") then
-			local crow
-			for _, c in ipairs(flock.list) do
-				if now >= c.busyUntil then crow = c break end
-			end
-			local target = crow and special.crowTarget(player, root)
+			local target = special.crowTarget(player, root)
 			if target then
 				flock.nextDive = now + C.every
-				crow.busyUntil = now + C.out + C.back + C.rest
-				fx("crowdive", player.UserId, target.model, C.out, C.back)
+				table.remove(flock.list, 1)
+				player:SetAttribute("Crows", #flock.list > 0 and #flock.list or nil)
+				fx("crowdive", player.UserId, target.model, C.out)
 				local myRun, damage = runId, C.damage * (player:GetAttribute("DmgMult") or 1)
 				task.delay(C.out, function()
 					if myRun == runId and not target.dead then damageEnemy(target, damage) end
@@ -4840,6 +4845,7 @@ RunService.Heartbeat:Connect(function(dt)
 		b.lx, b.lz = to.X, to.Z
 		if dead then
 			if b.puddle then special.addPuddle(b.owner, to, b.damage) end -- (holy water leaves a puddle where it lands)
+			if b.kind == "crow" and typeof(b.owner) == "Instance" and not next(b.hits) then special.missCrow(b.owner, to) end
 			table.remove(playerBullets, i)
 		end
 	end

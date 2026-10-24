@@ -125,11 +125,11 @@ function Shared.radDamage(level)
 end
 
 -- Special guns -----------------------------------------------------------------------------------
--- Crow Caller: up to max crows circle you (orbit studs out) for life seconds each. A resting crow dives (out
--- seconds there, back seconds home) at the enemy nearest where you aim, within reach of you, then rests rest
--- seconds; dives are at least `every` seconds apart. So a bigger flock hits more often: about 1.4 damage a
--- second a crow, on top of the gun's own shots.
-Shared.CROWS = { max = 5, life = 12, every = 0.25, rest = 1.6, orbit = 3.4, damage = 3, reach = 40, out = 0.22, back = 0.35 }
+-- Crow Caller: each shot adds a crow; up to max crows circle you (orbit studs out) for life seconds each, and a shot
+-- that misses everything sends one more up from where it landed (it joins after rise seconds). A crow dives (out
+-- seconds there) at the enemy nearest where you aim, within reach of you, and is spent; dives are at least `every`
+-- seconds apart.
+Shared.CROWS = { max = 6, life = 12, every = 0.25, orbit = 3.4, damage = 4, reach = 40, out = 0.22, rise = 0.5 }
 -- Lich's Lantern: while open, it swallows enemy bullets within radius of a point ahead studs in front of you
 -- (up to max), and you walk at walk x speed. Let go and they all fly back in a fan, fan degrees apart. It stays
 -- open at most open seconds (then fires by itself), and after closing needs cooldown seconds before it opens again.

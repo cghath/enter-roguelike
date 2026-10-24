@@ -908,13 +908,13 @@ Shared.TIP = { name = "Tip jar", product = 0, robux = 25, desc = "A thank-you to
 -- Trails recolour your shots for everyone: core is a shot's bright centre, glow the rest of it, and the streak behind
 -- it fades to tail.
 Shared.TRAILS = {
-	{ id = "ghostfire", name = "Ghostfire", pass = 0, robux = 49, desc = "Green soul-flame",
+	{ id = "ghostfire", name = "Ghostfire", pass = 2052359478, robux = 49, desc = "Green soul-flame",
 		core = Color3.fromRGB(225, 255, 230), glow = Color3.fromRGB(60, 255, 120), tail = Color3.fromRGB(20, 150, 70) },
-	{ id = "bloodmoon", name = "Blood Moon", pass = 0, robux = 49, desc = "Deep red, trailing dark",
+	{ id = "bloodmoon", name = "Blood Moon", pass = 2052413480, robux = 49, desc = "Deep red, trailing dark",
 		core = Color3.fromRGB(255, 215, 205), glow = Color3.fromRGB(210, 25, 45), tail = Color3.fromRGB(80, 0, 15) },
-	{ id = "starlight", name = "Starlight", pass = 0, robux = 79, desc = "White-gold, shedding sparkles", sparkle = 14,
+	{ id = "starlight", name = "Starlight", pass = 2052581521, robux = 79, desc = "White-gold, shedding sparkles", sparkle = 14,
 		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(255, 225, 140), tail = Color3.fromRGB(140, 170, 255) },
-	{ id = "prism", name = "Prism", pass = 0, robux = 99, desc = "Every shot a new colour of the rainbow", rainbow = true },
+	{ id = "prism", name = "Prism", pass = 2055377414, robux = 99, desc = "Every shot a new colour of the rainbow", rainbow = true },
 	{ id = "regal", name = "Regal", vip = true, desc = "Gold and glittering", sparkle = 10,
 		core = Color3.fromRGB(255, 250, 225), glow = Color3.fromRGB(255, 195, 50), tail = Color3.fromRGB(190, 110, 10) },
 	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Earn the Master Round", desc = "Silver-white",

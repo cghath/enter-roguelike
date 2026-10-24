@@ -224,6 +224,10 @@ pcall(function()
 	saveStore = RunService:IsStudio() and stores:GetDataStore("EnterSave_v1_studio") or liveStore
 end)
 local savesInFlight = 0
+-- The session lock: a save holds the id of the server using it (refreshed with every write). A server that finds
+-- another one's lock waits for it to be let go, and takes it over once it's stale or after a short wait (Studio
+-- takes it at once). A server whose lock was taken stops writing, so two servers can never overwrite each other.
+local saveLock = { id = game:GetService("HttpService"):GenerateGUID(false), stale = 150, tries = RunService:IsStudio() and 1 or 6 }
 
 -- Tries a DataStore call a few times (they sometimes fail for a moment), waiting a little longer each time.
 local function withRetries(f)
@@ -261,14 +265,33 @@ local function syncProfile(player)
 	player:SetAttribute("DailyDone", p.dailyDay == today)
 end
 
+local saveProfile -- (below)
 local function loadProfile(player)
 	local p = { souls = 0, guns = {}, seen = {}, found = {}, loaded = false, dirty = false }
 	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
 	profiles[player] = p
 	if saveStore then
 		local key = "u" .. player.UserId
-		local ok, data = withRetries(function() return saveStore:GetAsync(key) end)
-		if ok and data == nil and saveStore ~= liveStore then
+		-- Read the save and claim its lock in one go (waiting 5 s between tries while another server holds it).
+		local ok, data, fresh
+		for attempt = 1, saveLock.tries do
+			local locked = false
+			ok, data = withRetries(function()
+				return saveStore:UpdateAsync(key, function(old)
+					local lock = type(old) == "table" and type(old.lock) == "table" and old.lock
+					locked = lock and lock.id ~= saveLock.id and os.time() - (tonumber(lock.t) or 0) < saveLock.stale and attempt < saveLock.tries or false
+					if locked then return nil end
+					fresh = type(old) ~= "table"
+					old = fresh and {} or old
+					old.lock = { id = saveLock.id, t = os.time() }
+					return old
+				end)
+			end)
+			if not ok or not locked then break end
+			task.wait(5)
+		end
+		p.lockT = os.time()
+		if ok and fresh and saveStore ~= liveStore then
 			ok, data = withRetries(function() return liveStore:GetAsync(key) end)
 		end
 		if ok then
@@ -302,22 +325,61 @@ local function loadProfile(player)
 	syncProfile(player)
 	-- (Already in the lobby by now: in hand straight away.)
 	if p.start and not player:GetAttribute("InRun") and not player:GetAttribute("DevGun") then player:SetAttribute("Gun", p.start) end
+	-- Left while it was loading: let the lock go again straight away.
+	if player.Parent ~= Players and p.loaded then
+		profiles[player] = p
+		saveProfile(player, true)
+		profiles[player] = nil
+	end
 end
 
-local function saveProfile(player)
+-- Writes a player's save (when something changed, or to keep the lock fresh). final: they're leaving, so the
+-- lock is let go. One save at a time for each player: one asked for while another is being written makes that
+-- one go round again with the newest numbers, so saves never cross and the last one always lands.
+function saveProfile(player, final)
 	local p = profiles[player]
-	if not p or not saveStore or not p.loaded or not p.dirty then return end
-	p.dirty = false
-	local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0 }
-	savesInFlight += 1
-	local ok, err = withRetries(function()
-		saveStore:UpdateAsync("u" .. player.UserId, function() return data end)
-	end)
-	savesInFlight -= 1
-	if not ok then
-		p.dirty = true
-		warn("Enter: save failed for " .. player.Name .. ": " .. tostring(err))
+	if not p or not saveStore or not p.loaded then return end
+	if final then p.final = true end
+	if p.saving then
+		p.again = true
+		return
 	end
+	p.saving = true
+	savesInFlight += 1
+	repeat
+		p.again = false
+		if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
+			p.dirty = false
+			local release = p.final
+			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0 }
+			local lost = false
+			local ok, err = withRetries(function()
+				saveStore:UpdateAsync("u" .. player.UserId, function(old)
+					lost = type(old) == "table" and type(old.lock) == "table" and old.lock.id ~= saveLock.id
+					if lost then return nil end
+					data.lock = not release and { id = saveLock.id, t = os.time() } or nil
+					return data
+				end)
+			end)
+			if lost then
+				-- Another server took this save over: stop writing it here.
+				p.loaded = false
+				warn("Enter: " .. player.Name .. "'s save was opened on another server; not saving it here any more")
+				if player.Parent == Players and not release then
+					player:SetAttribute("SaveOff", true)
+					player:Kick("Your save was opened on another server. Rejoin to keep playing.")
+				end
+				break
+			elseif ok then
+				p.lockT = os.time()
+			else
+				p.dirty = true
+				warn("Enter: save failed for " .. player.Name .. ": " .. tostring(err))
+			end
+		end
+	until not p.again
+	p.saving = false
+	savesInFlight -= 1
 end
 
 local function addSouls(player, n)
@@ -4013,7 +4075,16 @@ Players.PlayerRemoving:Connect(function(player)
 	watching[player] = nil
 	onboarded[player] = nil
 	cards.hands[player] = nil
-	saveProfile(player) -- (retries if it fails, before the profile is let go)
+	-- Leaving in the middle of a run costs the same as a wipe (half of this run's souls), so leaving can't dodge it.
+	local prof = profiles[player]
+	if prof and player:GetAttribute("InRun") and runActive and not runOver and runMode ~= "phantom" then
+		local lost = math.floor((runSouls[player] or 0) / 2)
+		if lost > 0 then
+			prof.souls = math.max(0, prof.souls - lost)
+			prof.dirty = true
+		end
+	end
+	saveProfile(player, true) -- (lets the lock go; retries if it fails, and finishes even after the profile is let go)
 	profiles[player] = nil
 	runSouls[player] = nil
 end)
@@ -4030,7 +4101,7 @@ end)
 game:BindToClose(function()
 	-- Save everyone at once, then wait (up to 25 s) for every save still going, including ones from players leaving.
 	for _, p in ipairs(Players:GetPlayers()) do
-		task.spawn(saveProfile, p)
+		task.spawn(saveProfile, p, true)
 	end
 	task.wait(0.1)
 	local start = os.clock()

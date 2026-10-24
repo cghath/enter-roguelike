@@ -15,9 +15,9 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 | # | Status | Severity | Area | Finding | Where |
 |---|---|---|---|---|---|
-| 1 | Open | medium | security | Concurrent saves can be lost or land out of order; leave-time save is skipped when another save is in flight | `src/ServerScriptService/GServer.server.lua:307` |
-| 2 | Open | medium (plausible) | security | No session lock or version check: a quick server hop can overwrite newer progress with a stale load | `src/ServerScriptService/GServer.server.lua:314` |
-| 3 | Open | medium | security | Leaving the game before a wipe keeps 100% of the run's souls, dodging the half-souls penalty | `src/ServerScriptService/GServer.server.lua:3390` |
+| 1 | Fixed | medium | security | Concurrent saves can be lost or land out of order; leave-time save is skipped when another save is in flight | `src/ServerScriptService/GServer.server.lua:307` |
+| 2 | Fixed | medium (plausible) | security | No session lock or version check: a quick server hop can overwrite newer progress with a stale load | `src/ServerScriptService/GServer.server.lua:314` |
+| 3 | Fixed | medium | security | Leaving the game before a wipe keeps 100% of the run's souls, dodging the half-souls penalty | `src/ServerScriptService/GServer.server.lua:3390` |
 | 4 | Open | medium | client | Bestiary models and lobby gun pickups are animated every frame even during runs | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1584` |
 | 5 | Open | medium | consistency | GServer has outgrown both hard limits (205,676 chars, 191/200 top-level locals): split it into ModuleScripts by area | `src/ServerScriptService/GServer.server.lua:681` |
 | 6 | Open | medium | consistency | Hall of Souls has displays for only 8 of the 16 BESTIARY_KINDS; floor-2/3 enemies never appear and the client skips them without a warning | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1614` |
@@ -48,7 +48,7 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 ## Details
 
 ### 1. Concurrent saves can be lost or land out of order; leave-time save is skipped when another save is in flight
-*Open, medium, security*
+*Fixed (2026-10-24), medium, security*
 
 **What goes wrong:** saveProfile is started with task.spawn from tower.buy, tower.discover, the Forge, Equip, payDaily, the master-souls payout, the wipe penalty and the 60 s autosave, so several saves for one key often overlap. (1) The autosave captures data S1, and its UpdateAsync errors, so withRetries waits 2 s. In that gap the player unlocks a gun at the Forge, which saves S2 and succeeds. The S1 retry then succeeds and overwrites the store with the older data. dirty is now false, so nothing corrects it, and the player leaves without the gun. (2) A save is mid-retry (dirty=false) when the player leaves. PlayerRemoving's saveProfile returns at once because nothing is dirty, and profiles[player] is set to nil. The in-flight save then fails all 3 tries and sets p.dirty=true on a profile nothing references any more, so that session's progress is gone.
 
@@ -57,7 +57,7 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 **Checked:** Verified at GServer 307-321. `data` is captured once before withRetries (229-237, 3 tries with waits of 2 s and 4 s), the UpdateAsync transform ignores the stored value, and `p.dirty = false` is set before the write. saveProfile is started by task.spawn from many places (1385, 2765, 2786, 3086, 3172, 3396, 4090, 4187) plus the 60 s loop (4009), and nothing stops two saves for one player from overlapping. Scenario 1 works as described: an older snapshot whose first try failed can be retried after a newer save has succeeded, overwriting it, and dirty stays false so nothing corrects it. Scenario 2 also holds: PlayerRemoving (3999) returns at once when dirty is false, then clears profiles[player], so a final failure of the in-flight save sets dirty on a profile nothing references. Both need a real DataStore error, because throttled same-key writes are normally queued in order rather than failing. So this is rare, but it is real data loss. Medium is right.
 
 ### 2. No session lock or version check: a quick server hop can overwrite newer progress with a stale load
-*Open, medium, security*
+*Fixed (2026-10-24), medium, security*
 
 **What goes wrong:** A player leaves server A, or is kicked there by joining from another device, and joins server B. A's PlayerRemoving save is still queued behind the 6 s per-key write limit, or waiting out a retry. B's GetAsync reads the older value. A's write lands next, and then B's first dirty save (picking up one soul is enough) blindly replaces it, because the transform ignores the stored value. Whatever was unlocked or earned at the end of the session on A is lost for good.
 
@@ -66,7 +66,7 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 **Checked:** The code matches the claim. The load (270) is a plain GetAsync and the save transform (314) is `function() return data end`, which never reads the old value, and there is no version or lock field anywhere. The realistic case is joining from a second device: Roblox removes the player from server A at the same moment server B loads, so A's final save (3999, possibly queued behind the per-key write limit or waiting out a retry) races B's GetAsync. If B reads first, B's next dirty save, which a single soul pickup (addSouls sets dirty) is enough to cause, replaces A's last progress. A normal leave-then-rejoin usually takes long enough to avoid this. Whether it happens depends on DataStore timing I can't check, so plausible rather than confirmed.
 
 ### 3. Leaving the game before a wipe keeps 100% of the run's souls, dodging the half-souls penalty
-*Open, medium, security*
+*Fixed (2026-10-24), medium, security*
 
 **What goes wrong:** Souls are added to the saved profile the moment they are picked up. The wipe penalty is only taken from players still in runners() when everyone is down. A player at 1 HP facing the boss, or the last one standing, quits or leaves. PlayerRemoving saves the full profile, including every run soul, and the penalty never applies. A solo player can repeat this every run so a wipe never costs them anything.
 

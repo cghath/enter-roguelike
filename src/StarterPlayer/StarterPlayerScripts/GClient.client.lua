@@ -1229,6 +1229,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		-- A Void Seer's stare: a thin violet line out from a (b degrees, c long) that brightens for d seconds; the
 		-- beam follows it.
 		local dir = Vector3.new(math.sin(math.rad(b)), 0, -math.cos(math.rad(b)))
+		local wall = workspace:Raycast(Vector3.new(a.X, Y, a.Z), dir * c, rayParams)
+		if wall then c = math.max(1, (Vector3.new(wall.Position.X, 0, wall.Position.Z) - Vector3.new(a.X, 0, a.Z)).Magnitude) end
 		local mid = Vector3.new(a.X, 0.3, a.Z) + dir * c / 2
 		local line = make("Part", { Size = Vector3.new(0.3, 0.08, c), CFrame = CFrame.lookAt(mid, mid + dir), Material = Enum.Material.Neon, Color = Color3.fromRGB(190, 110, 255),
 			Transparency = 0.85, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
@@ -1671,7 +1673,7 @@ local function animateAll(dt)
 		local look = p.Character and p.Character:FindFirstChild("BodyLook")
 		if look then animate(look, p:GetAttribute("Body"), dt, now, { spawnPop = true }) end
 	end
-	if bestiary then
+	if bestiary and Shared.inLobby(camera.CFrame.Position) then
 		for _, m in ipairs(bestiary:GetChildren()) do
 			if m:IsA("Model") and m.Name:sub(1, 5) == "Show_" then animate(m, m.Name:sub(6), dt, now, {}) end
 		end
@@ -1713,11 +1715,15 @@ local function refreshCollection()
 				if s then s.Enabled = lobbyView end
 			end
 			local plaque = bestiary:FindFirstChild("Plaque_" .. kind)
+			if not (show and plaque) and not bestiary:GetAttribute("Missing_" .. kind) then
+				bestiary:SetAttribute("Missing_" .. kind, true) -- (warned once)
+				warn("Enter: the Hall of Souls has no statue or plaque for " .. kind)
+			end
 			local g = plaque and plaque:FindFirstChildOfClass("SurfaceGui")
 			if g and g:FindFirstChild("Title") then
 				g.Title.Text = known and plaque:GetAttribute("Title") or "???"
 				local info = known and plaque:GetAttribute("Info") or (kind == "keeper" and "Defeat it to add it to your Bestiary" or "Possess one to add it to your Bestiary")
-				if not known and Shared.ENEMIES[kind] and Shared.ENEMIES[kind].later then info = "Lurks on a deeper floor..." end
+				if not known and Shared.ENEMIES[kind] and (Shared.ENEMIES[kind].floor or 1) > 1 then info = "Lurks on a deeper floor..." end
 				if collected[kind .. "_golden"] then info = "★ GOLDEN FOUND ★  " .. info end
 				if kind == "keeper" and collected.keeper_master then info = "◆ MASTER ROUND ◆  " .. info end
 				g.Info.Text = info
@@ -3186,46 +3192,56 @@ end)
 lob.mirror = lob.model.Decor:FindFirstChild("ScryingMirror")
 lob.mirrorGui = lob.mirror and lob.mirror.Glass:FindFirstChild("Gui")
 if lob.mirrorGui then
-	local map = lob.mirrorGui.Map
-	local b = { minX = math.huge, maxX = -math.huge, minZ = math.huge, maxZ = -math.huge }
-	for _, r in ipairs(Shared.ROOMS) do
-		if r.floor > 1 then continue end
-		b.minX, b.maxX = math.min(b.minX, r.x - r.w / 2 - 4), math.max(b.maxX, r.x + r.w / 2 + 4)
-		b.minZ, b.maxZ = math.min(b.minZ, r.z - r.d / 2 - 4), math.max(b.maxZ, r.z + r.d / 2 + 4)
+	-- Drawn again whenever the run moves up a floor (the secret rooms stay off it).
+	function lob.buildMirror(floor)
+		local map = lob.mirrorGui.Map
+		map:ClearAllChildren()
+		map.ClipsDescendants = true
+		lob.dots = {}
+		lob.mirrorFloor = floor
+		local b = { minX = math.huge, maxX = -math.huge, minZ = math.huge, maxZ = -math.huge }
+		for _, r in ipairs(Shared.ROOMS) do
+			if r.floor ~= floor or r.kind == "secret" then continue end
+			b.minX, b.maxX = math.min(b.minX, r.x - r.w / 2 - 4), math.max(b.maxX, r.x + r.w / 2 + 4)
+			b.minZ, b.maxZ = math.min(b.minZ, r.z - r.d / 2 - 4), math.max(b.maxZ, r.z + r.d / 2 + 4)
+		end
+		lob.mapBounds = b
+		-- Keep the map's shape: fit it inside the frame without stretching.
+		make("UIAspectRatioConstraint", { AspectRatio = (b.maxX - b.minX) / (b.maxZ - b.minZ) }, map)
+		local function box(x1, z1, x2, z2, color, transparency)
+			local f = make("Frame", {
+				Position = lob.mapPos(math.min(x1, x2), math.min(z1, z2)),
+				Size = UDim2.fromScale(math.abs(x2 - x1) / (b.maxX - b.minX), math.abs(z2 - z1) / (b.maxZ - b.minZ)),
+				BackgroundColor3 = color, BackgroundTransparency = transparency, BorderSizePixel = 0,
+			}, map)
+			return f
+		end
+		for _, c in ipairs(Shared.CORRIDORS) do
+			if Shared.ROOM_BY_ID[c[1]].floor ~= floor then continue end
+			local a = Shared.doorSpot(Shared.ROOM_BY_ID[c[1]], c[2])
+			local d = Shared.doorSpot(Shared.ROOM_BY_ID[c[3]], c[4])
+			local wide = math.abs(a.X - d.X) > math.abs(a.Z - d.Z)
+			box(a.X - (wide and 0 or 3), a.Z - (wide and 3 or 0), d.X + (wide and 0 or 3), d.Z + (wide and 3 or 0), Color3.fromRGB(80, 60, 120), 0.35)
+		end
+		for _, r in ipairs(Shared.ROOMS) do
+			if r.floor ~= floor or r.kind == "secret" then continue end
+			local f = box(r.x - r.w / 2, r.z - r.d / 2, r.x + r.w / 2, r.z + r.d / 2, Color3.fromRGB(70, 52, 110), 0.2)
+			make("UIStroke", { Color = Color3.fromRGB(190, 140, 255), Transparency = 0.35, Thickness = 2 }, f)
+		end
 	end
-	lob.mapBounds = b
 	function lob.mapPos(x, z)
+		local b = lob.mapBounds
 		return UDim2.fromScale((x - b.minX) / (b.maxX - b.minX), (z - b.minZ) / (b.maxZ - b.minZ))
 	end
-	-- Keep the map's shape: fit it inside the frame without stretching.
-	make("UIAspectRatioConstraint", { AspectRatio = (b.maxX - b.minX) / (b.maxZ - b.minZ) }, map)
-	local function box(x1, z1, x2, z2, color, transparency)
-		local f = make("Frame", {
-			Position = lob.mapPos(math.min(x1, x2), math.min(z1, z2)),
-			Size = UDim2.fromScale(math.abs(x2 - x1) / (b.maxX - b.minX), math.abs(z2 - z1) / (b.maxZ - b.minZ)),
-			BackgroundColor3 = color, BackgroundTransparency = transparency, BorderSizePixel = 0,
-		}, map)
-		return f
-	end
-	for _, c in ipairs(Shared.CORRIDORS) do
-		if Shared.ROOM_BY_ID[c[1]].floor > 1 then continue end
-		local a = Shared.doorSpot(Shared.ROOM_BY_ID[c[1]], c[2])
-		local d = Shared.doorSpot(Shared.ROOM_BY_ID[c[3]], c[4])
-		local wide = math.abs(a.X - d.X) > math.abs(a.Z - d.Z)
-		box(a.X - (wide and 0 or 3), a.Z - (wide and 3 or 0), d.X + (wide and 0 or 3), d.Z + (wide and 3 or 0), Color3.fromRGB(80, 60, 120), 0.35)
-	end
-	for _, r in ipairs(Shared.ROOMS) do
-		if r.floor > 1 then continue end
-		local f = box(r.x - r.w / 2, r.z - r.d / 2, r.x + r.w / 2, r.z + r.d / 2, Color3.fromRGB(70, 52, 110), 0.2)
-		make("UIStroke", { Color = Color3.fromRGB(190, 140, 255), Transparency = 0.35, Thickness = 2 }, f)
-	end
-	lob.dots = {}
+	lob.buildMirror(gameState:GetAttribute("Floor") or 1)
 end
 
 -- Moves the mirror's dots: gold for runners, red for enemies (bigger for the Keeper).
 function lob.drawMirror()
 	local g = lob.mirrorGui
 	if not g then return end
+	local floor = gameState:GetAttribute("Floor") or 1
+	if floor ~= lob.mirrorFloor then lob.buildMirror(floor) end
 	local used = 0
 	local function dot(pos, color, size)
 		used += 1
@@ -3236,7 +3252,7 @@ function lob.drawMirror()
 			lob.dots[used] = d
 		end
 		d.Visible = true
-		d.Position = lob.mapPos(pos.X - Shared.FLOORS[Shared.floorAt(pos)].x, pos.Z)
+		d.Position = lob.mapPos(pos.X, pos.Z)
 		d.Size = UDim2.fromOffset(size, size)
 		d.BackgroundColor3 = color
 	end
@@ -3259,7 +3275,8 @@ function lob.drawMirror()
 		end
 	end
 	for _, m in ipairs(enemyFolder:GetChildren()) do
-		local boss = m:GetAttribute("Kind") == "keeper"
+		local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
+		local boss = def and def.boss
 		dot(m:GetPivot().Position, boss and Color3.fromRGB(190, 255, 120) or (m:FindFirstChild("Weak") and PURPLE or RED), boss and 18 or 8)
 	end
 	for i = used + 1, #lob.dots do lob.dots[i].Visible = false end
@@ -3268,10 +3285,9 @@ function lob.drawMirror()
 		g.Hint.Text = "Step into a glowing circle to go down"
 	else
 		local runMode = gameState:GetAttribute("RunMode")
-		local floor = gameState:GetAttribute("Floor") or 1
 		local mode = (runMode == "daily" and "Daily: " or runMode == "phantom" and "Phantom crew: " or "") .. (floor > 1 and Shared.FLOORS[floor].name .. "  ·  " or "")
 		local bossName = gameState:GetAttribute("BossName") or ""
-		local extra = bossName ~= "" and string.format("  ·  Keeper at %d%%", math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1))) or (where and ("  ·  " .. where.name) or "")
+		local extra = bossName ~= "" and string.format("  ·  " .. bossName .. " at %d%%", math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1))) or (where and ("  ·  " .. where.name) or "")
 		g.Status.Text = mode .. table.concat(runnerNames, ", ") .. extra
 		g.Hint.Text = pad.active and "Press X here, or D-pad up, to follow them"
 			or UserInputService.KeyboardEnabled and "Press F here, or WATCH A RUN, to follow them" or "Tap here, or WATCH A RUN, to follow them"
@@ -3418,6 +3434,7 @@ RunService.RenderStepped:Connect(function(dt)
 	UserInputService.MouseIconEnabled = not inRun or cards.open or dev.open or book.open
 	hud.cross.Visible = inRun and not touch.active and not cards.open and not dev.open and not book.open
 	touch.ui.Visible = touch.active and inRun
+	book.button.Visible = not (inRun and touch.active)
 	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
 	if humanoid then
 		humanoid.UseJumpPower = true
@@ -3764,11 +3781,12 @@ RunService.RenderStepped:Connect(function(dt)
 	local loot = workspace:FindFirstChild("Loot")
 	local pedestal = loot and loot:FindFirstChild("GunPedestal")
 	local spinning = { pedestal and pedestal:FindFirstChild("GunPickup") }
-	local forge = workspace:FindFirstChild("Forge")
+	-- (The Forge's and the Hall of Arms' guns only spin while you can see the lobby.)
+	local forge = Shared.inLobby(camera.CFrame.Position) and workspace:FindFirstChild("Forge")
 	for _, stand in ipairs(forge and forge:GetChildren() or {}) do
 		table.insert(spinning, stand:FindFirstChild("GunPickup"))
 	end
-	local hall = workspace.Lobby:FindFirstChild("GunHall")
+	local hall = forge and workspace.Lobby:FindFirstChild("GunHall")
 	for _, stand in ipairs(hall and hall:FindFirstChild("Displays") and hall.Displays:GetChildren() or {}) do
 		table.insert(spinning, stand:FindFirstChild("GunPickup"))
 	end

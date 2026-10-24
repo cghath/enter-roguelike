@@ -744,9 +744,17 @@ end
 
 local hurtPlayer, killEnemy, eject, blastProps -- defined below
 local special = { crows = {} } -- the special guns' state and rules (see Special guns)
+-- How close a bullet came to pos over the last dt seconds of its flight (so a fast one can't skip past).
+function special.pathGap(b, age, dt, pos)
+	local a, c = bulletAt(b, math.max(0, age - dt)), bulletAt(b, age)
+	local seg, to = (c - a) * flat, (pos - a) * flat
+	local len2 = seg:Dot(seg)
+	local t = len2 > 0 and math.clamp(to:Dot(seg) / len2, 0, 1) or 0
+	return (to - seg * t).Magnitude
+end
 
 local function damageEnemy(e, amount)
-	if e.dead then return end
+	if e.dead or runOver then return end -- (nothing more to hurt once the run is lost or won)
 	if e.stone then
 		-- A Gargoyle sitting as stone: everything bounces off.
 		if os.clock() - (e.lastBlockFx or 0) > 0.12 then
@@ -2375,7 +2383,7 @@ local function startBoss(room)
 	fx("boss", Shared.ENEMIES[kind].name, kind)
 	for _, p in ipairs(runners()) do
 		onboardingStep(p, 5)
-		runStep(p, 6, "Reached the Keeper")
+		runStep(p, (room.floor - 1) * 10 + 8, "Reached " .. Shared.ENEMIES[kind].name)
 	end
 	local myRun = runId
 	task.delay(1.6, function()
@@ -2549,13 +2557,14 @@ end
 local function clearRoom(room)
 	rooms[room.id].status = "cleared"
 	fx("clear", room.name)
+	-- Funnel steps go by floor: floor N's rooms are (N-1)*10 + 2 and up, its boss +8 and +9.
 	local cleared = 0
 	for _, r in ipairs(Shared.ROOMS) do
-		if r.kind == "fight" and rooms[r.id].status == "cleared" then cleared += 1 end
+		if r.kind == "fight" and r.floor == room.floor and rooms[r.id].status == "cleared" then cleared += 1 end
 	end
 	for _, p in ipairs(runners()) do
 		onboardingStep(p, 4)
-		runStep(p, 1 + cleared, "Cleared " .. cleared .. (cleared == 1 and " room" or " rooms"))
+		runStep(p, (room.floor - 1) * 10 + 1 + math.min(cleared, 6), Shared.FLOORS[room.floor].name .. ": cleared " .. cleared .. (cleared == 1 and " room" or " rooms"))
 	end
 	-- Sealed rooms that open once this one is cleared.
 	for _, other in ipairs(Shared.ROOMS) do
@@ -3181,8 +3190,8 @@ function killEnemy(e, possessed)
 	else
 		e.model:Destroy()
 	end
-	if e.def.boss then
-		-- The floor is beaten.
+	if e.def.boss and not runOver then
+		-- The floor is beaten (unless the team already wiped: a late shot doesn't win it back).
 		for _, other in ipairs(enemies) do
 			if not other.dead then
 				other.dead = true
@@ -3216,10 +3225,10 @@ function killEnemy(e, possessed)
 		for _, p in ipairs(group) do
 			markSeen(p, e.kind, e.def.name)
 			if top then FxRemote:FireClient(p, "runsouls", runSouls[p] or 0) end
-			if floor > 1 then continue end -- (the badges and funnel steps below are for the Crypt's Keeper)
+			runStep(p, (floor - 1) * 10 + 9, "Beat " .. e.def.name)
+			if floor > 1 then continue end -- (the badges below are for the Crypt's Keeper)
 			awardBadge(p, "keeper")
 			onboardingStep(p, 6)
-			runStep(p, 7, "Beat the Keeper")
 			-- Buddy System: a Roblox friend was in the run too.
 			task.spawn(function()
 				for _, other in ipairs(group) do
@@ -3657,9 +3666,10 @@ special.lanternRemote.OnServerEvent:Connect(function(player, action, data)
 	elseif action == "soak" and player:GetAttribute("LanternOpen") and root and type(data) == "table" then
 		local now = workspace:GetServerTimeNow()
 		local n = player:GetAttribute("Lantern") or 0
-		for k = 1, math.min(#data, 40) do
+		local mouth = root.Position + (root.CFrame.LookVector * flat).Unit * L.ahead
+		for k = 1, math.min(#data, 15) do
 			local b = enemyBullets[data[k]]
-			if b and ((bulletAt(b, now - b.t0) - root.Position) * flat).Magnitude < L.ahead + L.radius + 5 then
+			if b and ((bulletAt(b, now - b.t0) - mouth) * flat).Magnitude < L.radius + 3 then
 				enemyBullets[data[k]] = nil
 				toAudience(GoneRemote, data[k])
 				n = math.min(L.max, n + 1)
@@ -3853,7 +3863,10 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		return
 	end
 	dir = dir.Unit
-	if ((origin - root.Position) * flat).Magnitude > 8 then origin = root.Position end
+	if typeof(origin) ~= "Vector3" or ((origin - root.Position) * flat).Magnitude > 5
+		or workspace:Raycast(root.Position, (origin - root.Position) * flat, rayParams) then
+		origin = root.Position
+	end
 	-- Hot rounds from the chest add to whichever gun you hold.
 	local damage = attack.gun and attack.damage + player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or attack.damage
 	damage *= player:GetAttribute("DmgMult") or 1
@@ -4053,7 +4066,7 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 end)
 
 Players.PlayerAdded:Connect(function(player)
-	if RunService:IsStudio() or DEV_USERS[player.UserId] or player.UserId == game.CreatorId then player:SetAttribute("Dev", true) end
+	if RunService:IsStudio() or DEV_USERS[player.UserId] or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then player:SetAttribute("Dev", true) end
 	info[player] = { lastShot = 0, invulnUntil = 0, rollUntil = 0, rollHits = {}, lastBlank = 0 }
 	onboardingStep(player, 1)
 	player:GetAttributeChangedSignal("Gun"):Connect(function()
@@ -4234,7 +4247,9 @@ local function buildGunHall()
 	folder.Name = "Displays"
 	-- Spots { where, which way the plaque faces }: down each side wall facing the aisle, then across the back.
 	local slots = {}
-	for _, z in ipairs({ 226, 231.5, 237, 242.5, 248, 253.5, 259 }) do
+	local rows = math.max(7, math.ceil((#Shared.gunList() - 5) / 2))
+	for k = 0, rows - 1 do
+		local z = 226 + 33 * k / (rows - 1)
 		table.insert(slots, { Vector3.new(-16, 0, z), Vector3.new(1, 0, 0) })
 		table.insert(slots, { Vector3.new(16, 0, z), Vector3.new(-1, 0, 0) })
 	end
@@ -4880,9 +4895,9 @@ RunService.Heartbeat:Connect(function(dt)
 			if i and root and now >= i.invulnUntil and now >= i.rollUntil then
 				local body = p:GetAttribute("Body") or ""
 				local shielded = body ~= "" and Shared.ATTACKS[Shared.ENEMIES[body].attack].shield
-				local reach = i.suspect and Shared.ENEMY_BULLET_RADIUS + Shared.PLAYER_RADIUS or 0.5
+				local reach = i.suspect and Shared.ENEMY_BULLET_RADIUS + Shared.PLAYER_RADIUS or 0.75
 				for id, b in pairs(enemyBullets) do
-					if not (b.near and b.near[p]) and ((bulletAt(b, serverNow - b.t0) - root.Position) * flat).Magnitude < reach
+					if not (b.near and b.near[p]) and special.pathGap(b, serverNow - b.t0, dt, root.Position) < reach
 						and not (shielded and Vector3.new(b.vx, 0, b.vz).Unit:Dot(root.CFrame.LookVector) < -0.35) then
 						if bulletBlocked(b, serverNow - b.t0) then
 							-- It really stopped at a wall on everyone's screen: drop it here too.
@@ -4909,8 +4924,8 @@ RunService.Heartbeat:Connect(function(dt)
 			local i = info[m.player]
 			if i and enemyBullets[m.id] == m.b then
 				-- Still flying 0.4 s after going through them, so their screen never reported it.
-				if now - (i.missedAt or 0) > 30 then i.missed = 0 end
-				i.missed = (i.missed or 0) + 1
+				-- (One unreported bullet is forgiven every 30 s.)
+				i.missed = math.max(0, (i.missed or 0) - (now - (i.missedAt or now)) / 30) + 1
 				i.missedAt = now
 				if i.missed >= 4 and not i.suspect then
 					i.suspect = true

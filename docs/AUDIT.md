@@ -15,24 +15,24 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 | # | Status | Severity | Area | Finding | Where |
 |---|---|---|---|---|---|
+| 5 | Open | medium | consistency | GServer has outgrown both hard limits (205,676 chars, 191/200 top-level locals): split it into ModuleScripts by area | `src/ServerScriptService/GServer.server.lua:681` |
+| 17 | Open | low | consistency | The repo is a one-way export of scripts only: models and maps aren't versioned, deleted scripts linger, and GServer can't be restored from git | `tools/export.lua:13` |
+| 18 | Open | low (plausible) | consistency | No automated checks: add a GShared consistency test plus a Studio smoke run (it would have caught the orb, Bestiary, armory and Hall findings) | `src/ReplicatedStorage/GShared.lua:320` |
 | 1 | Fixed | medium | security | Concurrent saves can be lost or land out of order; leave-time save is skipped when another save is in flight | `src/ServerScriptService/GServer.server.lua:307` |
 | 2 | Fixed | medium (plausible) | security | No session lock or version check: a quick server hop can overwrite newer progress with a stale load | `src/ServerScriptService/GServer.server.lua:314` |
 | 3 | Fixed | medium | security | Leaving the game before a wipe keeps 100% of the run's souls, dodging the half-souls penalty | `src/ServerScriptService/GServer.server.lua:3390` |
-| 4 | Open | medium | client | Bestiary models and lobby gun pickups are animated every frame even during runs | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1584` |
-| 5 | Open | medium | consistency | GServer has outgrown both hard limits (205,676 chars, 191/200 top-level locals): split it into ModuleScripts by area | `src/ServerScriptService/GServer.server.lua:681` |
-| 6 | Open | medium | consistency | Hall of Souls has displays for only 8 of the 16 BESTIARY_KINDS; floor-2/3 enemies never appear and the client skips them without a warning | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1614` |
-| 7 | Open | low | gameplay | Player damage still lands after a wipe: a boss can die after runOver, showing victory or stairs, reviving everyone and even paying the daily | `src/ServerScriptService/GServer.server.lua:3106` |
-| 8 | Open | low | security | Hit-report backup check can be dodged: tiny 0.5-stud reach, a miss count that resets, and selective reporting | `src/ServerScriptService/GServer.server.lua:4789` |
-| 9 | Open | low | security | Shot origin accepted up to 8 studs from the player with no line-of-sight check (shoot past walls and cover) | `src/ServerScriptService/GServer.server.lua:3772` |
-| 10 | Open | low | security | Lich's Lantern soak accepts any bullet within ~12 studs in any direction | `src/ServerScriptService/GServer.server.lua:3579` |
-| 11 | Open | low | security | Dev powers granted by matching UserId against game.CreatorId (wrong for group-owned games) | `src/ServerScriptService/GServer.server.lua:3972` |
-| 12 | Open | low | client | Scrying mirror draws only the Crypt's layout; runners on floors 2 and 3 show at wrong or off-map spots | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:3073` |
-| 13 | Open | low | client | Void Seer warning line always 70 studs long, drawn through walls into other rooms | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1144` |
-| 14 | Open | low (plausible) | client | GUNS [G] button stays visible during runs on phones, in the left-thumb movement area | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:2654` |
-| 15 | Open | low | consistency | Run analytics funnel steps collide once a run goes past the Crypt | `src/ServerScriptService/GServer.server.lua:2491` |
-| 16 | Open | low | consistency | Hall of Arms is exactly full (19 guns, 19 pedestal slots); the next gun added gets no pedestal | `src/ServerScriptService/GServer.server.lua:4153` |
-| 17 | Open | low | consistency | The repo is a one-way export of scripts only: models and maps aren't versioned, deleted scripts linger, and GServer can't be restored from git | `tools/export.lua:13` |
-| 18 | Open | low (plausible) | consistency | No automated checks: add a GShared consistency test plus a Studio smoke run (it would have caught the orb, Bestiary, armory and Hall findings) | `src/ReplicatedStorage/GShared.lua:320` |
+| 4 | Fixed | medium | client | Bestiary models and lobby gun pickups are animated every frame even during runs | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1584` |
+| 6 | Fixed | medium | consistency | Hall of Souls has displays for only 8 of the 16 BESTIARY_KINDS; floor-2/3 enemies never appear and the client skips them without a warning | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1614` |
+| 7 | Fixed | low | gameplay | Player damage still lands after a wipe: a boss can die after runOver, showing victory or stairs, reviving everyone and even paying the daily | `src/ServerScriptService/GServer.server.lua:3106` |
+| 8 | Fixed | low | security | Hit-report backup check can be dodged: tiny 0.5-stud reach, a miss count that resets, and selective reporting | `src/ServerScriptService/GServer.server.lua:4789` |
+| 9 | Fixed | low | security | Shot origin accepted up to 8 studs from the player with no line-of-sight check (shoot past walls and cover) | `src/ServerScriptService/GServer.server.lua:3772` |
+| 10 | Fixed | low | security | Lich's Lantern soak accepts any bullet within ~12 studs in any direction | `src/ServerScriptService/GServer.server.lua:3579` |
+| 11 | Fixed | low | security | Dev powers granted by matching UserId against game.CreatorId (wrong for group-owned games) | `src/ServerScriptService/GServer.server.lua:3972` |
+| 12 | Fixed | low | client | Scrying mirror draws only the Crypt's layout; runners on floors 2 and 3 show at wrong or off-map spots | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:3073` |
+| 13 | Fixed | low | client | Void Seer warning line always 70 studs long, drawn through walls into other rooms | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:1144` |
+| 14 | Fixed | low (plausible) | client | GUNS [G] button stays visible during runs on phones, in the left-thumb movement area | `src/StarterPlayer/StarterPlayerScripts/GClient.client.lua:2654` |
+| 15 | Fixed | low | consistency | Run analytics funnel steps collide once a run goes past the Crypt | `src/ServerScriptService/GServer.server.lua:2491` |
+| 16 | Fixed | low | consistency | Hall of Arms is exactly full (19 guns, 19 pedestal slots); the next gun added gets no pedestal | `src/ServerScriptService/GServer.server.lua:4153` |
 | 19 | Fixed | high | gameplay | Fight rooms on the old floor can start during the stairs wait, pulling already-climbed players back down and stranding them | `src/ServerScriptService/GServer.server.lua:2336` |
 | 20 | Fixed | high | client | Shrine card overlay never closes after you pick: blocks the screen and shooting for the rest of the room or floor | `src/ServerScriptService/GServer.server.lua:3055` |
 | 21 | Fixed | medium | gameplay | Enemy bullets wear down floor-3 star orbs, so enemies (and the Eclipse) set them off on their own | `src/ServerScriptService/GServer.server.lua:2842` |
@@ -75,13 +75,15 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 **Checked:** addSouls (323-330) adds to p.souls and sets dirty the moment a soul is picked up. The penalty (3389-3399) loops only over runners() at the moment everyone is down. PlayerRemoving (3994-4002) saves the profile as it stands and nils runSouls, with no InRun or run-lost check. A player who quits while losing (low HP, already Down while teammates fight on, or solo before the last hit) keeps every run soul. It only affects the player's own economy, but it is trivial to repeat, so medium fits.
 
 ### 4. Bestiary models and lobby gun pickups are animated every frame even during runs
-*Open, medium, client*
+*Fixed (2026-10-24), medium, client*
 
 **What goes wrong:** During a run the camera is hundreds of studs from the lobby, but every RenderStepped still runs animate() on all 16 Show_ models: several GetAttribute and FindFirstChild calls, then a Weld.C0 write per Anim part and per limb. It also PivotTos every Forge and Hall of Arms gun (about 30 models). That is hundreds of welded-assembly updates per frame that nobody can see, during the floor-3 bullet storms, on phones (the device the code's own comments call the bottleneck).
 
 **Fix:** Wrap the bestiary loop, and the Forge and GunHall entries in `spinning`, in `if Shared.inLobby(camera.CFrame.Position) then ... end`, or reuse the 160-stud camera distance check. Keep the Loot GunPedestal (dungeon Armory) animating unconditionally.
 
 **Checked:** Verified. animateAll (1584-1588) calls animate() on every Show_ model in the lobby Bestiary each frame without checking distance. animate writes Weld.C0 and Part.Size for each Anim part (1565-1568), plus the limb welds. The RenderStepped block (3598-3614) also PivotTos every Forge and GunHall pickup each frame, with no check for where the camera is. Flames (3571) and spinners (3577) already use a 160-stud camera check, so these two loops are simply missing one. The real per-frame cost depends on how many models the place has (I couldn't count them), so this could fairly be medium or low. It is real wasted work during floor-3 fights on phones.
+
+**What was done:** The Bestiary statues, Soul Forge guns and Hall of Arms guns only animate while the camera is in the lobby (Shared.inLobby). The Armory's GunPedestal still spins everywhere.
 
 ### 5. GServer has outgrown both hard limits (205,676 chars, 191/200 top-level locals): split it into ModuleScripts by area
 *Open, medium, consistency*
@@ -93,7 +95,7 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 **Checked:** Measured src GServer.server.lua at 205,688 chars, and the live Studio GServer.Source is also 205,688. That is over the 200,000 direct-Source limit. A count of names declared at column 0 with `local` gives 191 (counting only top-level lines). GClient is 184,359 chars. One part of the evidence is wrong: `function eject`, `function killEnemy`, `function hurtPlayer`, `function blastProps`, `function resetRun` and `function endRun` are not globals. They fill in locals declared ahead of time (line 681 `local hurtPlayer, killEnemy, eject, blastProps -- defined below` and line 3068 `local resetRun, endRun -- defined below`). So nothing is dodging the local count with globals. This is a maintainability ceiling, not a bug players see, so medium fits better than high.
 
 ### 6. Hall of Souls has displays for only 8 of the 16 BESTIARY_KINDS; floor-2/3 enemies never appear and the client skips them without a warning
-*Open, medium, consistency*
+*Fixed (2026-10-24), medium, consistency*
 
 **What goes wrong:** A player possesses a Star Wisp or beats the Eclipse. The sign's count goes up ('BESTIARY 17/30') but the Hall shows nothing new, and 14 of the 30 COLLECTION entries (8 kinds plus their golden versions) can never be seen there. The 'collector' badge asks for all 30. The 'deeper floor' teaser is dead code.
 
@@ -101,8 +103,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Checked in the Studio Edit DataModel: Workspace.Lobby.Bestiary holds only Show_ and Plaque_ for banshee, bonehead, brute, bulwark, digger, keeper, knight and wick. BESTIARY_KINDS (GShared 673) lists 16 kinds and COLLECTION has 30 entries. GClient 1614/1625 checks `if show then` and `plaque and ...`, so the other 8 kinds are skipped without a word. Grep finds `.later` only at GClient 1630 and on no ENEMIES entry, so the 'Lurks on a deeper floor...' teaser is dead code. Collection progress is still recorded (the sign count goes up); only the displays are missing.
 
+**What was done:** Built a south wing off the Hall of Souls, through a doorway where the sealed alcove was. The Hollow Cathedral's Chorister, Gargoyle, Bellringer and Great Bell are on the west side. The Starlit Observatory's Star Wisp, Orrery Golem, Void Seer and Eclipse are on the east side. All 16 BESTIARY_KINDS now have a statue and a plaque. Unknown floor-2/3 plaques read "Lurks on a deeper floor..." (it checks ENEMIES[kind].floor > 1, since `.later` never existed). The client warns once for any kind still missing a display. The wing is a Studio model, so it isn't in this repo.
+
 ### 7. Player damage still lands after a wipe: a boss can die after runOver, showing victory or stairs, reviving everyone and even paying the daily
-*Open, low, gameplay*
+*Fixed (2026-10-24), low, gameplay*
 
 **What goes wrong:** The last player goes down while their holy-water puddle or a mortar shell finishes off a low-HP Eclipse. The game shows 'run over' and takes half the run's souls. Then victory fires, everyone is revived, 'runsouls' reports the full amount, and on a daily payDaily gives the daily reward and streak for a lost run. On floors 1-2, the stairs rise and players are revived, but checkRooms stays off (runOver), so nobody can climb before endRun boots them to the lobby.
 
@@ -110,8 +114,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Verified. The wipe branch (3386-3403) sets runOver and calls endRun after 6 s, but the Heartbeat loop (4680-4749) keeps stepping playerBullets, special.updateFields puddles (3679), and crows. lobBomb (746-760) only checks runId. damageEnemy (684-685) and killEnemy (3095-3136) never check runOver. A boss killed in that 6 s window runs the whole victory or floor-clear branch. That branch revives downed players, fires victory and 'runsouls' with the full amount (the half already deducted is not refunded but is reported wrongly), and on a daily schedules payDaily 3 s later, before the 6 s endRun. On floors 1-2 the stairs rise, but checkRooms (3327) has stopped, so nobody can climb. It needs a precise timing window, so low is correct.
 
+**What was done:** damageEnemy returns once runOver is set, and killEnemy's boss branch requires `not runOver`.
+
 ### 8. Hit-report backup check can be dodged: tiny 0.5-stud reach, a miss count that resets, and selective reporting
-*Open, low, security*
+*Fixed (2026-10-24), low, security*
 
 **What goes wrong:** An exploit client hooks HitRemote and fires it only for the bullets whose centre it can see will come within 0.5 studs of its own centre. The client runs the same bulletPos maths, so it knows. It ignores every glancing hit. The server never records an unreported centre pass, so the player is never marked suspect and takes only a small share of real hits. That keeps Flawless, which gives +2 max HP and better cards per room (clearRoom), plus MASTER_SOULS on every boss, and it lets them farm souls. A cheater who doesn't block reports at all can also avoid being flagged by spacing centre passes more than 30 s apart.
 
@@ -119,8 +125,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Verified at 4789-4827. Non-suspect reach is 0.5 studs, tested at one point per frame (bulletAt now, not the path between frames). A miss is recorded only for a bullet that came within that reach and was still alive 0.4 s later, and `if now - (i.missedAt or 0) > 30 then i.missed = 0` resets the count after any 30 s gap, so 4 misses are needed inside chained 30 s windows. A client that reports only the near-centre bullets (HitRemote at 3819 accepts any reported id within 12 studs and removes that bullet) is never flagged, while ignoring every glancing hit. The code says it is meant to be loose, but the dodge is real and protects Flawless and the boss soul payouts. Low fits.
 
+**What was done:** The non-suspect reach is 0.75 studs (was 0.5). It is measured along the bullet's path over the last frame (special.pathGap), so fast bullets can't skip past. The miss count now cools off by one every 30 s instead of resetting to zero.
+
 ### 9. Shot origin accepted up to 8 studs from the player with no line-of-sight check (shoot past walls and cover)
-*Open, low, security*
+*Fixed (2026-10-24), low, security*
 
 **What goes wrong:** The real client always sends root.Position + dir * 1.5 (GClient line 1728). A modified client sends an origin up to 8 studs away, on the far side of a 2-stud wall, pillar, closed door or solid prop. The server's raycast starts at origin (from = b.lx or b.x), so the cover in between is never checked. The player can hit enemies from fully behind cover, including the boss arena's pillars, while enemy shots are blocked by that same cover.
 
@@ -128,8 +136,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Line 3772 only clamps the origin's flat distance to 8 studs. volley(origin, dir) makes the bullet start at origin, and the per-frame wall raycast (4700-4705) starts from b.lx or b.x, which is origin on the first frame, so nothing between root and origin is ever checked. A modified client can spawn shots on the far side of thin walls, pillars or doors. Burst follow-up shots (3812) correctly use r.Position + dir * 1.5. Also, a NaN origin passes the check, because NaN > 8 is false; the bullet ends up harmless, but it is a sign the input isn't validated. Low fits, since player positions are client-owned anyway.
 
+**What was done:** The shot origin must be within 5 studs of the player (was 8), with no wall between them (a rayParams raycast). Otherwise the shot starts at the player.
+
 ### 10. Lich's Lantern soak accepts any bullet within ~12 studs in any direction
-*Open, low, security*
+*Fixed (2026-10-24), low, security*
 
 **What goes wrong:** While the lantern is open, a modified client sends 'soak' with every enemy bullet id within 12 studs (2.4 + 4.6 + 5), including bullets behind or beside the player, up to 40 per message and with no rate limit. Each one is deleted for everyone, which works as a full shield around the player. The lantern also fills straight to L.max = 30 for a 30-bullet return volley, even though the real cone is only about 4.6 studs wide and in front.
 
@@ -137,8 +147,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Verified at 3574-3586. While LanternOpen is set, each 'soak' message accepts up to 40 ids, and any of them within L.ahead + L.radius + 5 = 12 studs of the root is deleted for everyone (toAudience GoneRemote) and adds to the count, capped at L.max = 30. There is no direction check and no rate limit, so for the 2 s it is open (every ~6 s with the 4 s cooldown) an exploiter gets a 12-stud bubble that wipes bullets all around, plus a full 30-shot return. One correction to the reviewer: the real soak area is a circle of radius 4.6 centred 2.4 studs ahead (Shared.LANTERN at GShared 130), so it reaches about 2.2 studs behind the player's centre. The suggested `dot > 0` check would wrongly reject legitimate soaks.
 
+**What was done:** Soaks are measured from the lantern's mouth (L.ahead in front of the player) within L.radius + 3. At most 15 are accepted per message (was 40).
+
 ### 11. Dev powers granted by matching UserId against game.CreatorId (wrong for group-owned games)
-*Open, low, security*
+*Fixed (2026-10-24), low, security*
 
 **What goes wrong:** If the experience is ever moved to a group (common when publishing more seriously), game.CreatorId becomes the group's id. Any user whose UserId happens to equal that group id gets the Dev remote. That means any gun, god mode, and the 'boss' / 'floor' / 'killall' actions that teleport and skip everyone in the shared run. Meanwhile the real owner loses dev access unless they are listed in DEV_USERS.
 
@@ -146,8 +158,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Line 3972 compares player.UserId with game.CreatorId and never checks game.CreatorType. If the experience is group-owned, CreatorId is a group id, and group ids overlap the (much larger) user-id range, so the user account with that number would get Dev, which allows the dev remote's gun, god mode, boss, floor and killall actions in a shared run. That needs that one user to join, so it is unlikely, and low is right. The reviewer's claim that the real owner would lose dev access is wrong: DEV_USERS at 3930 already lists 168506046, so the owner keeps it.
 
+**What was done:** The CreatorId match only counts when game.CreatorType is User.
+
 ### 12. Scrying mirror draws only the Crypt's layout; runners on floors 2 and 3 show at wrong or off-map spots
-*Open, low, client*
+*Fixed (2026-10-24), low, client*
 
 **What goes wrong:** Floors 2 and 3 now have their own room lists (GShared 253-317). In The Dome (z=-470) or the Star Vault (x=-186), a runner's dot has a map scale above 1 or below 0 and lands outside the mirror, while the Crypt rooms are drawn underneath. The Eclipse and the Great Bell also don't get the big boss dot, and the status line says "Keeper at N%" for every boss.
 
@@ -155,8 +169,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Verified. The comment at 3019 ("Every floor has the Crypt's shape for now") is out of date: GShared 252-317 gives the Cathedral and the Observatory their own room and corridor lists. Bounds, rooms and corridors are built only from floor 1 (3026, 3045, 3052). Dots are mapped with `lob.mapPos(pos.X - Shared.FLOORS[Shared.floorAt(pos)].x, pos.Z)` (3073) against the Crypt's bounds, so on floors 2 and 3 they land over the wrong rooms or off the map. Line 3096 makes only `keeper` a big boss dot, and line 3108 always prints "Keeper at %d%%". Lobby display only, so low.
 
+**What was done:** The mirror redraws the layout of whichever floor the run is on (secret rooms left off), with dots at their real positions. The boss dot comes from ENEMIES[kind].boss, and the status line shows the boss's own name ("The Eclipse at 100%").
+
 ### 13. Void Seer warning line always 70 studs long, drawn through walls into other rooms
-*Open, low, client*
+*Fixed (2026-10-24), low, client*
 
 **What goes wrong:** A seer in the 48-wide Star Bridge or the 64-wide Orrery stares at you. The neon line runs 70 studs through the walls and corridors, and from the top-down camera it shows in neighbouring rooms. The beam bullets themselves stop at the first wall, so the warning shows danger where there is none.
 
@@ -164,8 +180,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** Verified. The server always sends length 70: `fx("beamwarn", e.pos, e.beamA, 70, 0.75)` (GServer 1138). The client builds a part of exactly that length from the seer (GClient 1143-1148) and never casts a ray. The Observatory's walls are 62% transparent glass in the Solid folder, so the line is visible beyond them, and a seer near the Orrery's east wall can draw it across the gap into the Star Hall. The beam bullets themselves are stopped at walls by the client raycast against rayParams (3415). The effect is only cosmetic and misleading.
 
+**What was done:** The warning line is cut short at the first wall (a raycast with the client's rayParams).
+
 ### 14. GUNS [G] button stays visible during runs on phones, in the left-thumb movement area
-*Open, low, client*
+*Fixed (2026-10-24), low, client*
 
 **What goes wrong:** On a phone mid-fight, the player's left thumb lands on the bottom-left GUNS button while starting to move. The button takes the tap and opens book.panel, which covers 90% of the screen. Nothing pauses while it is open, so they take hits while closing it, and the touch that should have started the thumbstick is lost.
 
@@ -173,8 +191,10 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** The code part is verified. book.button (2654) sits at the bottom-left at ZIndex 30, nothing ever sets its Visible, and book.update (2847) only toggles book.panel, so the button shows during runs on every device. Tapping it calls book.toggle, which opens the near-full-screen panel. G on a keyboard does the same mid-run, with no pause. Whether a phone player's movement touch really lands on it, and gets swallowed instead of starting Roblox's thumbstick, depends on the touch controls and the ScreenGui order at runtime, which I couldn't check. The button is small (96x32 px), so this is occasional at most.
 
+**What was done:** The GUNS button is hidden during runs when touch controls are active.
+
 ### 15. Run analytics funnel steps collide once a run goes past the Crypt
-*Open, low, consistency*
+*Fixed (2026-10-24), low, consistency*
 
 **What goes wrong:** On floor 2, clearing the 5th fight room logs step 6 'Cleared 5 rooms' and the 6th logs step 7 'Cleared 6 rooms'. Those step numbers already belong to 'Reached the Keeper' and 'Beat the Keeper', and later rooms log steps 8-17 that don't match the funnel's names. The Bell and the Eclipse also log step 6 again. The Run funnel in Creator Hub (the game's only telemetry) becomes meaningless for exactly the runs that reach floors 2-3.
 
@@ -182,14 +202,18 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Checked:** clearRoom (2485-2491) counts cleared fight rooms across all of Shared.ROOMS and logs step 1+cleared. Floor 1 has 4 fight rooms (steps 2-5), then 'Reached the Keeper' is step 6 and 'Beat the Keeper' step 7. Floor 2 has 6 fight rooms, so they log steps 6-11 ('Cleared 5 rooms' = step 6, and so on), clashing with the boss steps. startBoss (2312) logs step 6 'Reached the Keeper' for the Bell and the Eclipse too, and runStep doesn't skip repeats. The Beat step is guarded by `if floor > 1 then continue end`, so only floor 1 logs it. The effect is real but it only distorts telemetry, so low rather than medium.
 
+**What was done:** Steps go by floor: floor N's rooms are (N-1)*10 + 2 and up, its boss is reached at +8 and beaten at +9, and every floor's boss is logged with its own name. "Run started" is still step 1.
+
 ### 16. Hall of Arms is exactly full (19 guns, 19 pedestal slots); the next gun added gets no pedestal
-*Open, low, consistency*
+*Fixed (2026-10-24), low, consistency*
 
 **What goes wrong:** Adding any gun (e.g. a floor-4 gun or another chest-only gun) leaves the last gun in gunList, sorted by cost and then by name, with no pedestal. If it can be a starting gun it can't be equipped either (the Equip prompt lives on the pedestal). Only a server warn says so.
 
 **Fix:** Work out the slot rows from #Shared.gunList() (add a row or tighten the spacing), and assert #gunList() <= #slots in a data check.
 
 **Checked:** buildGunHall (4143-4150) makes 7 z-values times 2 walls plus 5 back slots, 19 in all. GShared has 19 gun = true entries without a form (pistol, repeater, buster, lance, nailer, seeker, boomerang, charger, rad, trick, vulcan, crow, lantern, blunderbell, rose, holy, censer, mortar, starcaller). Today every gun has a pedestal, so this is a hazard for the next gun added, not a current bug. The overflow only warns and breaks, which leaves the extra gun with no pedestal or Equip prompt.
+
+**What was done:** The side rows are worked out from the gun count: at least 7 per side, spread over z 226-259, plus the back row of 5. Up to about 23 guns fit before the spacing gets tight.
 
 ### 17. The repo is a one-way export of scripts only: models and maps aren't versioned, deleted scripts linger, and GServer can't be restored from git
 *Open, low, consistency*

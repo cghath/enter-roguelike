@@ -607,7 +607,7 @@ function bulletLook.place(b, x, z, now)
 	local style = b.style
 	local dx, dz = x - (b.lx or x), z - (b.lz or z)
 	if dx * dx + dz * dz > 1e-6 then b.fx, b.fz = dx, dz end
-	local pos = Vector3.new(x, Y, z)
+	local pos = Vector3.new(x, Y + (b.lift or 0) * math.max(0, 1 - (now - b.t0) / 0.12), z)
 	local cf = (b.fx ~= 0 or b.fz ~= 0) and CFrame.lookAt(pos, pos + Vector3.new(b.fx, 0, b.fz)) or CFrame.new(pos)
 	if style.faceCam then cf = CFrame.lookAt(pos, camera.CFrame.Position) end
 	local age = now - (b.born or b.t0)
@@ -659,9 +659,11 @@ function bulletLook.skin(style, c)
 		if not bit[6] then copy[3] = i == 1 and core or glow end
 		table.insert(skin.bits, copy)
 	end
+	-- (A trail is bought to be seen: a long, wide streak that starts bright, a soft halo round the shot, and sparkles.)
 	local t = style.trail
-	skin.trail = { w = t and t.w or style.r * 1.2, life = t and t.life or 0.12, z = t and t.z, fade = t and t.fade, core:Lerp(glow, 0.5), tail }
-	if c.sparkle then skin.sparkle = { color = glow, rate = c.sparkle } end
+	skin.trail = { w = math.max(t and t.w or 0, style.r * 2.2) * 1.5, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
+	table.insert(skin.bits, { "ball", Vector3.one * style.r * 4.4, glow, 0.6 })
+	skin.sparkle = { color = glow, rate = c.sparkle or 18 }
 	bulletLook.skins[key] = skin
 	return skin
 end
@@ -686,6 +688,10 @@ local function addBullet(b)
 		if style.charged and b.radius >= style.r * 1.8 then style = style.charged end
 		if style.cool and b.owner and (b.owner:GetAttribute("RadLevel") or 0) >= 4 then style = style.cool end
 		-- The shooter's trail, on gun shots (not a possessed body's, and never the Crow Caller's birds).
+		-- A gun shot starts level with the shooter's gun and drops to the bullets' height in its first moment.
+		local held = b.owner and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and b.owner.Character and b.owner.Character:FindFirstChild("HeldGun")
+		local heldPart = held and held:FindFirstChildWhichIsA("BasePart")
+		if heldPart then b.lift = math.clamp(heldPart.Position.Y - Y, 0, 2) end
 		local trail = b.owner and Shared.COSMETIC_BY_ID[b.owner:GetAttribute("Trail") or ""]
 		if trail and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and not style.flap then style = bulletLook.skin(style, trail) end
 		bulletLook.give(b, style)
@@ -1953,11 +1959,23 @@ local function tryShoot(root, charge)
 	local dir = (aimPoint - root.Position) * flat
 	if dir.Magnitude < 0.5 then dir = root.CFrame.LookVector * flat end
 	dir = dir.Unit
+	-- A gun's shots leave from its muzzle, aimed from there at your crosshair (a possessed body's from its middle).
+	local origin = root.Position + dir * 1.5
+	local gun = attack.gun and player.Character and player.Character:FindFirstChild("HeldGun")
+	local part, forward = gun and gunFx.muzzle(gun)
+	if part then
+		local tip = part.Position + forward * gunFx.reach(part)
+		local muzzle = Vector3.new(tip.X, root.Position.Y, tip.Z)
+		if ((muzzle - root.Position) * flat).Magnitude < 6.5 then
+			origin = muzzle
+			local toAim = (aimPoint - muzzle) * flat
+			if toAim.Magnitude > 4 then dir = toAim.Unit end
+		end
+	end
 	if attack.spread then
 		-- A wobbly gun: the server is sent the wobbled aim, so everyone sees these same shots.
 		dir = CFrame.Angles(0, math.rad((math.random() * 2 - 1) * attack.spread), 0):VectorToWorldSpace(dir)
 	end
-	local origin = root.Position + dir * 1.5
 	local angles, radius, pierce, bounce = Shared.shotStats(attack, player) -- (with your upgrade cards)
 	charge = attack.charge and charge or nil
 	if charge and charge >= 0.25 then
@@ -1980,7 +1998,7 @@ local function tryShoot(root, charge)
 		task.delay(k * attack.burstGap, function()
 			local r = getRoot()
 			if r and not player:GetAttribute("Down") then
-				volley(r.Position + dir * 1.5)
+				volley(r.Position + (origin - root.Position) * flat)
 				gunFx.shot(player, attack)
 				playSound("shoot", 3.2)
 			end

@@ -3927,7 +3927,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		return
 	end
 	dir = dir.Unit
-	if typeof(origin) ~= "Vector3" or ((origin - root.Position) * flat).Magnitude > 5
+	if typeof(origin) ~= "Vector3" or ((origin - root.Position) * flat).Magnitude > 7 -- (a long gun's muzzle is ~5 out)
 		or workspace:Raycast(root.Position, (origin - root.Position) * flat, rayParams) then
 		origin = root.Position
 	end
@@ -3965,12 +3965,13 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 	end
 	volley(origin, dir)
 	if attack.lantern then player:SetAttribute("Lantern", nil) end -- (everything it swallowed just went out)
-	-- Coffin Nailer: the rest of the burst follows from wherever you are by then.
+	-- Coffin Nailer: the rest of the burst follows from wherever you are by then (from the same spot by your hand).
 	local myRun = runId
+	local off = (origin - root.Position) * flat
 	for k = 1, (attack.burst or 1) - 1 do
 		task.delay(k * attack.burstGap, function()
 			local r = rootOf(player)
-			if myRun == runId and r and player:GetAttribute("InRun") and not player:GetAttribute("Down") then volley(r.Position + dir * 1.5, dir) end
+			if myRun == runId and r and player:GetAttribute("InRun") and not player:GetAttribute("Down") then volley(r.Position + off, dir) end
 		end)
 	end
 	local look = body ~= "" and player.Character and player.Character:FindFirstChild("BodyLook")

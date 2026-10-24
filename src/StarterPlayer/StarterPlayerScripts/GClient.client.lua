@@ -1,0 +1,3622 @@
+-- Enter, the player's side: the top-down camera, aiming, shooting, the dodge roll, every bullet on screen and
+-- the HUD. Enemy bullets are moved and dodged here, and this script tells the server when one hits you.
+-- Controls: WASD move, the mouse aims, hold left click to shoot, Space rolls, Q uses a blank,
+-- E possesses a weakened (purple) enemy, or leaves the body you're in.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
+local GuiService = game:GetService("GuiService")
+
+local Shared = require(ReplicatedStorage:WaitForChild("GShared"))
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("GRemotes")
+local ShootRemote = remotes:WaitForChild("Shoot")
+local HitRemote = remotes:WaitForChild("Hit")
+local RollRemote = remotes:WaitForChild("Roll")
+local BlankRemote = remotes:WaitForChild("Blank")
+local PossessRemote = remotes:WaitForChild("Possess")
+local BulletRemote = remotes:WaitForChild("Bullets")
+local GoneRemote = remotes:WaitForChild("BulletGone")
+local FxRemote = remotes:WaitForChild("Fx")
+local WatchRemote = remotes:WaitForChild("Watch")
+local CardRemote = remotes:WaitForChild("Card")
+local ReloadRemote = remotes:WaitForChild("Reload")
+local gameState = ReplicatedStorage:WaitForChild("GState")
+local dungeon = workspace:WaitForChild("Dungeon")
+local enemyFolder = workspace:WaitForChild("Enemies")
+local camera = workspace.CurrentCamera
+
+-- Test switches: workspace attributes for testing that only ever work in Studio (each is described where used).
+local function testSwitch(name)
+	return RunService:IsStudio() and workspace:GetAttribute(name) or nil
+end
+
+-- No resetting your character during a run (you'd respawn up in the lobby, away from your team).
+local function allowReset()
+	for _ = 1, 10 do
+		if pcall(function() game:GetService("StarterGui"):SetCore("ResetButtonCallback", player:GetAttribute("InRun") ~= true) end) then return end
+		task.wait(0.5)
+	end
+end
+player:GetAttributeChangedSignal("InRun"):Connect(allowReset)
+task.spawn(allowReset)
+
+local Y = Shared.BULLET_Y
+local flat = Vector3.new(1, 0, 1)
+local WHITE = Color3.new(1, 1, 1)
+local DARK = Color3.fromRGB(16, 12, 22)
+local PANEL = Color3.fromRGB(34, 28, 46)
+local RED = Color3.fromRGB(240, 60, 85)
+local GOLD = Color3.fromRGB(250, 200, 110)
+local PURPLE = Color3.fromRGB(200, 140, 255)
+local GHOST = Color3.fromRGB(120, 255, 150)
+local ENEMY_BULLET = Color3.fromRGB(255, 70, 120)
+
+local function getRoot()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart"), c and c:FindFirstChildOfClass("Humanoid")
+end
+
+-- How close point p comes to the line from a to b, on the ground plane.
+local function segDist(p, a, b)
+	local ab = (b - a) * flat
+	local t = 0
+	if ab.Magnitude > 0.001 then
+		t = math.clamp(((p - a) * flat):Dot(ab) / ab:Dot(ab), 0, 1)
+	end
+	return ((a + ab * t - p) * flat).Magnitude
+end
+
+-- Sounds (free Creator Store sounds, reused from the other prototypes) -------------------
+local SOUNDS = {
+	shoot = { id = 115842676995967, volume = 0.22, speed = 2.2 },
+	hurt = { id = 96795857757261, volume = 0.7, speed = 1.8 },
+	ehit = { id = 106623224876186, volume = 0.35, speed = 1.3 },
+	edie = { id = 94978851787238, volume = 0.45, speed = 1.8 },
+	roll = { id = 138409154614452, volume = 0.5, speed = 0.7 },
+	blank = { id = 94978851787238, volume = 0.8, speed = 0.6 },
+	possess = { id = 130018094603454, volume = 0.5, speed = 1.4 },
+	door = { id = 94978851787238, volume = 0.4, speed = 0.9 },
+	pickup = { id = 130378474223829, volume = 0.8 },
+	boss = { id = 1846902548, volume = 0.6 },
+	victory = { id = 130378474223829, volume = 0.9, speed = 0.75 },
+	weak = { id = 138409154614452, volume = 0.6, speed = 1.6 },
+	soul = { id = 130378474223829, volume = 0.3, speed = 2.4 },
+	reload = { id = 117963160131194, volume = 0.6 }, -- (1 second long; sped up or slowed to fit each gun's reload)
+	caw = { id = 9118066964, volume = 0.5 }, -- a crow joins your flock (Pro Sound Effects raven)
+	crowdive = { id = 9118066003, volume = 0.45 }, -- ...and dives, played sharper
+	toll = { id = 1835336539, volume = 0.6 }, -- a bell tolls (APM "Death Toll Church Bell")
+	ding = { id = 9120288772, volume = 0.45, speed = 0.55 }, -- a shot rings a bell (Pro Sound Effects tuning fork, pitched down)
+}
+task.spawn(function()
+	local list = {}
+	for _, s in pairs(SOUNDS) do
+		local sound = Instance.new("Sound")
+		sound.SoundId = "rbxassetid://" .. s.id
+		table.insert(list, sound)
+	end
+	pcall(function() ContentProvider:PreloadAsync(list) end)
+end)
+local function playSound(name, speed)
+	local s = SOUNDS[name]
+	if not s then return end
+	local sound = Instance.new("Sound")
+	sound.SoundId = "rbxassetid://" .. s.id
+	sound.Volume = s.volume
+	sound.PlaybackSpeed = speed or s.speed or 1
+	sound.Parent = SoundService
+	sound:Play()
+	sound.Ended:Connect(function() sound:Destroy() end)
+end
+
+-- GUI helpers ------------------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "EnterHud"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(class, props, parent)
+	local inst = Instance.new(class)
+	for k, v in pairs(props) do inst[k] = v end
+	inst.Parent = parent
+	return inst
+end
+local function text(parent, props)
+	local l = make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextColor3 = WHITE, TextScaled = true }, parent)
+	for k, v in pairs(props) do l[k] = v end
+	return l
+end
+local function round(inst, r)
+	make("UICorner", { CornerRadius = UDim.new(0, r or 10) }, inst)
+end
+
+-- The HUD lives in one table to keep the number of local names down.
+local hud = { hearts = {} }
+
+-- Hearts and blanks, top left.
+hud.heartRow = make("Frame", { Position = UDim2.new(0, 20, 0, 60), Size = UDim2.new(0, 400, 0, 36), BackgroundTransparency = 1 }, gui)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4) }, hud.heartRow)
+hud.blanks = text(gui, { Position = UDim2.new(0, 22, 0, 100), Size = UDim2.new(0, 300, 0, 22), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(150, 210, 255), TextStrokeTransparency = 0.3 })
+hud.gun = text(gui, { Position = UDim2.new(0, 22, 0, 126), Size = UDim2.new(0, 360, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0.3 })
+hud.souls = text(gui, { Position = UDim2.new(0, 22, 0, 150), Size = UDim2.new(0, 300, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 255, 220), TextStrokeTransparency = 0.3 })
+-- Shown during a fight while you haven't been hit yet (a Master Round is still on).
+hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 174), Size = UDim2.new(0, 300, 0, 20), Text = "◆ NO HITS YET: MASTER ROUND", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
+-- The upgrade cards you've picked this run.
+hud.cardList = text(gui, { Position = UDim2.new(0, 22, 0, 200), Size = UDim2.new(0, 330, 0, 80), TextScaled = false, TextSize = 15, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(205, 175, 255), TextStrokeTransparency = 0.4 })
+
+function hud.heart(i)
+	local back = text(hud.heartRow, { Size = UDim2.new(0, 34, 0, 34), Text = "♥", TextColor3 = Color3.fromRGB(70, 55, 80), LayoutOrder = i, TextStrokeTransparency = 0.4 })
+	local clip = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ClipsDescendants = true }, back)
+	text(clip, { Size = UDim2.new(0, 34, 0, 34), Text = "♥", TextColor3 = RED })
+	return { back = back, clip = clip }
+end
+
+-- Inside a body: which one, its attack, and how long it lasts.
+hud.body = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -48), Size = UDim2.new(0, 340, 0, 70), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, Visible = false }, gui)
+round(hud.body, 12)
+make("UIStroke", { Color = PURPLE, Thickness = 2, Transparency = 0.3 }, hud.body)
+hud.bodyName = text(hud.body, { Position = UDim2.new(0, 12, 0, 6), Size = UDim2.new(1, -24, 0, 24), Text = "", TextColor3 = PURPLE })
+hud.bodyTrack = make("Frame", { Position = UDim2.new(0, 12, 0, 34), Size = UDim2.new(1, -24, 0, 12), BackgroundColor3 = Color3.fromRGB(60, 50, 75), BorderSizePixel = 0 }, hud.body)
+round(hud.bodyTrack, 6)
+hud.bodyFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = PURPLE, BorderSizePixel = 0 }, hud.bodyTrack)
+round(hud.bodyFill, 6)
+hud.bodyHint = text(hud.body, { Position = UDim2.new(0, 12, 0, 50), Size = UDim2.new(1, -24, 0, 16), Text = "[E] leave the body early", TextColor3 = Color3.fromRGB(180, 170, 200) })
+
+-- The boss's health, top centre.
+hud.boss = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.new(0, 520, 0, 50), BackgroundTransparency = 1, Visible = false }, gui)
+hud.bossName = text(hud.boss, { Size = UDim2.new(1, 0, 0, 22), Text = "", TextColor3 = GHOST, TextStrokeTransparency = 0.2 })
+hud.bossTrack = make("Frame", { Position = UDim2.new(0, 0, 0, 28), Size = UDim2.new(1, 0, 0, 14), BackgroundColor3 = Color3.fromRGB(40, 30, 50), BorderSizePixel = 0 }, hud.boss)
+round(hud.bossTrack, 6)
+hud.bossFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = GHOST, BorderSizePixel = 0 }, hud.bossTrack)
+round(hud.bossFill, 6)
+
+-- Big centre banner, and a smaller toast above it.
+hud.banner = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.3, 0), Size = UDim2.new(0, 760, 0, 80), Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0.1, TextStrokeColor3 = DARK, Text = "", Visible = false, ZIndex = 3 })
+hud.bannerScale = make("UIScale", {}, hud.banner)
+hud.sub = text(hud.banner, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.new(0, 640, 0, 24), Text = "", TextStrokeTransparency = 0.3, ZIndex = 3 })
+hud.toast = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.17, 0), Size = UDim2.new(0, 600, 0, 34), Text = "", TextColor3 = GOLD, TextStrokeTransparency = 0.2, Visible = false, ZIndex = 3 })
+hud.bannerToken, hud.toastToken = 0, 0
+
+function hud.showBanner(words, color, seconds, sub)
+	hud.bannerToken += 1
+	local token = hud.bannerToken
+	hud.banner.Text = words
+	hud.banner.TextColor3 = color or WHITE
+	hud.sub.Text = sub or ""
+	hud.banner.Visible = true
+	hud.bannerScale.Scale = 1.5
+	TweenService:Create(hud.bannerScale, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	task.delay(seconds or 2, function()
+		if token == hud.bannerToken then hud.banner.Visible = false end
+	end)
+end
+function hud.showToast(words, color, seconds)
+	hud.toastToken += 1
+	local token = hud.toastToken
+	hud.toast.Text = words
+	hud.toast.TextColor3 = color or GOLD
+	hud.toast.Visible = true
+	task.delay(seconds or 2, function()
+		if token == hud.toastToken then hud.toast.Visible = false end
+	end)
+end
+
+-- Controls, bottom left (the body panel sits above this line).
+hud.hint = text(gui, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -14), Size = UDim2.new(0, 560, 0, 18), Text = "WASD move  ·  Click shoot  ·  R reload  ·  Space roll  ·  Q ward  ·  E possess a purple enemy  ·  F flip a table", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(170, 160, 190), TextStrokeTransparency = 0.5 })
+
+-- A red flash when you're hurt, and the crosshair.
+hud.flash = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = RED, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4 }, gui)
+-- Black over everything while climbing the stairs to the next floor.
+hud.fade = make("Frame", { Position = UDim2.new(0, 0, 0, -60), Size = UDim2.new(1, 0, 1, 60), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 80 }, gui)
+hud.cross = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 26, 0, 26), BackgroundTransparency = 1, ZIndex = 5 }, gui)
+round(hud.cross, 13)
+make("UIStroke", { Color = WHITE, Thickness = 2 }, hud.cross)
+make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 4, 0, 4), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5 }, hud.cross)
+UserInputService.MouseIconEnabled = false
+
+local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
+local special = {} -- crows, the lantern and soul bursts (see Special guns below)
+
+-- Bullets ------------------------------------------------------------------------------------
+-- Every bullet is drawn here. Positions come from when it was fired (server time), so everyone sees them in
+-- the same place.
+local bulletFolder = Instance.new("Folder")
+bulletFolder.Name = "Bullets"
+bulletFolder.Parent = workspace
+local pool = {}
+local bullets = {}
+local byId = {} -- enemy bullet id -> bullet
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Include
+rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid") }
+
+-- Bullet looks: every gun, and every body you can possess, fires its own thing (an ember, a coffin nail, a
+-- ghost spear...). A look is an invisible anchored root that the bullet loop moves, with a few pieces welded
+-- on and a short trail. Sizes are for the attack's normal radius (r) and grow with Big Shot cards. Pieces:
+-- { shape, size, color, transparency, offset, material }; shapes are ball, egg (a stretched ball), block, cyl.
+-- Forward is -Z. spin turns it flat as it flies, tumble flips it end over end, sway wiggles it side to side.
+local bulletLook = { pools = {} }
+do
+	local C, V, N = Color3.fromRGB, Vector3.new, CFrame.new
+	local A = function(x, y, z) return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) end
+	local plain = Enum.Material.SmoothPlastic -- (only eyes and other dark bits: the rest glow, or they'd vanish in the crypt)
+	local along = A(0, 90, 0) -- (a cylinder lies along X; this turns it to point forward)
+	bulletLook.styles = {
+		-- Candle Pistol: a gold ember with a flame behind it.
+		pistol = { r = 0.45, bits = {
+			{ "egg", V(0.55, 0.55, 0.7), C(255, 245, 200) },
+			{ "egg", V(0.9, 0.9, 1.5), C(255, 170, 60), 0.3, N(0, 0, 0.35) },
+		}, trail = { w = 0.55, life = 0.12, z = 0.5, C(255, 220, 120), C(255, 90, 30) } },
+		-- Repeater: little drops of green soul-fire.
+		repeater = { r = 0.5, bits = {
+			{ "egg", V(0.45, 0.45, 0.55), C(225, 255, 235) },
+			{ "egg", V(0.85, 0.85, 1.4), C(80, 255, 140), 0.3, N(0, 0, 0.35) },
+		}, trail = { w = 0.5, life = 0.1, z = 0.4, C(140, 255, 170), C(40, 200, 90) } },
+		-- Bone Buster: shards of bone, tumbling.
+		buster = { r = 0.45, tumble = 14, bits = {
+			{ "block", V(0.32, 0.22, 0.85), C(238, 228, 200) },
+			{ "block", V(0.26, 0.2, 0.4), C(222, 208, 172), 0, N(0.1, 0, -0.45) * A(0, 35, 0) },
+		}, trail = { w = 0.3, life = 0.07, C(240, 230, 205), C(200, 180, 140) } },
+		-- Lance: a long purple ghost spear with a white point.
+		lance = { r = 0.6, bits = {
+			{ "egg", V(0.3, 0.3, 3), C(215, 170, 255) },
+			{ "egg", V(0.75, 0.75, 3.4), C(150, 80, 255), 0.6 },
+			{ "egg", V(0.22, 0.22, 0.9), C(255, 255, 255), 0, N(0, 0, -1.35) },
+		}, trail = { w = 0.6, life = 0.16, z = 1.5, C(200, 150, 255), C(110, 50, 220) } },
+		-- Coffin Nailer: iron nails, point first.
+		nailer = { r = 0.35, bits = {
+			{ "cyl", V(1.2, 0.15, 0.15), C(195, 195, 210), 0, along },
+			{ "egg", V(0.15, 0.15, 0.45), C(195, 195, 210), 0, N(0, 0, -0.7) },
+			{ "cyl", V(0.08, 0.42, 0.42), C(160, 160, 175), 0, N(0, 0, 0.6) * along },
+		}, trail = { w = 0.22, life = 0.09, z = 0.6, C(230, 230, 240), C(150, 150, 170) } },
+		-- Wisp Seeker: a tiny ghost with eyes, wiggling as it hunts.
+		seeker = { r = 0.6, sway = 0.2, bits = {
+			{ "ball", V(0.85, 0.85, 0.85), C(190, 240, 255) },
+			{ "egg", V(0.6, 0.45, 1.3), C(130, 215, 255), 0.35, N(0, -0.05, 0.7) },
+			{ "ball", V(0.18, 0.18, 0.18), C(20, 20, 35), 0, N(-0.17, 0.3, -0.22), plain },
+			{ "ball", V(0.18, 0.18, 0.18), C(20, 20, 35), 0, N(0.17, 0.3, -0.22), plain },
+		}, trail = { w = 0.6, life = 0.28, z = 0.9, C(160, 230, 255), C(60, 140, 255) } },
+		-- Soul Charger: a teal pellet, or a glowing skull when charged up (see below).
+		charger = { r = 0.4, bits = {
+			{ "ball", V(0.5, 0.5, 0.5), C(220, 255, 245) },
+			{ "ball", V(0.9, 0.9, 0.9), C(120, 255, 220), 0.5 },
+		}, trail = { w = 0.4, life = 0.1, C(150, 255, 230), C(40, 200, 170) } },
+		-- The Gungeon guns. Rad Gun: 90s pink and teal, until four RAD reloads in a row make them cool (below).
+		rad = { r = 0.4, bits = {
+			{ "ball", V(0.45, 0.45, 0.45), C(255, 255, 255) },
+			{ "ball", V(0.8, 0.8, 0.8), C(255, 110, 200), 0.35 },
+		}, trail = { w = 0.45, life = 0.1, C(255, 110, 200), C(60, 230, 230) } },
+		-- Trick Gun: quicksilver bullets, and fat quicksilver balls from the blunderbuss.
+		trick = { r = 0.4, bits = {
+			{ "egg", V(0.4, 0.4, 0.85), C(230, 238, 255) },
+			{ "egg", V(0.7, 0.7, 1.2), C(150, 170, 210), 0.5 },
+		}, trail = { w = 0.4, life = 0.1, z = 0.3, C(220, 230, 255), C(120, 140, 190) } },
+		trick_shotgun = { r = 0.55, bits = {
+			{ "ball", V(0.8, 0.8, 0.8), C(220, 228, 245) },
+			{ "ball", V(1.2, 1.2, 1.2), C(140, 160, 200), 0.55 },
+		}, trail = { w = 0.7, life = 0.08, C(220, 230, 255), C(120, 140, 190) } },
+		-- Vulcan Cannon: plain brass bullets, lots of them.
+		vulcan = { r = 0.4, bits = {
+			{ "egg", V(0.35, 0.35, 0.95), C(255, 210, 100) },
+			{ "egg", V(0.3, 0.3, 0.4), C(255, 245, 200), 0, N(0, 0, -0.35) },
+		}, trail = { w = 0.3, life = 0.06, z = 0.4, C(255, 220, 120), C(255, 130, 40) } },
+		-- Crow Caller: a crow, wings spread.
+		crow = { r = 0.6, bits = {
+			{ "egg", V(0.5, 0.4, 1), C(60, 48, 95) },
+			{ "ball", V(0.4, 0.4, 0.4), C(50, 40, 80), 0, N(0, 0.1, -0.55) },
+			{ "egg", V(0.12, 0.12, 0.35), C(255, 200, 80), 0, N(0, 0.06, -0.85) },
+			{ "ball", V(0.1, 0.1, 0.1), C(255, 60, 60), 0, N(-0.12, 0.2, -0.66) },
+			{ "ball", V(0.1, 0.1, 0.1), C(255, 60, 60), 0, N(0.12, 0.2, -0.66) },
+			{ "block", V(1.6, 0.06, 0.42), C(75, 60, 120), 0, N(0, 0.06, 0.05) },
+			{ "egg", V(0.32, 0.1, 0.6), C(60, 48, 95), 0, N(0, 0.04, 0.65) },
+		}, trail = { w = 0.9, life = 0.12, C(160, 120, 255), C(40, 25, 70) } },
+		-- Lich's Lantern: green ghost fire (the bullets it swallowed).
+		lantern = { r = 0.5, sway = 0.12, bits = {
+			{ "ball", V(0.55, 0.55, 0.55), C(220, 255, 225) },
+			{ "egg", V(0.85, 0.85, 1.4), C(90, 255, 130), 0.35, N(0, 0, 0.3) },
+		}, trail = { w = 0.5, life = 0.16, z = 0.6, C(150, 255, 170), C(30, 160, 70) } },
+		-- Possessed bodies. Bonehead: a thrown bone, spinning.
+		bonehead = { r = 0.5, spin = 18, bits = {
+			{ "cyl", V(1.1, 0.2, 0.2), C(240, 232, 210) },
+			{ "ball", V(0.3, 0.3, 0.3), C(240, 232, 210), 0, N(-0.55, 0, -0.12) },
+			{ "ball", V(0.3, 0.3, 0.3), C(240, 232, 210), 0, N(-0.55, 0, 0.12) },
+			{ "ball", V(0.3, 0.3, 0.3), C(240, 232, 210), 0, N(0.55, 0, -0.12) },
+			{ "ball", V(0.3, 0.3, 0.3), C(240, 232, 210), 0, N(0.55, 0, 0.12) },
+		}, trail = { w = 0.3, life = 0.08, C(240, 235, 215), C(190, 180, 150) } },
+		-- Shield Knight: a silver dagger.
+		knight = { r = 0.5, bits = {
+			{ "block", V(0.28, 0.07, 1), C(220, 225, 240), 0, N(0, 0, -0.3) },
+			{ "block", V(0.7, 0.12, 0.12), C(180, 150, 80), 0, N(0, 0, 0.22) },
+			{ "block", V(0.12, 0.12, 0.4), C(90, 60, 40), 0, N(0, 0, 0.48) },
+			{ "ball", V(0.16, 0.16, 0.16), C(180, 150, 80), 0, N(0, 0, 0.72) },
+		}, trail = { w = 0.3, life = 0.09, z = 0.3, C(230, 235, 255), C(150, 160, 200) } },
+		-- Bulwark Knight: a spiked golden ball.
+		bulwark = { r = 0.6, spin = 10, bits = {
+			{ "ball", V(0.9, 0.9, 0.9), C(235, 205, 120), 0, nil },
+			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(0.5, 0, 0) * A(45, 45, 0) },
+			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(-0.5, 0, 0) * A(45, 45, 0) },
+			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(0, 0, 0.5) * A(45, 45, 0) },
+			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(0, 0, -0.5) * A(45, 45, 0) },
+			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(0, 0.5, 0) * A(45, 45, 0) },
+			{ "ball", V(1.3, 1.3, 1.3), C(255, 210, 110), 0.75 },
+		}, trail = { w = 0.55, life = 0.12, C(255, 225, 140), C(200, 150, 60) } },
+		-- Banshee: a wail, a curved ripple of sound.
+		banshee = { r = 0.9, bits = {
+			{ "egg", V(1.7, 0.25, 0.35), C(200, 235, 255), 0.25 },
+			{ "egg", V(1, 0.25, 0.32), C(200, 235, 255), 0.35, N(0.95, 0, 0.32) * A(0, -30, 0) },
+			{ "egg", V(1, 0.25, 0.32), C(200, 235, 255), 0.35, N(-0.95, 0, 0.32) * A(0, 30, 0) },
+			{ "egg", V(1.1, 0.2, 0.25), C(170, 210, 255), 0.55, N(0, 0, 0.7) },
+		}, trail = { w = 1.2, life = 0.15, fade = 0.5, C(190, 225, 255), C(120, 160, 255) } },
+		-- Grave Brute: a chunk of tombstone, tumbling.
+		brute = { r = 0.6, tumble = 9, bits = {
+			{ "block", V(0.9, 0.75, 0.32), C(120, 122, 138), 0, N(0, -0.15, 0) },
+			{ "cyl", V(0.32, 0.9, 0.9), C(120, 122, 138), 0, N(0, 0.2, 0) * along },
+			{ "block", V(0.4, 0.15, 0.34), C(110, 170, 80), 0, N(-0.2, -0.45, 0) },
+		}, trail = { w = 0.45, life = 0.1, C(170, 230, 140), C(80, 150, 60) } },
+		-- Wick: a fireball.
+		wick = { r = 0.6, bits = {
+			{ "ball", V(0.6, 0.6, 0.6), C(255, 250, 200) },
+			{ "egg", V(1, 1, 1.7), C(255, 150, 40), 0.25, N(0, 0, 0.4) },
+			{ "egg", V(1.4, 1.4, 2.3), C(255, 70, 20), 0.65, N(0, 0, 0.6) },
+		}, trail = { w = 0.8, life = 0.18, z = 0.8, C(255, 190, 80), C(220, 40, 10) } },
+		-- The Hollow Cathedral's guns. Bell Blunderbuss: golden music notes, tumbling.
+		blunderbell = { r = 0.55, tumble = 10, bits = {
+			{ "ball", V(0.55, 0.45, 0.45), C(255, 215, 110) },
+			{ "block", V(0.1, 0.85, 0.1), C(255, 230, 150), 0, N(0.25, 0.4, 0) },
+			{ "block", V(0.32, 0.12, 0.1), C(255, 230, 150), 0, N(0.38, 0.8, 0) * A(0, 0, -25) },
+			{ "ball", V(0.95, 0.95, 0.95), C(255, 190, 80), 0.7 },
+		}, trail = { w = 0.5, life = 0.12, C(255, 220, 130), C(200, 140, 40) } },
+		-- Rose Window: a spinning rose-pink pane of glass, and the three bright shards it breaks into.
+		rose = { r = 0.55, spin = 14, bits = {
+			{ "block", V(0.7, 0.08, 0.7), C(255, 110, 170), 0.15, A(0, 45, 0) },
+			{ "block", V(0.5, 0.1, 0.5), C(255, 220, 120), 0.1 },
+			{ "ball", V(1.1, 1.1, 1.1), C(255, 120, 190), 0.75 },
+		}, trail = { w = 0.5, life = 0.14, C(255, 150, 200), C(150, 80, 255) } },
+		rose_shard = { r = 0.4, tumble = 18, bits = {
+			{ "block", V(0.12, 0.45, 0.7), C(120, 200, 255), 0.1 },
+			{ "block", V(0.1, 0.3, 0.4), C(255, 230, 120), 0.1, N(0, 0.1, 0.2) },
+		}, trail = { w = 0.3, life = 0.1, C(150, 220, 255), C(255, 120, 190) } },
+		-- Holy Water Sprayer: glistening drops.
+		holy = { r = 0.5, bits = {
+			{ "egg", V(0.4, 0.4, 0.6), C(220, 245, 255) },
+			{ "egg", V(0.7, 0.7, 1.1), C(110, 190, 255), 0.45, N(0, 0, 0.25) },
+		}, trail = { w = 0.45, life = 0.1, z = 0.3, C(170, 225, 255), C(80, 150, 255) } },
+		-- Censer Flail: glowing embers flung all around.
+		censer = { r = 1.3, bits = {
+			{ "ball", V(0.5, 0.5, 0.5), C(255, 210, 120) },
+			{ "ball", V(1.1, 1.1, 1.1), C(220, 200, 170), 0.6 },
+		}, trail = { w = 0.8, life = 0.16, fade = 0.4, C(255, 200, 130), C(150, 140, 130) } },
+		-- The cathedral's bodies. Chorister: a sung note, bobbing.
+		chorister = { r = 0.6, sway = 0.18, bits = {
+			{ "ball", V(0.6, 0.5, 0.5), C(225, 235, 255) },
+			{ "block", V(0.1, 0.9, 0.1), C(225, 235, 255), 0, N(0.27, 0.45, 0) },
+			{ "ball", V(1, 1, 1), C(170, 200, 255), 0.7 },
+		}, trail = { w = 0.5, life = 0.15, C(210, 225, 255), C(140, 160, 255) } },
+		-- Gargoyle: a stone shard.
+		gargoyle = { r = 0.5, tumble = 12, bits = {
+			{ "block", V(0.5, 0.35, 0.8), C(175, 175, 185) },
+			{ "block", V(0.3, 0.25, 0.4), C(140, 140, 150), 0, N(0.15, 0.1, -0.4) * A(0, 30, 0) },
+		}, trail = { w = 0.35, life = 0.08, C(200, 200, 210), C(120, 120, 130) } },
+		-- Bellringer: rings of sound.
+		bellringer = { r = 0.65, bits = {
+			{ "cyl", V(0.15, 1, 1), C(255, 210, 120), 0.2 },
+			{ "cyl", V(0.1, 1.5, 1.5), C(255, 190, 90), 0.6 },
+		}, trail = { w = 0.6, life = 0.1, C(255, 210, 130), C(200, 140, 50) } },
+		-- The Starlit Observatory's guns. Starcaller: a fat, slowly turning gold star; its stardust: blue-white motes.
+		starcaller = { r = 0.75, spin = 6, bits = {
+			{ "ball", V(0.7, 0.7, 0.7), C(255, 250, 220) },
+			{ "block", V(1.6, 0.14, 0.32), C(255, 225, 120) },
+			{ "block", V(1.6, 0.14, 0.32), C(255, 225, 120), 0, A(0, 60, 0) },
+			{ "block", V(1.6, 0.14, 0.32), C(255, 225, 120), 0, A(0, 120, 0) },
+			{ "ball", V(1.5, 1.5, 1.5), C(255, 210, 110), 0.72 },
+		}, trail = { w = 0.8, life = 0.22, C(255, 230, 140), C(255, 150, 60) } },
+		stardust = { r = 0.45, sway = 0.1, bits = {
+			{ "ball", V(0.35, 0.35, 0.35), C(255, 255, 255) },
+			{ "ball", V(0.85, 0.85, 0.85), C(170, 205, 255), 0.55 },
+		}, trail = { w = 0.35, life = 0.25, C(200, 225, 255), C(120, 150, 255) } },
+		-- The observatory's bodies. Star Wisp: a twinkle; Orrery Golem: a little ringed planet; Void Seer: a violet bolt.
+		wisp = { r = 0.45, spin = 12, bits = {
+			{ "ball", V(0.4, 0.4, 0.4), C(255, 250, 220) },
+			{ "block", V(1.1, 0.08, 0.16), C(255, 235, 150) },
+			{ "block", V(1.1, 0.08, 0.16), C(255, 235, 150), 0, A(0, 90, 0) },
+		}, trail = { w = 0.35, life = 0.12, C(255, 240, 170), C(255, 190, 90) } },
+		golem = { r = 1.1, spin = 3, bits = {
+			{ "ball", V(1.6, 1.6, 1.6), C(225, 150, 90) },
+			{ "cyl", V(0.08, 2.7, 2.7), C(240, 210, 150), 0.2, A(20, 0, 90) },
+		}, trail = { w = 1, life = 0.15, C(240, 180, 110), C(160, 90, 50) } },
+		seer = { r = 0.55, bits = {
+			{ "egg", V(0.3, 0.3, 2.2), C(235, 210, 255) },
+			{ "egg", V(0.7, 0.7, 2.8), C(150, 80, 240), 0.45 },
+		}, trail = { w = 0.6, life = 0.15, z = 1.2, C(200, 140, 255), C(90, 40, 200) } },
+	}
+	-- A cool Rad Gun shot: a smiley in sunglasses, always turned to face you (faceCam), like a sprite.
+	bulletLook.styles.rad.cool = { r = 0.56, faceCam = true, bits = {
+		{ "ball", V(1.1, 1.1, 1.1), C(255, 220, 60) },
+		{ "block", V(0.95, 0.12, 0.12), C(15, 15, 20), 0, N(0, 0.17, -0.52), plain },
+		{ "block", V(0.38, 0.26, 0.12), C(15, 15, 20), 0, N(-0.22, 0.08, -0.5), plain },
+		{ "block", V(0.38, 0.26, 0.12), C(15, 15, 20), 0, N(0.22, 0.08, -0.5), plain },
+		{ "block", V(0.42, 0.07, 0.1), C(15, 15, 20), 0, N(0, -0.24, -0.5), plain },
+		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(-0.24, -0.2, -0.47) * A(0, 0, -30), plain },
+		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(0.24, -0.2, -0.47) * A(0, 0, 30), plain },
+	}, trail = { w = 0.6, life = 0.12, C(255, 110, 200), C(60, 230, 230) } }
+	-- A fully charged Soul Charger shot is a skull.
+	bulletLook.styles.charger.charged = { r = 1.1, bits = {
+		{ "ball", V(1.9, 1.9, 1.9), C(200, 250, 235) },
+		{ "block", V(1, 0.45, 0.6), C(130, 215, 190), 0, N(0, -0.65, -0.55) },
+		{ "ball", V(0.55, 0.55, 0.55), C(10, 25, 25), 0, N(-0.4, 0.3, -0.72), plain },
+		{ "ball", V(0.55, 0.55, 0.55), C(10, 25, 25), 0, N(0.4, 0.3, -0.72), plain },
+		{ "block", V(0.18, 0.22, 0.15), C(10, 25, 25), 0, N(0, -0.05, -0.95), plain },
+	}, trail = { w = 1.4, life = 0.2, z = 0.6, C(150, 255, 230), C(30, 180, 150) } }
+end
+
+function bulletLook.build(style, s)
+	local root = Instance.new("Part")
+	root.Name = "Bullet"
+	root.Size = Vector3.one * 0.2
+	root.Transparency = 1
+	root.Anchored, root.CanCollide, root.CanQuery, root.CanTouch, root.CastShadow = true, false, false, false, false
+	for _, bit in ipairs(style.bits) do
+		local shape, size, color, transparency, offset, material = bit[1], bit[2], bit[3], bit[4], bit[5], bit[6]
+		local p = Instance.new("Part")
+		if shape == "ball" then p.Shape = Enum.PartType.Ball elseif shape == "cyl" then p.Shape = Enum.PartType.Cylinder end
+		p.Size = size * s
+		if shape == "egg" then
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = p
+		end
+		p.Color, p.Transparency, p.Material = color, transparency or 0, material or Enum.Material.Neon
+		p.Anchored, p.Massless, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, true, false, false, false, false
+		offset = offset or CFrame.identity
+		p.CFrame = CFrame.new(offset.Position * s) * offset.Rotation
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0, weld.Part1 = root, p
+		weld.Parent = p
+		p.Parent = root
+	end
+	local t = style.trail
+	local trail
+	if t then
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(-t.w / 2, 0, (t.z or 0)) * s
+		a0.Parent = root
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(t.w / 2, 0, (t.z or 0)) * s
+		a1.Parent = root
+		trail = Instance.new("Trail")
+		trail.Attachment0, trail.Attachment1 = a0, a1
+		trail.FaceCamera = true
+		trail.Lifetime = t.life
+		trail.LightEmission = 1
+		trail.Color = ColorSequence.new(t[1], t[2])
+		trail.Transparency = NumberSequence.new(t.fade or 0.25, 1)
+		trail.WidthScale = NumberSequence.new(1, 0.2)
+		trail.Enabled = false
+		trail.Parent = root
+	end
+	root.Parent = bulletFolder
+	return root, trail
+end
+
+-- Gives a bullet its look, from the pool if one was used before (one pool per look and size).
+function bulletLook.give(b, style)
+	local s = math.clamp(b.radius / style.r, 0.5, 3)
+	local key = tostring(style) .. math.floor(s * 20 + 0.5)
+	local pool = bulletLook.pools[key]
+	local root = pool and table.remove(pool)
+	local trail = root and root:FindFirstChildOfClass("Trail")
+	if not root then root, trail = bulletLook.build(style, s) end
+	b.style, b.poolKey, b.part, b.trail = style, key, root, trail
+	b.phase = math.random() * math.pi * 2
+	b.fx, b.fz = b.vx, b.vz
+	root.CFrame = bulletLook.place(b, b.x, b.z, workspace:GetServerTimeNow())
+	if trail then trail:Clear() end -- (and it's switched on once it starts moving, so it doesn't streak from the pool)
+end
+
+function bulletLook.drop(b)
+	if b.trail then b.trail.Enabled = false end
+	b.part.CFrame = CFrame.new(0, -500, 0)
+	local pool = bulletLook.pools[b.poolKey]
+	if not pool then
+		pool = {}
+		bulletLook.pools[b.poolKey] = pool
+	end
+	table.insert(pool, b.part)
+end
+
+-- Where a bullet's look goes this frame: pointing where it's heading, spinning or tumbling if it does.
+function bulletLook.place(b, x, z, now)
+	local style = b.style
+	local dx, dz = x - (b.lx or x), z - (b.lz or z)
+	if dx * dx + dz * dz > 1e-6 then b.fx, b.fz = dx, dz end
+	local pos = Vector3.new(x, Y, z)
+	local cf = (b.fx ~= 0 or b.fz ~= 0) and CFrame.lookAt(pos, pos + Vector3.new(b.fx, 0, b.fz)) or CFrame.new(pos)
+	if style.faceCam then cf = CFrame.lookAt(pos, camera.CFrame.Position) end
+	local age = now - (b.born or b.t0)
+	if style.spin then
+		cf *= CFrame.Angles(0, age * style.spin + b.phase, 0)
+	elseif style.tumble then
+		cf *= CFrame.Angles(age * style.tumble + b.phase, b.phase, 0)
+	end
+	if style.sway then cf *= CFrame.new(math.sin(now * 12 + b.phase) * style.sway, 0, 0) end
+	if b.trail and b.lx and not b.trail.Enabled then b.trail.Enabled = true end
+	return cf
+end
+
+local function addBullet(b)
+	local p
+	local bone = b.boomerang and ReplicatedStorage:FindFirstChild("GunModels") and ReplicatedStorage.GunModels:FindFirstChild("boomerang")
+	if bone then
+		-- A Bone Boomerang flies as the real thing, spinning (see the bullet loop), not as a ball.
+		p = bone:Clone()
+		p.Size = bone.Size * (2.8 / math.max(bone.Size.X, bone.Size.Y))
+		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+		p.CFrame = CFrame.new(b.x, Y, b.z)
+		p.Parent = bulletFolder
+		b.part, b.own = p, true
+		b.lx, b.lz = b.x, b.z
+		table.insert(bullets, b)
+		return
+	end
+	local style = b.kind and bulletLook.styles[b.kind]
+	if style then
+		if style.charged and b.radius >= style.r * 1.8 then style = style.charged end
+		if style.cool and b.owner and (b.owner:GetAttribute("RadLevel") or 0) >= 4 then style = style.cool end
+		bulletLook.give(b, style)
+		b.lx, b.lz = b.x, b.z
+		table.insert(bullets, b)
+		return
+	end
+	p = table.remove(pool)
+	if not p then
+		p = Instance.new("Part")
+		p.Shape = Enum.PartType.Ball
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Parent = bulletFolder
+	end
+	p.Size = Vector3.one * b.radius * 2
+	p.Color = b.color
+	p.CFrame = CFrame.new(b.x, Y, b.z)
+	b.part = p
+	b.lx, b.lz = b.x, b.z
+	table.insert(bullets, b)
+	if b.id then byId[b.id] = b end
+end
+
+local function removeBullet(b)
+	if b.dead then return end
+	b.dead = true
+	if b.own then
+		b.part:Destroy()
+	elseif b.style then
+		bulletLook.drop(b)
+	else
+		b.part.CFrame = CFrame.new(0, -500, 0)
+		table.insert(pool, b.part)
+	end
+	if b.id then byId[b.id] = nil end
+end
+
+-- Removes enemy bullets (all of them, or those within radius of pos).
+local function clearEnemyBullets(pos, radius)
+	local now = workspace:GetServerTimeNow()
+	for _, b in ipairs(bullets) do
+		if b.enemy and not b.dead then
+			local age = now - b.t0
+			local x, z = Shared.bulletPos(b.x, b.z, b.vx, b.vz, b.w, age)
+			if not pos or ((Vector3.new(x, Y, z) - pos) * flat).Magnitude < radius then
+				removeBullet(b)
+			end
+		end
+	end
+end
+
+BulletRemote.OnClientEvent:Connect(function(kind, list)
+	if kind == "e" then
+		for _, t in ipairs(list) do
+			addBullet({ id = t[1], x = t[2], z = t[3], vx = t[4], vz = t[5], t0 = t[6], w = t[7], life = Shared.ENEMY_BULLET_LIFE, radius = Shared.ENEMY_BULLET_RADIUS, color = ENEMY_BULLET, enemy = true })
+		end
+	else
+		local shooters = {}
+		for _, t in ipairs(list) do
+			-- (Size, piercing and bounces come along when cards change them; t[10] is who fired it.)
+			local attack = Shared.ATTACKS[t[6]]
+			local owner = t[10] and Players:GetPlayerByUserId(t[10])
+			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t[5], life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = t[9],
+				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = owner, kind = t[6] })
+			if owner then shooters[owner] = attack end
+		end
+		for p, attack in pairs(shooters) do
+			gunFx.shot(p, attack)
+		end
+	end
+end)
+
+GoneRemote.OnClientEvent:Connect(function(id)
+	local b = byId[id]
+	if b then removeBullet(b) end
+end)
+
+-- Little effects -----------------------------------------------------------------------------
+local fxFolder = Instance.new("Folder")
+fxFolder.Name = "Effects"
+fxFolder.Parent = workspace
+
+-- An expanding ring on the floor.
+local function ring(pos, radius, color, seconds)
+	local p = make("Part", {
+		Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 2, 2), CFrame = CFrame.new(pos.X, 0.3, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.2,
+	}, fxFolder)
+	TweenService:Create(p, TweenInfo.new(seconds or 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.2, radius * 2, radius * 2), Transparency = 1 }):Play()
+	task.delay(seconds or 0.5, function() p:Destroy() end)
+end
+
+-- Shards flying out when something dies.
+local function burst(pos, color, count, size)
+	for _ = 1, count do
+		local p = make("Part", {
+			Size = Vector3.one * (size or 0.6), CFrame = CFrame.new(pos), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+			Material = Enum.Material.Neon, Color = color,
+		}, fxFolder)
+		local a = math.random() * math.pi * 2
+		local goal = pos + Vector3.new(math.cos(a), 0.3, math.sin(a)) * (4 + math.random() * 4)
+		TweenService:Create(p, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.new(goal) * CFrame.Angles(math.random() * 3, math.random() * 3, 0), Transparency = 1 }):Play()
+		task.delay(0.45, function() p:Destroy() end)
+	end
+end
+
+-- Debris when something breaks, shaped by what it was made of (wood splinters and planks, metal plates and
+-- rings, bronze shards and the clapper, pottery chips, iron rods, glass shards):
+--   a flash, sparks and a puff of dust where it broke;
+--   small bits that hop out, bounce on the floor, settle and fade;
+--   big pieces that jump up and then rush at the camera, tumbling and trailing streaks, growing as they come,
+--   most whipping past the edges of the screen;
+--   and one or two that hit the screen itself: a starburst crack for hard things, a splat of dust with chips
+--   sliding down for soft ones, with a jolt.
+local shakeUntil = 0
+local debris = {
+	PROFILES = {
+		wood = { shapes = { "splinter", "plank", "chip", "splinter" }, material = Enum.Material.WoodPlanks, fly = 7, floor = 10, dust = Color3.fromRGB(150, 120, 90) },
+		metal = { shapes = { "plate", "shard", "ring", "plate" }, material = Enum.Material.Metal, fly = 7, floor = 8, sparks = 26, dust = Color3.fromRGB(70, 60, 60), flash = Color3.fromRGB(255, 150, 70), crack = true },
+		bronze = { shapes = { "plate", "shard", "clapper", "shard" }, material = Enum.Material.Metal, fly = 9, floor = 10, sparks = 32, dust = Color3.fromRGB(200, 160, 90), flash = Color3.fromRGB(255, 210, 120), crack = true },
+		pottery = { shapes = { "chip", "plate", "chip" }, material = Enum.Material.Sandstone, fly = 4, floor = 8, dust = Color3.fromRGB(170, 140, 110) },
+		iron = { shapes = { "rod", "chip", "rod" }, material = Enum.Material.Metal, fly = 3, floor = 6, sparks = 20, dust = Color3.fromRGB(60, 55, 60), flash = Color3.fromRGB(255, 180, 90), crack = true },
+		glass = { shapes = { "shard", "shard", "chip" }, material = Enum.Material.Glass, fly = 8, floor = 12, sparks = 12, dust = Color3.fromRGB(200, 220, 255), crack = true, glass = true },
+		stone = { shapes = { "chip", "plate", "chip", "chip" }, material = Enum.Material.Slate, fly = 9, floor = 16, dust = Color3.fromRGB(165, 155, 150), crack = true },
+	},
+}
+
+-- One piece of debris (not yet parented) and its size.
+function debris.piece(shape, color, material)
+	local r = math.random
+	local size, class, partShape
+	if shape == "splinter" then
+		size = Vector3.new(0.22 + r() * 0.2, 0.22, 1.4 + r() * 1.2)
+	elseif shape == "plank" then
+		size = Vector3.new(0.8 + r() * 0.5, 0.22, 1.6 + r())
+	elseif shape == "chip" then
+		size, class = Vector3.one * (0.4 + r() * 0.45), "WedgePart"
+	elseif shape == "shard" then
+		size, class = Vector3.new(0.1, 0.8 + r() * 0.9, 0.6 + r() * 0.7), "WedgePart"
+	elseif shape == "plate" then
+		size = Vector3.new(0.9 + r() * 0.7, 0.16, 0.7 + r() * 0.6)
+	elseif shape == "ring" then
+		size, partShape = Vector3.new(0.25, 1.3, 1.3), Enum.PartType.Cylinder
+	elseif shape == "clapper" then
+		size, partShape = Vector3.one * 0.8, Enum.PartType.Ball
+	else -- rod
+		size = Vector3.new(0.2, 0.2, 1.5 + r())
+	end
+	local p = make(class or "Part", { Size = size, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = material,
+		Color = color:Lerp(Color3.new(0, 0, 0), r() * 0.35), TopSurface = Enum.SurfaceType.Smooth, BottomSurface = Enum.SurfaceType.Smooth })
+	if partShape then p.Shape = partShape end
+	return p, size
+end
+
+-- The flash, sparks and dust where it broke.
+function debris.puff(pos, p)
+	local holder = make("Part", { Size = Vector3.one * 0.2, CFrame = CFrame.new(pos), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1 }, fxFolder)
+	make("ParticleEmitter", {
+		Texture = "rbxasset://textures/particles/smoke_main.dds", Color = ColorSequence.new(p.dust), Enabled = false, LightInfluence = 0.6,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 6.5) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) }),
+		Lifetime = NumberRange.new(0.6, 1.2), Speed = NumberRange.new(6, 13), SpreadAngle = Vector2.new(180, 180), Drag = 4,
+		Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-70, 70), Acceleration = Vector3.new(0, 3, 0),
+	}, holder):Emit(12)
+	if p.sparks then
+		make("ParticleEmitter", {
+			Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(p.flash or Color3.fromRGB(255, 200, 120)), Enabled = false, LightEmission = 1,
+			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0) }),
+			Lifetime = NumberRange.new(0.3, 0.75), Speed = NumberRange.new(18, 36), SpreadAngle = Vector2.new(180, 180), Acceleration = Vector3.new(0, -45, 0), Drag = 1.5,
+		}, holder):Emit(p.sparks)
+	end
+	if p.flash then
+		local light = make("PointLight", { Color = p.flash, Range = 20, Brightness = 4 }, holder)
+		TweenService:Create(light, TweenInfo.new(0.35), { Brightness = 0 }):Play()
+	end
+	task.delay(1.5, function() holder:Destroy() end)
+end
+
+-- Small bits that hop out, bounce, settle on the floor and fade.
+function debris.floorBits(pos, color, p, n)
+	local bits = {}
+	for _ = 1, n do
+		local part, size = debris.piece(p.shapes[math.random(#p.shapes)], color, p.material)
+		part.Size = size * 0.55
+		if p.glass then part.Transparency, part.Reflectance = 0.25, 0.3 end
+		part.CFrame = CFrame.new(pos)
+		part.Parent = fxFolder
+		local a, speed = math.random() * math.pi * 2, 8 + math.random() * 11
+		table.insert(bits, {
+			part = part, pos = pos + Vector3.new(0, 0.6, 0), half = part.Size.Y / 2, rot = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6),
+			vel = Vector3.new(math.cos(a) * speed, 10 + math.random() * 13, math.sin(a) * speed),
+			spin = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 22,
+		})
+	end
+	local t0, last = os.clock(), os.clock()
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local dt, age = math.min(now - last, 0.05), now - t0
+		last = now
+		for _, b in ipairs(bits) do
+			if b.vel then
+				b.vel += Vector3.new(0, -70 * dt, 0)
+				b.pos += b.vel * dt
+				b.rot *= CFrame.Angles(b.spin.X * dt, b.spin.Y * dt, b.spin.Z * dt)
+				local floorY = 0.2 + b.half
+				if b.pos.Y < floorY and b.vel.Y < 0 then
+					b.pos = Vector3.new(b.pos.X, floorY, b.pos.Z)
+					if b.vel.Y < -9 then
+						b.vel = Vector3.new(b.vel.X * 0.5, -b.vel.Y * 0.35, b.vel.Z * 0.5) -- bounce
+						b.spin *= 0.5
+					else
+						b.vel = nil -- settled, lying (nearly) flat
+						b.rot = CFrame.Angles(0, math.random() * 6, 0) * CFrame.Angles((math.random() - 0.5) * 0.4, 0, (math.random() - 0.5) * 0.4)
+					end
+				end
+			end
+			b.part.CFrame = CFrame.new(b.pos) * b.rot
+			if age > 2.6 then b.part.Transparency = math.max(b.part.Transparency, math.min(1, (age - 2.6) / 0.6)) end
+		end
+		if age > 3.2 then
+			conn:Disconnect()
+			for _, b in ipairs(bits) do b.part:Destroy() end
+		end
+	end)
+end
+
+-- A piece hitting the screen at a world spot just in front of the camera.
+function debris.impact(worldPos, color, p)
+	local sp = camera:WorldToViewportPoint(worldPos)
+	local center = Vector2.new(sp.X, sp.Y)
+	local hold = make("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 70 }, gui)
+	shakeUntil = math.max(shakeUntil, os.clock() + 0.15)
+	local function line(from, angle, len, width, alpha)
+		local dir = Vector2.new(math.cos(angle), math.sin(angle))
+		local mid = from + dir * len / 2
+		make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(mid.X, mid.Y), Size = UDim2.fromOffset(len, width), Rotation = math.deg(angle),
+			BackgroundColor3 = Color3.fromRGB(235, 240, 255), BackgroundTransparency = alpha or 0.15, BorderSizePixel = 0, ZIndex = 71 }, hold)
+		return from + dir * len
+	end
+	if p.crack then
+		-- A starburst of jagged cracks with forks, rings of smaller cracks, a white flash at the heart.
+		playSound("ehit", 2.6)
+		local arms = math.random(6, 9)
+		for i = 1, arms do
+			local angle = i / arms * math.pi * 2 + (math.random() - 0.5) * 0.5
+			local reach = 50 + math.random() * 110
+			local at = center
+			for seg = 1, 3 do
+				local len = reach / 3 * (0.7 + math.random() * 0.6)
+				at = line(at, angle, len, 3.2 - seg * 0.8)
+				if math.random() < 0.55 then line(at, angle + (math.random() < 0.5 and -1 or 1) * (0.45 + math.random() * 0.45), len * 0.65, 1.3, 0.3) end
+				angle += (math.random() - 0.5) * 0.6
+			end
+		end
+		for ringN = 1, 2 do
+			local radius = 16 * ringN + math.random() * 10
+			for i = 1, 8 do
+				local angle = i / 8 * math.pi * 2 + math.random() * 0.3
+				local from = center + Vector2.new(math.cos(angle), math.sin(angle)) * radius
+				line(from, angle + math.pi / 2, radius * 0.75, 1.4, 0.35)
+			end
+		end
+		if p.glass then
+			-- Glass leaves a few coloured flecks stuck in the crack.
+			for _ = 1, 6 do
+				make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(center.X + (math.random() - 0.5) * 80, center.Y + (math.random() - 0.5) * 60), Size = UDim2.fromOffset(6, 10),
+					Rotation = math.random() * 360, BackgroundColor3 = color, BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 71 }, hold)
+			end
+		end
+		local flash = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(center.X, center.Y), Size = UDim2.fromOffset(24, 24), BackgroundColor3 = WHITE, BackgroundTransparency = 0.05, ZIndex = 72 }, hold)
+		round(flash, 40)
+		TweenService:Create(flash, TweenInfo.new(0.25), { Size = UDim2.fromOffset(80, 80), BackgroundTransparency = 1 }):Play()
+	else
+		-- A splat of dust and chips sliding down the glass.
+		playSound("door", 1.4)
+		local splat = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(center.X, center.Y), Size = UDim2.fromOffset(30, 26), BackgroundColor3 = p.dust, BackgroundTransparency = 0.2, ZIndex = 71 }, hold)
+		round(splat, 90)
+		TweenService:Create(splat, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(160, 120), BackgroundTransparency = 0.65 }):Play()
+		for _ = 1, 8 do
+			local chip = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(center.X + (math.random() - 0.5) * 70, center.Y + (math.random() - 0.5) * 44), Size = UDim2.fromOffset(6 + math.random() * 11, 4 + math.random() * 8),
+				Rotation = math.random() * 360, BackgroundColor3 = color:Lerp(Color3.new(0, 0, 0), math.random() * 0.4), BorderSizePixel = 0, ZIndex = 72 }, hold)
+			TweenService:Create(chip, TweenInfo.new(0.9 + math.random() * 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Position = chip.Position + UDim2.fromOffset((math.random() - 0.5) * 30, 140 + math.random() * 130), Rotation = chip.Rotation + (math.random() - 0.5) * 220, BackgroundTransparency = 1 }):Play()
+		end
+	end
+	task.delay(0.55, function()
+		for _, d in ipairs(hold:GetDescendants()) do
+			if d:IsA("Frame") then TweenService:Create(d, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play() end
+		end
+		task.delay(0.65, function() hold:Destroy() end)
+	end)
+end
+
+-- The big pieces that rush the camera.
+function debris.atScreen(pos, color, p, n)
+	local cam = camera.CFrame
+	local hitters = math.random(1, 2)
+	for k = 1, n do
+		local part, size = debris.piece(p.shapes[math.random(#p.shapes)], color, p.material)
+		if p.glass then part.Transparency, part.Reflectance = 0.25, 0.3 end
+		local a0 = make("Attachment", { Position = Vector3.new(0, 0, size.Z / 2) }, part)
+		local a1 = make("Attachment", { Position = Vector3.new(0, 0, -size.Z / 2) }, part)
+		make("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.12, MinLength = 0, FaceCamera = true, LightEmission = 0.3,
+			Color = ColorSequence.new(part.Color:Lerp(WHITE, 0.3)), Transparency = NumberSequence.new(0.55, 1), WidthScale = NumberSequence.new(1, 0) }, part)
+		local hits = k <= hitters
+		-- Where it ends: most just past the edges of the screen; a hitter right on the glass.
+		local spread = hits and Vector2.new((math.random() - 0.5) * 3, (math.random() - 0.5) * 1.6)
+			or Vector2.new((math.random() < 0.5 and -1 or 1) * (2.6 + math.random() * 3), (math.random() - 0.5) * 4.5)
+		local goal = cam.Position + cam.LookVector * (hits and 4 or 6) + cam.RightVector * spread.X + cam.UpVector * spread.Y
+		local start = pos + Vector3.new(0, 1, 0)
+		-- A hop up and out first, then the rush at you.
+		local hop = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5).Unit * (3 + math.random() * 4) + Vector3.new(0, 4 + math.random() * 5, 0)
+		local turn = CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
+		local axis = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).Unit
+		local spinRate = 8 + math.random() * 10
+		local t0, length = os.clock() + math.random() * 0.12, 0.62 + math.random() * 0.3
+		part.CFrame = CFrame.new(start)
+		part.Parent = fxFolder
+		local conn
+		conn = RunService.RenderStepped:Connect(function()
+			local t = (os.clock() - t0) / length
+			if t < 0 then return end
+			if t >= 1 or not part.Parent then
+				conn:Disconnect()
+				if hits and part.Parent then debris.impact(goal, part.Color, p) end
+				part:Destroy()
+				return
+			end
+			-- Along a curve through the top of its hop, speeding up all the way.
+			local e = t * t * (0.6 + 0.4 * t)
+			local top = start + hop
+			local at = start:Lerp(top, e):Lerp(top:Lerp(goal, e), e)
+			part.Size = size * (1 + e * (hits and 3.2 or 2.2))
+			part.CFrame = CFrame.new(at) * turn * CFrame.fromAxisAngle(axis, t * spinRate)
+			if not hits and t > 0.82 then part.Transparency = math.max(part.Transparency, (t - 0.82) / 0.18) end
+		end)
+	end
+end
+
+function debris.burst(pos, color, kind)
+	local p = debris.PROFILES[kind] or debris.PROFILES.wood
+	debris.puff(pos, p)
+	debris.floorBits(pos, color, p, p.floor)
+	-- (Only when it's on your screen: no flying pieces from a fight you can't see.)
+	if ((pos - camera.CFrame.Position) * flat).Magnitude < 90 then debris.atScreen(pos, color, p, p.fly) end
+end
+
+local function flashModel(model, color, seconds)
+	if not model or not model.Parent then return end
+	-- One glow per model, reused: Roblox only shows 31 glows at once, and the purple "weak" glow must not lose out.
+	local h = model:FindFirstChild("Flash")
+	if not h then
+		h = make("Highlight", { Name = "Flash", FillTransparency = 0.2, OutlineTransparency = 1, DepthMode = Enum.HighlightDepthMode.Occluded }, model)
+	end
+	h.FillColor = color
+	h.Enabled = true
+	local token = (h:GetAttribute("Token") or 0) + 1
+	h:SetAttribute("Token", token)
+	task.delay(seconds, function()
+		if h.Parent and h:GetAttribute("Token") == token then h.Enabled = false end
+	end)
+end
+
+local anim = {} -- model -> its animation state (see Animation below)
+
+-- The lobby (filled in further down). Effects from the dungeon only matter to you if you're down there or
+-- watching; in the lobby only these personal ones get through.
+local lob = {
+	watch = { on = false, index = 1 },
+	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true },
+}
+local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
+function lob.involved()
+	return player:GetAttribute("InRun") == true or lob.watch.on
+end
+
+FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
+	if not lob.involved() and not lob.always[kind] then return end
+	if kind == "banner" then
+		hud.showBanner(a, b, c)
+	elseif kind == "bomb" then
+		-- A lobbed bomb from a to b, landing after c seconds (d: an enemy's; e: blast radius).
+		local color = d and Color3.fromRGB(255, 110, 60) or Color3.fromRGB(255, 190, 110)
+		if d and Shared.floorAt(a) == 3 then color = Color3.fromRGB(255, 225, 140) end
+		local size = (e or 3.5) * 2
+		local ball = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * 1.3, Material = Enum.Material.Neon, Color = color, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local mark = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, size, size), CFrame = CFrame.new(b.X, 0.15, b.Z) * CFrame.Angles(0, 0, math.rad(90)), Material = Enum.Material.Neon, Color = color, Transparency = 0.75, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local start = os.clock()
+		local conn
+		conn = RunService.RenderStepped:Connect(function()
+			local k = (os.clock() - start) / c
+			if k >= 1 or not ball.Parent then
+				conn:Disconnect()
+				ball:Destroy()
+				mark:Destroy()
+				return
+			end
+			local p = a:Lerp(b, k)
+			ball.CFrame = CFrame.new(p.X, Y + math.sin(k * math.pi) * 9, p.Z)
+			mark.Transparency = 0.75 - 0.4 * k
+		end)
+	elseif kind == "blast" then
+		local color = b and Color3.fromRGB(255, 110, 60) or Color3.fromRGB(255, 190, 110)
+		ring(a, c or 4, color, 0.4)
+		burst(a, color, 10, 0.6)
+		playSound("edie", 1.4)
+	elseif kind == "blink" then
+		local color = Color3.fromRGB(170, 220, 255)
+		ring(a, 3, color, 0.35)
+		ring(b, 3, color, 0.35)
+		burst(a, color, 8, 0.5)
+		playSound("roll", 1.6)
+	elseif kind == "block" then
+		burst(a, Color3.fromRGB(220, 230, 255), 5, 0.3)
+		playSound("ehit", 2.4)
+	elseif kind == "boom" then
+		-- An exploding barrel at a (blast radius b).
+		ring(a, b, Color3.fromRGB(255, 120, 50), 0.45)
+		burst(a, Color3.fromRGB(255, 160, 60), 16, 0.8)
+		playSound("edie", 0.55)
+		shakeUntil = os.clock() + 0.3
+	elseif kind == "pop" then
+		debris.burst(a, b, c)
+	elseif kind == "toll" then
+		-- A bell tolls (a breaking bell, or a Bell Blunderbuss): a golden shockwave that wipes out enemy bullets.
+		clearEnemyBullets(a, b)
+		ring(a, b, GOLD, 0.6)
+		ring(a, b * 0.55, Color3.fromRGB(255, 235, 170), 0.35)
+		task.delay(0.12, function() ring(a, b * 1.15, GOLD, 0.75) end)
+		playSound("toll")
+		shakeUntil = math.max(shakeUntil, os.clock() + 0.3)
+	elseif kind == "smoke" then
+		-- Censer smoke: billowing puffs that swallow enemy bullets for a moment (the server wipes its copies too).
+		local puffs = {}
+		for k = 1, 7 do
+			local ang = k / 7 * math.pi * 2 + math.random()
+			local off = Vector3.new(math.cos(ang), 0, math.sin(ang)) * (b * 0.45)
+			local p = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * 2, CFrame = CFrame.new(a + Vector3.new(0, 1.5, 0)), Material = Enum.Material.SmoothPlastic,
+				Color = Color3.fromRGB(200, 192, 178), Transparency = 0.45, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+			TweenService:Create(p, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.new(a + off + Vector3.new(0, 2 + math.random(), 0)), Size = Vector3.one * (b * 0.8 + math.random() * 1.5) }):Play()
+			TweenService:Create(p, TweenInfo.new(c, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
+			table.insert(puffs, p)
+		end
+		local t0 = os.clock()
+		local conn
+		conn = RunService.RenderStepped:Connect(function()
+			if os.clock() - t0 > c then
+				conn:Disconnect()
+				for _, p in ipairs(puffs) do p:Destroy() end
+				return
+			end
+			clearEnemyBullets(a, b)
+		end)
+	elseif kind == "puddle" then
+		-- Holy water: a shimmering pool that spreads, glows and dries up.
+		local size = b * 2
+		local pool = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, 1, 1), CFrame = CFrame.new(a.X, 0.22, a.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			Material = Enum.Material.Neon, Color = Color3.fromRGB(120, 200, 255), Transparency = 0.5, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		TweenService:Create(pool, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.12, size, size * (0.8 + math.random() * 0.3)) }):Play()
+		make("ParticleEmitter", { Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromRGB(200, 240, 255)), LightEmission = 1,
+			Size = NumberSequence.new(0.35, 0), Lifetime = NumberRange.new(0.4, 0.8), Rate = 6, Speed = NumberRange.new(1, 3), SpreadAngle = Vector2.new(30, 30),
+			EmissionDirection = Enum.NormalId.Right }, pool)
+		task.delay(c - 0.5, function()
+			TweenService:Create(pool, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+			task.delay(0.5, function() pool:Destroy() end)
+		end)
+	elseif kind == "shatter" then
+		-- A Rose Window pane breaking on an enemy: coloured glass everywhere.
+		local glass = debris.PROFILES.glass
+		debris.puff(a, glass)
+		debris.floorBits(a, Color3.fromHSV(math.random(), 0.6, 1), glass, 5)
+		playSound("ehit", 2.8)
+	elseif kind == "discovered" then
+		hud.showBanner("FOUND: " .. string.upper(a), GOLD, 3.2, "Yours for this run, and now for sale at the Soul Forge")
+	elseif kind == "secret" then
+		hud.showBanner("A SECRET!", GOLD, 3.2, "The way to the " .. a .. " is open")
+		playSound("victory", 1.25)
+	elseif kind == "rumble" then
+		-- A bookshelf grinding aside.
+		shakeUntil = math.max(shakeUntil, os.clock() + 1.4)
+		playSound("door", 0.45)
+		burst(a + Vector3.new(0, 3, 0), Color3.fromRGB(150, 130, 110), 10, 0.5)
+	elseif kind == "shrine" then
+		local who = Players:GetPlayerByUserId(a)
+		if who == player then
+			hud.showBanner("THE SHRINE ANSWERS", GOLD, 2.6, "A heart given up. Choose a blessing")
+			hud.flash.BackgroundTransparency = 0.6
+			TweenService:Create(hud.flash, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
+		end
+		playSound("toll", 1.3)
+	elseif kind == "ding" then
+		-- A shot rang a bell.
+		playSound("ding", 0.5 + math.random() * 0.15)
+		ring(a, 2.6, Color3.fromRGB(255, 210, 120), 0.3)
+	elseif kind == "flip" then
+		burst(a, Color3.fromRGB(150, 110, 75), 6, 0.5)
+		playSound("door", 1.6)
+	elseif kind == "master" then
+		hud.showBanner("MASTER ROUND!", GOLD, 2.8, "No hits in the " .. a .. ": +1 max heart")
+		playSound("victory", 1.4)
+	elseif kind == "masterboss" then
+		hud.showBanner("MASTER ROUND!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
+		playSound("victory", 1.4)
+	elseif kind == "masterlost" then
+		hud.showToast("Hit! No Master Round in this room", Color3.fromRGB(255, 150, 120), 1.6)
+	elseif kind == "spawnmark" then
+		-- Glowing marks where enemies are about to appear.
+		for _, pos in ipairs(a) do
+			local p = make("Part", {
+				Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 4, 4), CFrame = CFrame.new(pos.X, 0.15, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+				Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Material = Enum.Material.Neon, Color = PURPLE, Transparency = 0.4,
+			}, fxFolder)
+			TweenService:Create(p, TweenInfo.new(0.9), { Size = Vector3.new(0.2, 1, 1), Transparency = 0 }):Play()
+			task.delay(0.9, function() p:Destroy() end)
+		end
+	elseif kind == "ehit" then
+		flashModel(a, WHITE, 0.07)
+		if anim[a] then anim[a].squash = 1 end
+		playSound("ehit")
+	elseif kind == "edie" then
+		burst(a, b, c and 24 or 8, c and 1.2 or 0.6)
+		playSound("edie", c and 0.7 or nil)
+	elseif kind == "weak" then
+		playSound("weak")
+	elseif kind == "windup" then
+		flashModel(a, RED, 0.6)
+		if anim[a] then anim[a].windupUntil = os.clock() + 0.6 end
+	elseif kind == "possess" then
+		ring(a, 8, PURPLE, 0.5)
+		playSound("possess")
+		if b == player.UserId then hud.showToast("You possessed a " .. c .. "!", PURPLE, 1.6) end
+	elseif kind == "nopossess" then
+		hud.showToast("Shoot an enemy until it glows purple, then possess it up close", PURPLE, 2.2)
+	elseif kind == "eject" then
+		clearEnemyBullets(a, b)
+		ring(a, b, PURPLE, 0.45)
+		playSound("blank", 1.3)
+	elseif kind == "blank" then
+		clearEnemyBullets()
+		ring(a, 40, Color3.fromRGB(150, 210, 255), 0.6)
+		playSound("blank")
+		shakeUntil = os.clock() + 0.25
+	elseif kind == "doors" then
+		playSound("door")
+	elseif kind == "clear" then
+		hud.showToast(a .. " cleared!", GOLD, 2)
+		playSound("pickup", 1.2)
+	elseif kind == "cards" then
+		cards.show(a, b, c)
+	elseif kind == "cardpick" then
+		-- Someone took a card (a: their UserId, b: their name, c: the card).
+		local card = Shared.CARD_BY_ID[c]
+		if a == player.UserId then
+			if cards.open and not cards.picked then cards.picked = table.find(cards.hand, c) cards.refresh() end
+		elseif card then
+			hud.showToast(b .. " took " .. card.name, PURPLE, 2)
+		end
+	elseif kind == "cardsdone" then
+		cards.close()
+		playSound("door")
+	elseif kind == "phoenix" then
+		if b then ring(b, 10, GOLD, 0.6) burst(b, GOLD, 14, 0.6) end
+		if a == player.UserId then hud.showBanner("PHOENIX FEATHER!", GOLD, 2.6, "Back on your feet with a heart") end
+		playSound("victory", 1.5)
+	elseif kind == "beamwarn" then
+		-- A Void Seer's stare: a thin violet line out from a (b degrees, c long) that brightens for d seconds; the
+		-- beam follows it.
+		local dir = Vector3.new(math.sin(math.rad(b)), 0, -math.cos(math.rad(b)))
+		local mid = Vector3.new(a.X, 0.3, a.Z) + dir * c / 2
+		local line = make("Part", { Size = Vector3.new(0.3, 0.08, c), CFrame = CFrame.lookAt(mid, mid + dir), Material = Enum.Material.Neon, Color = Color3.fromRGB(190, 110, 255),
+			Transparency = 0.85, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		TweenService:Create(line, TweenInfo.new(d, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 0.2, Size = Vector3.new(1, 0.08, c) }):Play()
+		task.delay(d, function() line:Destroy() end)
+		playSound("ding", 1.7)
+	elseif kind == "starburst" then
+		-- A star orb bursting: a flash of white-gold starlight that wipes out enemy bullets nearby.
+		clearEnemyBullets(a, b)
+		ring(a, b, Color3.fromRGB(255, 235, 160), 0.5)
+		ring(a, b * 0.6, Color3.fromRGB(170, 200, 255), 0.35)
+		burst(a, Color3.fromRGB(255, 240, 190), 14, 0.6)
+		playSound("ding", 1.4)
+		shakeUntil = math.max(shakeUntil, os.clock() + 0.2)
+	elseif kind == "boss" then
+		local hints = {
+			bell = "Slip through the gaps in its rings. Watch where it lands!",
+			eclipse = "Falling stars land in the circles: keep moving! Its crescents curve.",
+		}
+		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
+		hud.showBanner(string.upper(a), b == "bell" and GOLD or b == "eclipse" and Color3.fromRGB(255, 205, 130) or GHOST, 2.6, hint)
+		playSound("boss")
+		if b == "bell" then playSound("toll", 0.8) end
+	elseif kind == "bellring" then
+		-- The Great Bell tolls a ring of bullets.
+		ring(a, 12, GOLD, 0.5)
+		playSound("toll", 0.9 + math.random() * 0.1)
+		shakeUntil = math.max(shakeUntil, os.clock() + 0.15)
+	elseif kind == "slamwarn" then
+		-- Where the Great Bell is about to land: a red circle that fills in.
+		local size = b * 2
+		local mark = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, size, size), CFrame = CFrame.new(a.X, 0.2, a.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			Material = Enum.Material.Neon, Color = RED, Transparency = 0.7, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local fill = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.17, 0.5, 0.5), CFrame = mark.CFrame,
+			Material = Enum.Material.Neon, Color = RED, Transparency = 0.45, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		TweenService:Create(fill, TweenInfo.new(c, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = Vector3.new(0.17, size, size) }):Play()
+		task.delay(c, function() mark:Destroy() fill:Destroy() end)
+	elseif kind == "slam" then
+		-- It lands: a shockwave, the floor cracking up in chunks, and a heavy jolt.
+		ring(a, b, GOLD, 0.45)
+		ring(a, b * 1.8, Color3.fromRGB(255, 220, 150), 0.7)
+		debris.burst(a, Color3.fromRGB(120, 112, 128), "stone")
+		playSound("toll", 0.7)
+		playSound("edie", 0.5)
+		shakeUntil = math.max(shakeUntil, os.clock() + 0.45)
+	elseif kind == "victory" then
+		-- (a: the whole tower was climbed; otherwise the phantom crew beat the Crypt)
+		cards.close()
+		clearEnemyBullets()
+		if a then
+			hud.showBanner("TOWER CONQUERED!", GOLD, 10, "Every floor beaten, every soul kept. A new run starts in a few seconds.")
+		else
+			hud.showBanner("FLOOR CLEAR!", GOLD, 10, "The Crypt Keeper is beaten. A new run starts in a few seconds.")
+		end
+		playSound("victory")
+	elseif kind == "floorclear" then
+		cards.close()
+		clearEnemyBullets()
+		hud.showBanner(string.upper(a) .. " BEATEN!", GOLD, 4, "Stairs are rising. Climb them up to " .. b)
+		playSound("victory")
+	elseif kind == "stairs" then
+		-- The stairs grinding up out of the floor.
+		shakeUntil = os.clock() + 2.2
+		ring(a, 14, PURPLE, 1.2)
+		burst(a, Color3.fromRGB(120, 110, 140), 20, 1)
+		playSound("door", 0.5)
+	elseif kind == "climb" then
+		-- Up the stairs: a fade to black and back on the next floor's landing.
+		cards.close()
+		clearEnemyBullets()
+		playSound("door", 0.7)
+		TweenService:Create(hud.fade, TweenInfo.new(0.45), { BackgroundTransparency = 0 }):Play()
+		task.delay(0.9, function()
+			TweenService:Create(hud.fade, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
+		end)
+	elseif kind == "climbwait" then
+		hud.showToast(a .. " climbed up! Follow them up the stairs (" .. b .. "s)", PURPLE, 4)
+	elseif kind == "landing" then
+		hud.showBanner(string.upper(b), GHOST, 4, "A quiet landing: +" .. c .. " hearts, pick a card, and the ghost merchant sells for souls")
+		playSound("victory", 0.8)
+	elseif kind == "runover" then
+		cards.close()
+		hud.showBanner("RUN OVER", RED, 5, "Everyone is down. Back to the graveyard...")
+		playSound("hurt", 0.6)
+	elseif kind == "gunflourish" then
+		local p = Players:GetPlayerByUserId(a)
+		if p then gunFx.flourish(p) end
+	elseif kind == "runstart" then
+		ammo.reset()
+		clearEnemyBullets()
+		lob.watch.on = false
+		if a == "daily" then
+			hud.showBanner("DAILY: " .. string.upper(b or ""), GOLD, 3.2, c)
+		else
+			hud.showBanner("ENTER THE CRYPT", GHOST, 2.4, "Clear the rooms and beat each floor's Keeper to climb the tower")
+		end
+	elseif kind == "lobby" then
+		cards.close()
+		clearEnemyBullets()
+		hud.showToast("Back in the graveyard", Color3.fromRGB(180, 200, 255), 2.5)
+	elseif kind == "dailydone" then
+		if a > 0 then
+			hud.showBanner("DAILY BEATEN!", GOLD, 4, "+" .. a .. " souls  ·  " .. b .. "-day streak")
+			playSound("victory", 1.1)
+		else
+			hud.showToast("You already beat today's daily. A new one comes tomorrow!", GOLD, 3)
+		end
+	elseif kind == "clearbullets" then
+		clearEnemyBullets()
+	elseif kind == "loot" then
+		hud.showToast(a .. " found " .. b .. ": " .. c, GOLD, 3)
+		playSound("pickup")
+	elseif kind == "pickup" then
+		hud.showToast(a, b or RED, 1.4)
+		playSound("pickup")
+	elseif kind == "hurt" or kind == "bodyhit" then
+		hud.flash.BackgroundTransparency = kind == "hurt" and 0.55 or 0.8
+		TweenService:Create(hud.flash, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+		playSound("hurt", kind == "hurt" and 1.8 or 2.4)
+		shakeUntil = os.clock() + 0.2
+	elseif kind == "down" then
+		if a == player.UserId then
+			hud.showBanner("YOU'RE DOWN", RED, 3, "You come back when your team clears the room")
+		end
+		playSound("hurt", 0.8)
+	elseif kind == "newgun" then
+		hud.showBanner(string.upper(a), Color3.fromRGB(120, 255, 170), 2.6, b)
+		playSound("victory", 1.3)
+	elseif kind == "soul" then
+		playSound("soul", 2 + math.random() * 0.8)
+	elseif kind == "collected" then
+		hud.showToast("NEW IN YOUR BESTIARY: " .. string.upper(a), PURPLE, 2.6)
+		playSound("victory", 1.6)
+	elseif kind == "unlocked" then
+		hud.showBanner("UNLOCKED: " .. string.upper(a), Color3.fromRGB(120, 255, 220), 3, b .. (c and ". Equip it in the Hall of Arms to start runs with it." or ". It can now turn up in the Armory."))
+		playSound("victory", 1.2)
+	elseif kind == "equipped" then
+		hud.showBanner(string.upper(a), GOLD, 2.4, "Your starting gun for every run")
+		playSound("pickup", 1.2)
+	elseif kind == "notenough" then
+		hud.showToast("You need " .. a .. " more souls", RED, 2)
+	elseif kind == "runsouls" then
+		-- (b: souls lost to a wipe, half the run's)
+		task.delay(1.5, function()
+			if b and b > 0 then
+				hud.showToast("+" .. a .. " souls kept (" .. b .. " lost in the wipe)", Color3.fromRGB(120, 255, 220), 4.5)
+			else
+				hud.showToast("+" .. a .. " souls this run (kept for good)", Color3.fromRGB(120, 255, 220), 4)
+			end
+		end)
+	elseif kind == "revive" then
+		if a == player.UserId then hud.showToast("You're back!", GOLD, 1.6) end
+	elseif kind == "crowdive" then
+		special.crowDive(a, b, c, d) -- (whose crow, at which enemy's model, seconds there, seconds back)
+	elseif kind == "clash" then
+		special.clashFx(a, b)
+	end
+end)
+
+-- Every torch and candle flame with a light, so they can flicker.
+hud.flames = {}
+if not game:IsLoaded() then game.Loaded:Wait() end
+for _, folder in ipairs({ dungeon:WaitForChild("Decor"), workspace:WaitForChild("Lobby"):WaitForChild("Decor") }) do
+	for _, f in ipairs(folder:GetDescendants()) do
+		local light = f:IsA("BasePart") and f:FindFirstChildOfClass("PointLight")
+		if light and f:GetAttribute("Base") then
+			table.insert(hud.flames, { light = light, base = f:GetAttribute("Base"), pos = f.Position })
+		end
+	end
+end
+-- Pieces of the decor that turn (the observatory's orreries): models with a Spin attribute (radians a second).
+hud.spinners = {}
+for _, m in ipairs(dungeon.Decor:GetDescendants()) do
+	if m:IsA("Model") and m:GetAttribute("Spin") then
+		table.insert(hud.spinners, { model = m, base = m:GetPivot(), spin = m:GetAttribute("Spin") })
+	end
+end
+
+-- Animation -------------------------------------------------------------------------------------
+-- Each model's body hangs off its invisible Core on a Weld named "Anim"; bending that weld bounces and tilts
+-- the whole thing. Models built in parts also have "Limb" welds (shoulders, hips, neck, a candle's flame)
+-- that swing for a walk cycle. All of this happens on this screen only, so it costs nothing on the network.
+-- Single-piece models (the Crypt Keeper) move like toys instead: floats, tilts and squashes.
+local dyingFolder = workspace:WaitForChild("Dying")
+local bestiary = workspace:WaitForChild("Lobby"):WaitForChild("Bestiary")
+
+local function backOut(k) -- overshoots a little, for the spawn pop
+	k -= 1
+	return 1 + k * k * (2.70158 * k + 1.70158)
+end
+
+local function stateFor(model)
+	local s = anim[model]
+	if s then return s end
+	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
+	for _, w in ipairs(model:GetDescendants()) do
+		if w:IsA("Weld") and w.Name == "Anim" and w.Part1 then
+			table.insert(s.parts, { weld = w, c0 = w.C0, part = w.Part1, size = w.Part1.Size })
+		elseif w:IsA("Weld") and w.Name == "Limb" and w.Part1 then
+			table.insert(s.limbs, { weld = w, c0 = w.C0, role = w:GetAttribute("Role"), spin = w:GetAttribute("Spin") })
+		elseif w:IsA("BasePart") and w.Name ~= "Core" then
+			table.insert(s.meshParts, w)
+		end
+	end
+	local core = model:FindFirstChild("Core")
+	s.lastPos = core and core.Position
+	anim[model] = s
+	return s
+end
+
+local function animate(model, kind, dt, now, opts)
+	local core = model:FindFirstChild("Core")
+	if not core then return end
+	local s = stateFor(model)
+	if #s.parts == 0 then return end
+	-- How fast it's moving.
+	local pos = core.Position
+	local v = s.lastPos and ((pos - s.lastPos) * flat).Magnitude / math.max(dt, 1 / 240) or 0
+	s.lastPos = pos
+	s.speed += (math.min(v, 50) - s.speed) * math.min(1, dt * 10)
+	local move = math.clamp(s.speed / 8, 0, 1)
+	s.phase += dt * (5 + s.speed * 0.8)
+	-- Just fired, or just got hit? Both fade out fast.
+	local shotN = model:GetAttribute("ShotN") or 0
+	if shotN ~= s.shotN then
+		s.shotN = shotN
+		s.kick = 1
+	end
+	s.kick = math.max(0, s.kick - dt * 6)
+	s.squash = math.max(0, s.squash - dt * 6)
+	-- A Gargoyle sitting as stone: grey, and perfectly still.
+	local stone = model:GetAttribute("Stone") == true
+	local skin = model:FindFirstChild("StoneSkin")
+	if stone and not skin then
+		make("Highlight", { Name = "StoneSkin", FillColor = Color3.fromRGB(125, 125, 135), FillTransparency = 0.1, OutlineColor = Color3.fromRGB(70, 70, 80), OutlineTransparency = 0.3, DepthMode = Enum.HighlightDepthMode.Occluded }, model)
+	elseif skin and not stone then
+		skin:Destroy()
+	end
+	if stone then move, s.kick, s.squash = 0, 0, 0 end
+
+	local idle = stone and 0 or math.sin(now * 2.2 + s.seed)
+	if s.limbs[1] then
+		-- A walk cycle: legs step, arms swing the other way, the head nods. (Angles are about the joint's
+		-- side-to-side axis; positive swings a hanging arm or leg forward.)
+		local swing = math.sin(s.phase * 0.8) * move
+		local legAmp, armAmp, bob, sway = math.rad(32), math.rad(24), 0.12, math.rad(3)
+		if kind == "brute" then legAmp, armAmp, bob, sway = math.rad(24), math.rad(18), 0.2, math.rad(6) end
+		if kind == "wick" then legAmp, armAmp, bob, sway = math.rad(40), math.rad(35), 0.25, math.rad(5) end
+		if kind == "golem" then legAmp, armAmp, bob, sway = math.rad(22), math.rad(16), 0.2, math.rad(6) end
+		local y = math.abs(math.sin(s.phase * 0.8)) * bob * move + idle * 0.03
+		local roll = math.sin(s.phase * 0.8) * sway * move
+		local pitch = -math.rad(5) * move + s.kick * math.rad(8) + s.squash * math.rad(14)
+		local yaw = 0
+		local arms = { leftArm = -swing * armAmp + idle * math.rad(4), rightArm = swing * armAmp - idle * math.rad(4) }
+		local legs = { leftLeg = swing * legAmp, rightLeg = -swing * legAmp }
+		local head = math.sin(s.phase * 1.6) * math.rad(4) * move + idle * math.rad(2)
+		if kind == "bonehead" then
+			arms.rightArm += s.kick * math.rad(55) -- the gun arm kicks up
+		elseif kind == "wick" then
+			arms.leftArm += s.kick * math.rad(70) -- throws its arms up as it fires
+			arms.rightArm += s.kick * math.rad(70)
+		elseif kind == "brute" then
+			if now < (s.windupUntil or 0) then
+				local shake = math.sin(now * 60) * math.rad(6)
+				arms.leftArm, arms.rightArm = -math.rad(70) + shake, -math.rad(70) - shake -- fists pulled back
+				pitch = math.rad(10)
+			elseif s.speed > 25 then
+				arms.leftArm, arms.rightArm = math.rad(80), math.rad(80) -- fists out front for the charge
+				pitch = -math.rad(20)
+			end
+			arms.leftArm += s.kick * math.rad(45)
+			arms.rightArm += s.kick * math.rad(45)
+		elseif kind == "digger" then
+			arms.rightArm += s.kick * math.rad(110) -- the throwing arm
+		elseif kind == "banshee" then
+			-- Floats instead of walking, arms lifted, flinging them up as it wails.
+			legs.leftLeg, legs.rightLeg = math.rad(10), math.rad(-10)
+			y += 0.6 + math.sin(now * 3 + s.seed) * 0.35
+			arms.leftArm += math.rad(30) + s.kick * math.rad(70)
+			arms.rightArm += math.rad(30) + s.kick * math.rad(70)
+		elseif kind == "knight" or kind == "bulwark" then
+			-- Shield held up in front (the Bulwark's tower shield already faces forward, so it just holds still).
+			arms.leftArm = kind == "bulwark" and 0 or math.rad(70)
+			arms.rightArm += s.kick * math.rad(50)
+		elseif kind == "chorister" then
+			-- Floats, swaying to the hymn; lifts its book and tips its head back to sing.
+			y += 0.7 + math.sin(now * 2.4 + s.seed) * 0.4
+			roll += math.sin(now * 1.7 + s.seed) * math.rad(6)
+			arms.leftArm, arms.rightArm = math.rad(8) + s.kick * math.rad(35), math.rad(8) + s.kick * math.rad(35)
+			head = math.sin(now * 3 + s.seed) * math.rad(5) - s.kick * math.rad(18)
+		elseif kind == "gargoyle" then
+			-- Prowls low; crouches before it dives, wings spread; flaps hard through the dive.
+			if now < (s.windupUntil or 0) then
+				pitch = math.rad(14)
+				y -= 0.25
+			elseif s.speed > 25 then
+				pitch = -math.rad(18)
+				y += 0.8
+			end
+		elseif kind == "bellringer" then
+			-- Its raised arm (the left arm's part, on its right side) shakes the handbell as it rings.
+			arms.leftArm = math.rad(10) + math.sin(now * 38) * math.rad(28) * s.kick
+		elseif kind == "wisp" then
+			-- Floats and bobs, leaning into its darts.
+			y += 1 + math.sin(now * 4 + s.seed) * 0.35
+			pitch = -math.rad(20) * move + s.kick * math.rad(10)
+			roll += math.sin(now * 3 + s.seed) * math.rad(8)
+		elseif kind == "golem" then
+			-- A heavy brass plod; both arms fling up as it throws its planets.
+			arms.leftArm += s.kick * math.rad(60)
+			arms.rightArm += s.kick * math.rad(60)
+		elseif kind == "seer" then
+			-- Floats, hands raised; flings them out as the beam fires.
+			legs.leftLeg, legs.rightLeg = 0, 0
+			y += 0.9 + math.sin(now * 2 + s.seed) * 0.3
+			arms.leftArm, arms.rightArm = math.rad(25) + s.kick * math.rad(60), math.rad(25) + s.kick * math.rad(60)
+		elseif kind == "eclipse" then
+			-- Hangs high and slow; rocks back when it fires.
+			y += 2 + math.sin(now * 1.2 + s.seed) * 0.6
+			pitch = s.kick * math.rad(10)
+			roll = math.sin(now * 0.9 + s.seed) * math.rad(4)
+		end
+		local flap = 0
+		if kind == "gargoyle" and not stone then
+			local fast = s.speed > 25 or now < (s.windupUntil or 0)
+			flap = math.sin(now * (fast and 22 or 4) + s.seed) * math.rad(fast and 40 or 10) + (now < (s.windupUntil or 0) and math.rad(30) or 0)
+		end
+		-- Rise out of the floor when it appears; spin up and fade when it dies.
+		local age = now - s.born
+		if opts.spawnPop and age < 0.35 then y -= (1 - backOut(age / 0.35)) * 2.5 end
+		local fade = 0
+		if opts.dying then
+			s.dieAt = s.dieAt or now
+			local k = math.clamp((now - s.dieAt) / 0.4, 0, 1)
+			yaw = k * math.pi * 3
+			y += k * 1.5
+			fade = k
+			arms.leftArm, arms.rightArm = math.rad(150) * k, math.rad(150) * k
+		end
+		for _, p in ipairs(s.parts) do
+			p.weld.C0 = CFrame.new(0, y, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
+		end
+		for _, l in ipairs(s.limbs) do
+			local a = arms[l.role] or legs[l.role]
+			if a then
+				l.weld.C0 = l.c0 * CFrame.Angles(a, 0, 0)
+			elseif l.role == "head" then
+				l.weld.C0 = l.c0 * CFrame.Angles(head, 0, 0)
+			elseif l.role == "flame" then
+				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, math.sin(now * 6 + s.seed) * math.rad(12))
+			elseif l.role == "orbit" then
+				-- Turns about its joint (an orrery's planets, a wisp's crown of points, the Eclipse's corona).
+				l.weld.C0 = l.c0 * CFrame.Angles(0, now * (l.spin or 1.2), 0)
+			elseif l.role == "leftWing" or l.role == "rightWing" then
+				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, (l.role == "leftWing" and 1 or -1) * flap)
+			end
+		end
+		if fade > 0 or s.faded then
+			for _, part in ipairs(s.meshParts) do part.LocalTransparencyModifier = fade end
+			s.faded = fade > 0
+		end
+		return
+	end
+
+	local y, pitch, roll, yaw, sq = 0, 0, 0, 0, 0
+	if kind == "bonehead" then
+		-- A gentle shuffle (toned down after playtesting: it was too bouncy).
+		local step = s.phase * 0.75
+		y = math.abs(math.sin(step)) * 0.2 * move + idle * 0.04
+		roll = math.sin(step) * math.rad(6) * move
+		pitch = -math.rad(4) * move
+	elseif kind == "wick" then
+		-- Hops about like jelly, squashing as it lands.
+		local hop = math.abs(math.sin(s.phase * 0.8))
+		y = hop * 0.9 * move
+		sq = (1 - hop) * 0.2 * move + idle * 0.04
+		roll = math.sin(now * 2.6 + s.seed) * math.rad(5)
+	elseif kind == "brute" then
+		-- Heavy stomping sway; shakes while winding up, leans hard into a charge.
+		y = math.abs(math.sin(s.phase * 0.6)) * 0.3 * move
+		roll = math.sin(s.phase * 0.6) * math.rad(8) * move
+		pitch = -math.rad(8) * move
+		if now < (s.windupUntil or 0) then
+			roll += math.sin(now * 70) * math.rad(5)
+			pitch = math.rad(12)
+			sq = 0.12
+		elseif s.speed > 25 then
+			pitch = -math.rad(24)
+		end
+	elseif kind == "keeper" then
+		-- Floats and sways.
+		y = math.sin(now * 1.6 + s.seed) * 0.7
+		roll = math.sin(now * 1.1 + s.seed) * math.rad(4)
+		pitch = -math.rad(5) * move
+	elseif kind == "bell" then
+		-- The Great Bell hangs in the air swinging; each toll swings it hard; it leaps up and comes down for a slam.
+		y = 0.6 + math.sin(now * 1.3 + s.seed) * 0.5
+		roll = math.sin(now * 1.8 + s.seed) * math.rad(7) + math.sin(now * 9) * s.kick * math.rad(12)
+		local hop = model:GetAttribute("Hop")
+		if hop then
+			local k = (workspace:GetServerTimeNow() - hop) / 0.9
+			if k >= 0 and k < 1 then
+				y += math.sin(k * math.pi) * 14
+				pitch = math.rad(12) * math.sin(k * math.pi)
+			end
+		end
+	end
+	pitch += s.kick * math.rad(16) -- recoil rocks it back
+	sq += s.kick * 0.1 + s.squash * 0.22
+	-- Pop in when it appears; spin and shrink away when it dies.
+	local grow = 1
+	local age = now - s.born
+	if opts.spawnPop and age < 0.35 then grow = math.max(0.05, backOut(age / 0.35)) end
+	if opts.dying then
+		s.dieAt = s.dieAt or now
+		local k = math.clamp((now - s.dieAt) / 0.4, 0, 1)
+		grow = math.max(0.05, 1 - k)
+		yaw = k * math.pi * 3
+		y += k * 1.2
+	end
+	local scale = Vector3.new(1 + sq, 1 - sq, 1 + sq) * grow
+	for _, p in ipairs(s.parts) do
+		local drop = p.size.Y * (1 - scale.Y) / 2 -- keeps the feet on the floor while squashed or shrunk
+		p.weld.C0 = CFrame.new(0, y - drop, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
+		p.part.Size = p.size * scale
+	end
+end
+
+local function animateAll(dt)
+	local now = os.clock()
+	for _, m in ipairs(enemyFolder:GetChildren()) do
+		animate(m, m:GetAttribute("Kind"), dt, now, { spawnPop = true })
+	end
+	for _, m in ipairs(dyingFolder:GetChildren()) do
+		animate(m, m:GetAttribute("Kind"), dt, now, { dying = true })
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		local look = p.Character and p.Character:FindFirstChild("BodyLook")
+		if look then animate(look, p:GetAttribute("Body"), dt, now, { spawnPop = true }) end
+	end
+	if bestiary then
+		for _, m in ipairs(bestiary:GetChildren()) do
+			if m:IsA("Model") and m.Name:sub(1, 5) == "Show_" then animate(m, m.Name:sub(6), dt, now, {}) end
+		end
+	end
+	for m in pairs(anim) do
+		if not m.Parent then anim[m] = nil end
+	end
+end
+
+-- Your collection and the Soul Forge --------------------------------------------------------------
+-- The Bestiary shows enemies you haven't collected as dark silhouettes, and the Forge labels show what
+-- you own. Both are per player, so they're drawn here from your own saved attributes.
+local function refreshCollection()
+	local collected, count = {}, 0
+	for id in string.gmatch(player:GetAttribute("Collected") or "", "[^,]+") do
+		collected[id] = true
+	end
+	for _, id in ipairs(Shared.COLLECTION) do
+		if collected[id] then count += 1 end
+	end
+	if bestiary then
+		local sign = bestiary:FindFirstChild("Sign")
+		local signText = sign and sign:FindFirstChildWhichIsA("TextLabel", true)
+		if signText then signText.Text = "BESTIARY  " .. count .. "/" .. #Shared.COLLECTION end
+		-- The dark "not found yet" glows only switch on while your camera is in the lobby, so they never use up
+		-- the glow limit down in the dungeon.
+		local lobbyView = Shared.inLobby(camera.CFrame.Position)
+		for _, kind in ipairs(Shared.BESTIARY_KINDS) do
+			local known = collected[kind]
+			local show = bestiary:FindFirstChild("Show_" .. kind)
+			if show then
+				local shadow = show:FindFirstChild("Locked")
+				if not known and not shadow then
+					make("Highlight", { Name = "Locked", FillColor = DARK, FillTransparency = 0, OutlineColor = PURPLE, OutlineTransparency = 0.4, DepthMode = Enum.HighlightDepthMode.Occluded }, show)
+				elseif known and shadow then
+					shadow:Destroy()
+				end
+				local s = show:FindFirstChild("Locked")
+				if s then s.Enabled = lobbyView end
+			end
+			local plaque = bestiary:FindFirstChild("Plaque_" .. kind)
+			local g = plaque and plaque:FindFirstChildOfClass("SurfaceGui")
+			if g and g:FindFirstChild("Title") then
+				g.Title.Text = known and plaque:GetAttribute("Title") or "???"
+				local info = known and plaque:GetAttribute("Info") or (kind == "keeper" and "Defeat it to add it to your Bestiary" or "Possess one to add it to your Bestiary")
+				if not known and Shared.ENEMIES[kind] and Shared.ENEMIES[kind].later then info = "Lurks on a deeper floor..." end
+				if collected[kind .. "_golden"] then info = "★ GOLDEN FOUND ★  " .. info end
+				if kind == "keeper" and collected.keeper_master then info = "◆ MASTER ROUND ◆  " .. info end
+				g.Info.Text = info
+			end
+		end
+		-- The Master Round trophy: dark until you beat the Keeper without a hit.
+		local trophy = bestiary:FindFirstChild("Trophy_master")
+		if trophy then
+			local known = collected.keeper_master
+			local round = trophy:FindFirstChild("Round") or trophy -- (only the golden round goes dark, not its label)
+			local shadow = round:FindFirstChild("Locked")
+			if not known and not shadow then
+				make("Highlight", { Name = "Locked", FillColor = DARK, FillTransparency = 0, OutlineColor = GOLD, OutlineTransparency = 0.4, DepthMode = Enum.HighlightDepthMode.Occluded }, round)
+			elseif known and shadow then
+				shadow:Destroy()
+			end
+			local s = round:FindFirstChild("Locked")
+			if s then s.Enabled = lobbyView end
+			local glow = round:FindFirstChild("PointLight", true)
+			if glow then glow.Enabled = known == true end
+			local tg = trophy.Base:FindFirstChildOfClass("SurfaceGui")
+			if tg then
+				tg.Title.Text = known and "MASTER ROUND" or "???"
+				tg.Info.Text = known and "The Keeper, beaten without a single hit" or "Beat the Keeper without getting hit"
+			end
+		end
+	end
+	local owned, found = {}, {}
+	for id in string.gmatch(player:GetAttribute("Guns") or "", "[^,]+") do owned[id] = true end
+	for id in string.gmatch(player:GetAttribute("Found") or "", "[^,]+") do found[id] = true end
+	local forge = workspace:FindFirstChild("Forge")
+	for _, stand in ipairs(forge and forge:GetChildren() or {}) do
+		local id, cost = stand:GetAttribute("GunId"), stand:GetAttribute("Cost")
+		local label = id and stand:FindFirstChild("Price") and stand.Price:FindFirstChildOfClass("TextLabel")
+		if label then
+			local name = Shared.ATTACKS[id].name
+			local floor = Shared.ATTACKS[id].floor
+			if owned[id] then
+				label.Text = name .. "\nUNLOCKED"
+				label.TextColor3 = Color3.fromRGB(120, 255, 170)
+			elseif floor and not found[id] then
+				-- A higher floor's gun: it has to be found up there first.
+				label.Text = "???\nFind it on " .. Shared.FLOORS[floor].name
+				label.TextColor3 = Color3.fromRGB(170, 160, 190)
+			else
+				local onPad = UserInputService:GetLastInputType().Name:sub(1, 7) == "Gamepad"
+				label.Text = name .. "\n" .. cost .. " souls" .. (onPad and "  [X]" or UserInputService.KeyboardEnabled and "  [F]" or "")
+				label.TextColor3 = (player:GetAttribute("Souls") or 0) >= cost and GOLD or Color3.fromRGB(200, 170, 170)
+			end
+		end
+	end
+end
+task.spawn(function()
+	while true do
+		pcall(refreshCollection)
+		task.wait(0.5)
+	end
+end)
+
+-- Aiming, shooting, rolling ---------------------------------------------------------------------
+local aimPoint = Vector3.new(0, Y, -10)
+local shooting = false
+local lastShot = 0
+local roll = { active = false, readyAt = 0 }
+local hitReadyAt = 0 -- after a hit you can't be hit again for a moment
+local currentRoom
+
+local function currentAttack()
+	local body = player:GetAttribute("Body") or ""
+	if body ~= "" then
+		local id = Shared.ENEMIES[body].attack
+		return Shared.ATTACKS[id], id
+	end
+	return Shared.gunAttack(player) -- (the Trick Gun's current form)
+end
+
+-- charge: for the Soul Charger, how charged the shot is (0 to 1).
+local function tryShoot(root, charge)
+	local attack, id = currentAttack()
+	local cooldown = attack.cooldown * (attack.gun and (player:GetAttribute("FireRate") or 1) or 1)
+	local now = os.clock()
+	if now - lastShot < cooldown then return end
+	if attack.gun and not ammo.take() then return end -- empty, or reloading
+	lastShot = now
+	if attack.lob then
+		-- A lobbed bomb: the server needs how far away you aimed, and draws the arc for everyone.
+		ShootRemote:FireServer(root.Position, (aimPoint - root.Position) * flat)
+		playSound("roll", 0.8)
+		return
+	end
+	local dir = (aimPoint - root.Position) * flat
+	if dir.Magnitude < 0.5 then dir = root.CFrame.LookVector * flat end
+	dir = dir.Unit
+	if attack.spread then
+		-- A wobbly gun: the server is sent the wobbled aim, so everyone sees these same shots.
+		dir = CFrame.Angles(0, math.rad((math.random() * 2 - 1) * attack.spread), 0):VectorToWorldSpace(dir)
+	end
+	local origin = root.Position + dir * 1.5
+	local angles, radius, pierce, bounce = Shared.shotStats(attack, player) -- (with your upgrade cards)
+	charge = attack.charge and charge or nil
+	if charge and charge >= 0.25 then
+		-- A charged Soul Charger shot: bigger, and piercing from 60% (the server works out the damage).
+		radius *= 1 + (attack.chargedRadius / attack.radius - 1) * charge
+		pierce = pierce or charge >= 0.6
+	end
+	local function volley(from)
+		local base = math.deg(math.atan2(dir.X, -dir.Z))
+		local t0 = workspace:GetServerTimeNow()
+		for _, off in ipairs(angles) do
+			local a = math.rad(base + off)
+			addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
+				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = player, kind = id })
+		end
+	end
+	volley(origin)
+	-- Coffin Nailer: the rest of the burst follows from wherever you are by then (the server does the same).
+	for k = 1, (attack.burst or 1) - 1 do
+		task.delay(k * attack.burstGap, function()
+			local r = getRoot()
+			if r and not player:GetAttribute("Down") then
+				volley(r.Position + dir * 1.5)
+				gunFx.shot(player, attack)
+				playSound("shoot", 3.2)
+			end
+		end)
+	end
+	ShootRemote:FireServer(origin, dir, charge)
+	gunFx.shot(player, attack, charge)
+	local big = charge and charge >= 0.6
+	playSound("shoot", id == "pistol" and 2.2 or id == "repeater" and 2.8 or id == "nailer" and 3.2 or big and 0.7 or 1.4)
+	if big then shakeUntil = os.clock() + 0.15 end
+end
+
+local function startRoll()
+	local root, humanoid = getRoot()
+	if roll.active or os.clock() < roll.readyAt or not root or not humanoid or player:GetAttribute("Down") or not player:GetAttribute("InRun") then return end
+	local dir = humanoid.MoveDirection * flat
+	if dir.Magnitude < 0.1 then dir = (aimPoint - root.Position) * flat end
+	if dir.Magnitude < 0.1 then return end
+	dir = dir.Unit
+	if currentAttack().blink then
+		-- Inside a Banshee the roll is a short blink instead (stopping at walls).
+		roll.readyAt = os.clock() + 0.6
+		local hit = workspace:Raycast(root.Position, dir * 14, rayParams)
+		local target = hit and (hit.Position - dir * 1.5) or (root.Position + dir * 14)
+		local from = root.Position
+		root.CFrame = CFrame.new(target.X, root.Position.Y, target.Z) * (root.CFrame - root.CFrame.Position)
+		RollRemote:FireServer()
+		ring(from, 3, Color3.fromRGB(170, 220, 255), 0.35)
+		ring(target, 3, Color3.fromRGB(170, 220, 255), 0.35)
+		playSound("roll", 1.6)
+		hitReadyAt = math.max(hitReadyAt, os.clock() + 0.3)
+		return
+	end
+	roll.active = true
+	roll.start = os.clock()
+	roll.dir = dir
+	RollRemote:FireServer()
+	playSound("roll")
+	local attachment = root:FindFirstChild("RootAttachment") or make("Attachment", {}, root)
+	local push = make("LinearVelocity", {
+		Attachment0 = attachment, RelativeTo = Enum.ActuatorRelativeTo.World, VelocityConstraintMode = Enum.VelocityConstraintMode.Plane,
+		PrimaryTangentAxis = Vector3.xAxis, SecondaryTangentAxis = Vector3.zAxis, PlaneVelocity = Vector2.new(dir.X, dir.Z) * Shared.ROLL_SPEED * (player:GetAttribute("RollMult") or 1), MaxForce = 1e6,
+	}, root)
+	task.delay(Shared.ROLL_TIME, function()
+		push:Destroy()
+		roll.active = false
+		roll.readyAt = os.clock() + Shared.ROLL_COOLDOWN + (player:GetAttribute("RollDelay") or 0)
+	end)
+end
+
+-- Clips -------------------------------------------------------------------------------------------------
+-- Your gun's clip, counted here so the HUD and reloading feel instant (the server keeps the same count). It
+-- reloads by itself when it's empty, or early with R (RB on a controller). Possessed bodies never reload.
+ammo.count = 0
+function ammo.gunAttack()
+	local id = player:GetAttribute("Gun") or "pistol"
+	return Shared.ATTACKS[id] or Shared.ATTACKS.pistol, id
+end
+-- A full clip after changing guns, and the end of a reload once its time is up. Returns the gun and its clip
+-- size (nil for a gun that never reloads).
+function ammo.check()
+	local attack, id = ammo.gunAttack()
+	local clip = Shared.clipOf(attack, player)
+	if ammo.gun ~= id then ammo.gun, ammo.count, ammo.reloadEnd = id, clip or 0, nil end
+	if ammo.reloadEnd and os.clock() >= ammo.reloadEnd then
+		ammo.count, ammo.reloadEnd = clip or 0, nil
+		playSound("ehit", 2.2)
+	end
+	return attack, clip
+end
+-- Uses a shot from the clip (false if it's empty or reloading).
+function ammo.take()
+	local _, clip = ammo.check()
+	if not clip then return true end
+	if ammo.reloadEnd or ammo.count <= 0 then return false end
+	ammo.count -= 1
+	if ammo.count <= 0 then ammo.reload() end
+	return true
+end
+-- (The server is always told, even when the clip ran dry: if lag cost it a shot, its count would be one
+-- behind, and this keeps the two reloading together.)
+function ammo.reload()
+	local attack, clip = ammo.check()
+	if ammo.reloadEnd and attack.active then ammo.activePress(clip) return end
+	if not clip or ammo.reloadEnd or ammo.count >= clip or not player:GetAttribute("InRun") then return end
+	ammo.reloadLen = Shared.reloadTime(attack, player)
+	ammo.reloadEnd = os.clock() + ammo.reloadLen
+	ammo.pressed, ammo.markHit = false, nil
+	ReloadRemote:FireServer()
+	playSound("reload", math.clamp(1 / ammo.reloadLen, 0.7, 1.5))
+end
+function ammo.reset()
+	ammo.gun, ammo.reloadEnd, ammo.chargeStart = nil, nil, nil
+end
+-- Rad Gun: R again while it reloads. Inside the mark (Shared.RAD) it's done at once and hits harder (the server
+-- counts it); outside, the count starts over. One try a reload.
+function ammo.activePress(clip)
+	if ammo.pressed or not ammo.reloadEnd then return end
+	ammo.pressed = true
+	local k = 1 - (ammo.reloadEnd - os.clock()) / ammo.reloadLen
+	local hit = k >= Shared.RAD.mark[1] and k <= Shared.RAD.mark[2]
+	ReloadRemote:FireServer("active", hit)
+	ammo.markHit = hit
+	if hit then
+		ammo.count, ammo.reloadEnd = clip, nil
+		playSound("weak", 2.6)
+		gunFx.word(Shared.RAD.words[math.random(#Shared.RAD.words)], true)
+	else
+		playSound("ehit", 0.7)
+		gunFx.word(Shared.RAD.miss, false)
+	end
+end
+
+-- Gun animations ------------------------------------------------------------------------------------------
+-- Everyone's gun (the server welds it into their right hand as HeldGun) kicks back and flashes when they shoot,
+-- throws out casings, flips over while they reload and twirls when they pick up a new one. It's all drawn on
+-- each screen by bending the gun's welds, so none of it costs anything on the network.
+gunFx.state = {} -- player -> { kick, flourish, ... }
+-- A held gun's weld C0 as the server made it (its BaseC0 attribute). It's kept on the weld itself: a weak table
+-- keyed by welds lost entries whenever Roblox dropped a weld's Lua handle, and the next kick then saved an
+-- already-bent C0 as the base, leaving guns stuck at odd angles (even backwards).
+function gunFx.base(weld)
+	local base = weld:GetAttribute("BaseC0")
+	if not base then
+		base = weld.C0
+		weld:SetAttribute("BaseC0", base)
+	end
+	return base
+end
+gunFx.casings = {}
+gunFx.out = {} -- players whose Bone Boomerang is in the air this frame (their hand is empty)
+Players.PlayerRemoving:Connect(function(p) gunFx.state[p] = nil end)
+
+function gunFx.get(p)
+	local s = gunFx.state[p]
+	if not s then
+		s = { kick = 0 }
+		gunFx.state[p] = s
+	end
+	return s
+end
+
+-- The hand a gun is welded to, and the gun's own frame in that hand (the grip, tipped down as in holdGun).
+function gunFx.frame(model)
+	local weld = model:FindFirstChildWhichIsA("Weld", true)
+	local hand = weld and weld.Part0
+	local grip = hand and hand:FindFirstChild("RightGripAttachment")
+	return hand, grip and grip.CFrame * CFrame.Angles(math.rad(-20), 0, 0)
+end
+
+-- The gun's muzzle (the part furthest along the barrel) and which way the barrel points.
+function gunFx.muzzle(model)
+	local hand, g = gunFx.frame(model)
+	if not g then return end
+	local best, bestZ
+	for _, part in ipairs(model:GetChildren()) do
+		local weld = part:FindFirstChildOfClass("Weld")
+		if weld then
+			local z = (g:Inverse() * gunFx.base(weld)).Position.Z - part.Size.Z / 2
+			if not bestZ or z < bestZ then best, bestZ = part, z end
+		end
+	end
+	return best, (hand.CFrame * g).LookVector
+end
+
+-- How far the muzzle sticks out in front of a part's middle (a gun mesh says how long it is).
+function gunFx.reach(part)
+	local length = part:GetAttribute("Length")
+	return length and length / 2 or part.Size.Z / 2
+end
+
+-- Someone fired their gun: a kick, a muzzle flash and casings (charge makes a Soul Charger kick harder).
+function gunFx.shot(p, attack, charge)
+	local model = p.Character and p.Character:FindFirstChild("HeldGun")
+	if not model or not attack.gun then return end
+	local s = gunFx.get(p)
+	s.kick = math.min(1.6, s.kick + (attack.kick or 0.5) * (1 + 2 * (charge or 0)))
+	local part, forward = gunFx.muzzle(model)
+	if not part then return end
+	local size = 0.7 + (charge or 0) * 1.2
+	local flash = make("Part", {
+		Shape = Enum.PartType.Ball, Size = Vector3.one * size, CFrame = CFrame.new(part.Position + forward * (gunFx.reach(part) + size / 3)),
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = attack.color, Transparency = 0.1,
+	}, fxFolder)
+	TweenService:Create(flash, TweenInfo.new(0.09), { Size = Vector3.one * size * 1.8, Transparency = 1 }):Play()
+	task.delay(0.1, function() flash:Destroy() end)
+	if attack.shell then
+		for _ = 1, attack.shells or 1 do gunFx.casing(model, attack) end
+	end
+end
+
+-- A spent casing flies out of the gun's right side, bounces on the floor and fades (40 at most at once).
+function gunFx.casing(model, attack)
+	local body = model:FindFirstChild("Body")
+	if not body then return end
+	if #gunFx.casings >= 40 then
+		local old = table.remove(gunFx.casings, 1)
+		old:Destroy()
+	end
+	local big = (attack.shells or 1) > 1 -- shotgun shells
+	local c = make("Part", {
+		Size = big and Vector3.new(0.24, 0.24, 0.5) or Vector3.new(0.14, 0.14, 0.34), CFrame = body.CFrame * CFrame.new(0.3, 0.2, 0),
+		Color = attack.shell, Material = Enum.Material.Metal, CanCollide = true, CanQuery = false, CanTouch = false, CastShadow = false,
+		CustomPhysicalProperties = PhysicalProperties.new(0.2, 0.5, 0.35), Massless = true,
+	}, fxFolder)
+	c.AssemblyLinearVelocity = body.CFrame.RightVector * (6 + math.random() * 5) + Vector3.new(0, 9 + math.random() * 5, 0)
+	c.AssemblyAngularVelocity = Vector3.new(math.random(-25, 25), math.random(-25, 25), math.random(-25, 25))
+	table.insert(gunFx.casings, c)
+	task.delay(1.6, function()
+		if not c.Parent then return end
+		TweenService:Create(c, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+		task.delay(0.5, function()
+			local k = table.find(gunFx.casings, c)
+			if k then table.remove(gunFx.casings, k) end
+			c:Destroy()
+		end)
+	end)
+end
+
+-- Someone picked up a new gun: it twirls and glows (once the server has put it in their hand).
+function gunFx.flourish(p)
+	local s = gunFx.get(p)
+	s.flourish, s.glow = os.clock(), true
+end
+
+-- Every frame: bends each held gun's welds for its kick, reload flip and pickup twirl.
+function gunFx.update(dt)
+	local now, serverNow = os.clock(), workspace:GetServerTimeNow()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local model = p.Character and p.Character:FindFirstChild("HeldGun")
+		local s = model and gunFx.get(p)
+		if s then
+			s.kick *= math.exp(-dt * 12)
+			-- Reloading: one full flip over the reload (yours from your own clock, others' from the server's).
+			local k
+			if p == player then
+				if ammo.reloadEnd then k = 1 - (ammo.reloadEnd - now) / ammo.reloadLen end
+			else
+				local e, len = p:GetAttribute("ReloadEnd"), p:GetAttribute("ReloadLen")
+				if e and len and serverNow < e then k = 1 - (e - serverNow) / len end
+			end
+			local spin = k and -2 * math.pi * (k * k * (3 - 2 * k)) or 0
+			local yaw, lift = 0, 0
+			if s.flourish then
+				local f = (now - s.flourish) / 0.8
+				if f >= 1 then
+					s.flourish = nil
+				else
+					yaw = (1 - (1 - f) ^ 3) * 4 * math.pi
+					lift = math.sin(f * math.pi) * 0.8
+				end
+				if s.glow then
+					s.glow = nil
+					flashModel(model, GOLD, 0.6)
+					burst(model:GetPivot().Position, GOLD, 10, 0.35)
+					playSound("pickup", 1.6)
+				end
+			end
+			local hidden = gunFx.out[p] == true
+			local moving = s.kick > 0.01 or spin ~= 0 or yaw ~= 0
+			if moving or s.moving or hidden ~= (s.hidden or false) or s.model ~= model then
+				s.moving, s.hidden, s.model = moving, hidden, model
+				local _, g = gunFx.frame(model)
+				if g then
+					-- (Once it's still again it goes exactly back to rest.)
+					local bend = moving and g * CFrame.new(0, lift + 0.05 * s.kick, 0.4 * s.kick) * CFrame.Angles(0.35 * s.kick + spin, yaw, 0) * g:Inverse() or CFrame.identity
+					for _, part in ipairs(model:GetChildren()) do
+						local weld = part:FindFirstChildOfClass("Weld")
+						if weld then
+							weld.C0 = bend * gunFx.base(weld)
+						end
+						if part:IsA("BasePart") then part.LocalTransparencyModifier = hidden and 1 or 0 end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The Soul Charger's glow at the muzzle while you hold it (level 0 to 1; nil hides it).
+function gunFx.charge(level)
+	if not level then
+		if gunFx.orb then gunFx.orb.Parent = nil end
+		gunFx.full = false
+		return
+	end
+	local model = player.Character and player.Character:FindFirstChild("HeldGun")
+	if not model then return end
+	local part, forward = gunFx.muzzle(model)
+	if not part then return end
+	gunFx.orb = gunFx.orb or make("Part", { Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = Shared.ATTACKS.charger.color })
+	gunFx.orb.Parent = fxFolder
+	local size = 0.3 + 1.3 * level + (level >= 1 and math.sin(os.clock() * 20) * 0.15 or 0)
+	gunFx.orb.Size = Vector3.one * size
+	gunFx.orb.CFrame = CFrame.new(part.Position + forward * (gunFx.reach(part) + size / 2))
+	gunFx.orb.Transparency = 0.4 - 0.3 * level
+	if level >= 1 and not gunFx.full then
+		gunFx.full = true
+		playSound("weak", 2.2)
+	end
+end
+
+-- Special guns ------------------------------------------------------------------------------------------
+-- What the server's Special guns do, drawn here: the Crow Caller's flock (the Crows attribute) and its dives,
+-- Lich's Lantern (LanternOpen, and Lantern: how many bullets it holds) and the co-op soul burst.
+special.lanternRemote = remotes:WaitForChild("Lantern")
+special.aimRemote = remotes:WaitForChild("Aim")
+special.flocks = {} -- player -> { crows = { crow... }, diving = how many of theirs are off diving }
+special.glows = {} -- player -> the glow of their open lantern
+special.soak = {} -- enemy bullet ids your lantern swallowed this frame, for the server
+special.lanternOpen, special.lanternHeld = false, false
+special.lanternAt, special.lanternReady = 0, 0 -- when yours opened, and when it can open again
+special.aimSentAt, special.gulpAt = 0, 0
+special.folder = make("Folder", { Name = "SpecialGuns" }, workspace)
+
+-- A crow, built from a few glowing parts placed by hand each frame (wing = which side, for flapping).
+special.CROW = {
+	{ "egg", Vector3.new(0.5, 0.42, 1), CFrame.new(), Color3.fromRGB(60, 48, 95) },
+	{ "ball", Vector3.new(0.42, 0.42, 0.42), CFrame.new(0, 0.12, -0.55), Color3.fromRGB(50, 40, 80) },
+	{ "egg", Vector3.new(0.12, 0.12, 0.38), CFrame.new(0, 0.07, -0.86), Color3.fromRGB(255, 200, 80) },
+	{ "ball", Vector3.new(0.11, 0.11, 0.11), CFrame.new(-0.13, 0.22, -0.66), Color3.fromRGB(255, 60, 60) },
+	{ "ball", Vector3.new(0.11, 0.11, 0.11), CFrame.new(0.13, 0.22, -0.66), Color3.fromRGB(255, 60, 60) },
+	{ "egg", Vector3.new(0.34, 0.1, 0.62), CFrame.new(0, 0.04, 0.66), Color3.fromRGB(60, 48, 95) },
+	{ "block", Vector3.new(0.85, 0.06, 0.42), nil, Color3.fromRGB(75, 60, 120), wing = -1 },
+	{ "block", Vector3.new(0.85, 0.06, 0.42), nil, Color3.fromRGB(75, 60, 120), wing = 1 },
+}
+function special.newCrow()
+	local crow = {}
+	for _, d in ipairs(special.CROW) do
+		local p = make("Part", { Size = d[2], Color = d[4], Material = Enum.Material.Neon, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, special.folder)
+		if d[1] == "ball" then p.Shape = Enum.PartType.Ball elseif d[1] == "egg" then make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, p) end
+		table.insert(crow, p)
+	end
+	return crow
+end
+function special.drawCrow(crow, cf, flap)
+	for k, d in ipairs(special.CROW) do
+		crow[k].CFrame = d.wing and cf * CFrame.new(d.wing * 0.2, 0.1, 0) * CFrame.Angles(0, 0, d.wing * flap) * CFrame.new(d.wing * 0.42, 0, 0) or cf * d[3]
+	end
+end
+function special.dropCrow(crow)
+	for _, p in ipairs(crow) do p:Destroy() end
+end
+
+-- Everyone's flock circling over their head, minus the crows that are off diving.
+function special.updateFlocks(now)
+	local C = Shared.CROWS
+	for p, flock in pairs(special.flocks) do
+		if not p.Parent then
+			for _, crow in ipairs(flock.crows) do special.dropCrow(crow) end
+			special.flocks[p] = nil
+		end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		local want = p:GetAttribute("Crows") or 0
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		local flock = special.flocks[p]
+		if want > 0 and not flock then
+			flock = { crows = {}, diving = 0 }
+			special.flocks[p] = flock
+		end
+		if flock then
+			if p == player and want > (flock.want or 0) then playSound("caw", 0.9 + math.random() * 0.3) end -- a new crow
+			flock.want = want
+			local n = root and math.max(0, want - flock.diving) or 0
+			while #flock.crows < n do table.insert(flock.crows, special.newCrow()) end
+			while #flock.crows > n do special.dropCrow(table.remove(flock.crows)) end
+			for k, crow in ipairs(flock.crows) do
+				local a = now * 2.4 + k * math.pi * 2 / n
+				local pos = root.Position + Vector3.new(math.cos(a) * C.orbit, 2.8 + math.sin(now * 3 + k) * 0.3, math.sin(a) * C.orbit)
+				special.drawCrow(crow, CFrame.lookAt(pos, pos + Vector3.new(-math.sin(a), 0, math.cos(a))), math.sin(now * 18 + k) * 0.6)
+			end
+			if want == 0 and flock.diving == 0 then special.flocks[p] = nil end
+		end
+	end
+end
+
+-- One of a player's crows dives at an enemy (its model) and flies home.
+function special.crowDive(userId, model, out, back)
+	local p = Players:GetPlayerByUserId(userId)
+	local root = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	local core = model and model:FindFirstChild("Core")
+	if not root or not core then return end
+	local flock = special.flocks[p]
+	local start = flock and flock.crows[1] and flock.crows[1][1].Position or root.Position + Vector3.new(0, 2.8, 0)
+	if flock then flock.diving += 1 end
+	if p == player then playSound("crowdive", 1.35 + math.random() * 0.2) end
+	local crow = special.newCrow()
+	local target = core.Position
+	local t0, struck = os.clock(), false
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		if core.Parent then target = core.Position end
+		local home = root.Parent and root.Position + Vector3.new(0, 2.8, 0) or start
+		local pos, look
+		if t < out then
+			pos, look = start:Lerp(target, (t / out) ^ 2), target
+		elseif t < out + back then
+			if not struck then
+				struck = true
+				burst(target, Color3.fromRGB(90, 70, 140), 5, 0.3)
+				playSound("ehit", 1.7)
+			end
+			local k = (t - out) / back
+			pos, look = target:Lerp(home, 1 - (1 - k) ^ 2) + Vector3.new(0, math.sin(k * math.pi) * 2, 0), home
+		else
+			conn:Disconnect()
+			special.dropCrow(crow)
+			if flock then flock.diving = math.max(0, flock.diving - 1) end
+			return
+		end
+		if (look - pos).Magnitude < 0.05 then look = pos + Vector3.zAxis end
+		special.drawCrow(crow, CFrame.lookAt(pos, look), math.sin(t * 30) * 0.7)
+	end)
+end
+
+-- Lich's Lantern: open or shut it (the server slows you while it's open). Shutting starts its cooldown.
+function special.setLantern(on)
+	if special.lanternOpen == on then return end
+	special.lanternOpen = on
+	special.lanternRemote:FireServer("open", on)
+	if on then
+		special.lanternAt = os.clock()
+		playSound("blank", 2.2)
+	else
+		special.lanternReady = os.clock() + Shared.LANTERN.cooldown
+	end
+end
+-- Where an open lantern swallows bullets: a circle just in front of you.
+function special.lanternSpot(root)
+	return root.Position + root.CFrame.LookVector * Shared.LANTERN.ahead
+end
+-- A swallowed bullet: a green puff (and a gulp, not too often).
+function special.gulp(pos)
+	burst(pos, Color3.fromRGB(140, 255, 160), 3, 0.3)
+	if os.clock() - special.gulpAt > 0.08 then
+		special.gulpAt = os.clock()
+		playSound("soul", 2.4 + math.random() * 0.4)
+	end
+end
+-- The glow of every open lantern, on the floor where it swallows.
+function special.updateGlows()
+	local L = Shared.LANTERN
+	for _, p in ipairs(Players:GetPlayers()) do
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		local on = root and (p == player and special.lanternOpen or p ~= player and p:GetAttribute("LanternOpen"))
+		local glow = special.glows[p]
+		if on and not glow then
+			glow = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, L.radius * 2, L.radius * 2), Material = Enum.Material.Neon, Color = Color3.fromRGB(120, 255, 150),
+				Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, special.folder)
+			special.glows[p] = glow
+		elseif not on and glow then
+			glow:Destroy()
+			special.glows[p] = nil
+			glow = nil
+		end
+		if glow then
+			local c = special.lanternSpot(root)
+			glow.CFrame = CFrame.new(c.X, 0.3, c.Z) * CFrame.Angles(0, 0, math.rad(90))
+			-- (Yours turns red as its time runs out.)
+			local k = p == player and math.clamp((os.clock() - special.lanternAt) / L.open, 0, 1) or 0
+			glow.Color = Color3.fromRGB(120, 255, 150):Lerp(Color3.fromRGB(255, 90, 70), k)
+			glow.Transparency = 0.78 + math.sin(os.clock() * 8) * 0.06
+		end
+	end
+	for p, glow in pairs(special.glows) do
+		if not p.Parent then
+			glow:Destroy()
+			special.glows[p] = nil
+		end
+	end
+end
+
+-- Co-op: two players' bullets met at pos and burst.
+function special.clashFx(pos, radius)
+	ring(pos, radius, Color3.fromRGB(200, 120, 255), 0.5)
+	burst(pos, Color3.fromRGB(225, 170, 255), 14, 0.7)
+	clearEnemyBullets(pos, radius)
+	-- (The two bullets themselves end here on every screen.)
+	local now = workspace:GetServerTimeNow()
+	for _, b in ipairs(bullets) do
+		if not b.enemy and not b.dead then
+			local x, z = Shared.bulletPos(b.x, b.z, b.vx, b.vz, b.w, now - b.t0)
+			if (Vector3.new(x, Y, z) - pos).Magnitude < 3 then removeBullet(b) end
+		end
+	end
+	playSound("blank", 0.9)
+	shakeUntil = os.clock() + 0.15
+end
+
+-- The special guns' bit of the gun line on the HUD.
+function special.hudText(gun)
+	if gun.crow then
+		return "   crows " .. (player:GetAttribute("Crows") or 0) .. "/" .. Shared.CROWS.max
+	elseif gun.lantern then
+		local n = player:GetAttribute("Lantern") or 0
+		local wait = special.lanternReady - os.clock()
+		if special.lanternOpen then
+			return string.format("   OPEN %.1fs  ·  %d swallowed", math.max(0, Shared.LANTERN.open - (os.clock() - special.lanternAt)), n)
+		end
+		return wait > 0 and string.format("   cooling %.1fs", wait) or "   ready: hold to open"
+	end
+	return ""
+end
+
+-- Every frame.
+function special.update()
+	local now = os.clock()
+	special.updateFlocks(now)
+	special.updateGlows()
+	-- The Crow Caller tells the server where you aim, a few times a second, while you have crows.
+	if player:GetAttribute("Crows") and now - special.aimSentAt > 0.2 then
+		special.aimSentAt = now
+		special.aimRemote:FireServer(aimPoint)
+	end
+	if #special.soak > 0 then
+		special.lanternRemote:FireServer("soak", special.soak)
+		-- (Counted here at once, so a quick release fires them all; the server's count follows.)
+		player:SetAttribute("Lantern", math.min(Shared.LANTERN.max, (player:GetAttribute("Lantern") or 0) + #special.soak))
+		special.soak = {}
+	end
+end
+
+-- A small bar over your head while you reload.
+function gunFx.reloadBar(root)
+	if not gunFx.bar then
+		gunFx.bar = make("BillboardGui", { Name = "ReloadBar", Size = UDim2.new(4, 0, 0.45, 0), StudsOffset = Vector3.new(0, 4.4, 0), AlwaysOnTop = true, LightInfluence = 0, Enabled = false }, player:WaitForChild("PlayerGui"))
+		local back = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = DARK, BackgroundTransparency = 0.2, BorderSizePixel = 0 }, gunFx.bar)
+		round(back, 6)
+		gunFx.barFill = make("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, back)
+		round(gunFx.barFill, 6)
+		-- The Rad Gun's mark: press R while the bar is inside it.
+		local m = Shared.RAD.mark
+		gunFx.barMark = make("Frame", { Position = UDim2.new(m[1], 0, -0.25, 0), Size = UDim2.new(m[2] - m[1], 0, 1.5, 0), BackgroundColor3 = Color3.fromRGB(255, 110, 200), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 2 }, back)
+		make("UIStroke", { Color = Color3.fromRGB(90, 240, 230), Thickness = 2 }, gunFx.barMark)
+	end
+	local on = root ~= nil and ammo.reloadEnd ~= nil
+	gunFx.bar.Enabled = on
+	if on then
+		gunFx.bar.Adornee = root
+		gunFx.barFill.Size = UDim2.new(math.clamp(1 - (ammo.reloadEnd - os.clock()) / ammo.reloadLen, 0, 1), 0, 1, 0)
+		gunFx.barMark.Visible = ammo.gunAttack().active == true
+		gunFx.barMark.BackgroundColor3 = ammo.markHit == false and Color3.fromRGB(110, 110, 120) or Color3.fromRGB(255, 110, 200)
+	end
+end
+
+-- A word that pops up over your head and floats away (the Rad Gun's NOICE / COOL / RAD, or WACK).
+function gunFx.word(words, good)
+	local root = getRoot()
+	if not root then return end
+	local board = make("BillboardGui", { Size = UDim2.new(6, 0, 1.6, 0), StudsOffset = Vector3.new(0, 5.6, 0), AlwaysOnTop = true, LightInfluence = 0, Adornee = root }, player:WaitForChild("PlayerGui"))
+	local label = text(board, { Size = UDim2.new(1, 0, 1, 0), Text = words .. (good and "!" or ""), Font = Enum.Font.GothamBlack, TextScaled = true,
+		TextColor3 = good and Color3.fromRGB(255, 120, 210) or Color3.fromRGB(150, 150, 160), TextStrokeColor3 = good and Color3.fromRGB(40, 220, 220) or Color3.new(0, 0, 0), TextStrokeTransparency = 0 })
+	local scale = make("UIScale", { Scale = 1.6 }, label)
+	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	TweenService:Create(board, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { StudsOffset = Vector3.new(0, 7.5, 0) }):Play()
+	TweenService:Create(label, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.5), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	task.delay(0.95, function() board:Destroy() end)
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		shooting = true
+		if ammo.reloadEnd and ammo.gunAttack().active then ammo.reload() end -- (a click works for the Rad Gun's mark too)
+	elseif input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonR1 then
+		ammo.reload()
+	elseif input.KeyCode == Enum.KeyCode.Space then
+		startRoll()
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
+	elseif input.KeyCode == Enum.KeyCode.E then
+		PossessRemote:FireServer()
+	-- Controller buttons (see Controllers below).
+	elseif input.KeyCode == Enum.KeyCode.ButtonR2 then
+		shooting = true
+	elseif input.KeyCode == Enum.KeyCode.ButtonL2 then
+		startRoll()
+	elseif input.KeyCode == Enum.KeyCode.ButtonL1 then
+		if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
+	elseif input.KeyCode == Enum.KeyCode.ButtonY then
+		PossessRemote:FireServer()
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.KeyCode == Enum.KeyCode.ButtonR2 then shooting = false end
+end)
+
+-- Controllers (Xbox, PlayStation, or a pad on a PC) ----------------------------------------------------
+-- Left stick moves (Roblox's own). Right stick aims and shoots, with the phones' aim assist (RT shoots too); LT rolls,
+-- LB blanks, Y possesses. X is Roblox's own button for prompts (chests, tables, the mirror), and the D-pad
+-- watches runs from the lobby. Hints switch to these names while a controller is the last thing used.
+local pad = { active = false, aim = Vector3.new(0, 0, -1) }
+function pad.refreshMode()
+	pad.active = UserInputService:GetLastInputType().Name:sub(1, 7) == "Gamepad"
+end
+pad.refreshMode()
+UserInputService.LastInputTypeChanged:Connect(pad.refreshMode)
+-- A control's name for hints: pad.key("Y", "E") is "Y" with a controller and "E" otherwise.
+function pad.key(padName, keyName)
+	return pad.active and padName or keyName
+end
+UserInputService.InputChanged:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.Thumbstick2 then
+		-- Screen up is north (-Z), because the camera looks down from the south.
+		pad.stick = Vector3.new(input.Position.X, 0, -input.Position.Y)
+	end
+end)
+
+-- Every frame -------------------------------------------------------------------------------------
+local camFocus
+-- Phone controls ------------------------------------------------------------------------------------
+-- Left thumb: Roblox's own movement stick. Right thumb: press anywhere on the right side and drag to aim;
+-- you fire while holding, with a little aim assist. Roll, possess and blank buttons sit by the right thumb.
+-- (Test switch: the workspace attribute EnterTestTouch shows these on a PC and lets the mouse drag the stick.)
+local touch = { active = false }
+touch.ui = make("Frame", { Name = "Touch", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, gui)
+touch.zone = make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0), Size = UDim2.new(0.5, 0, 0.7, 0), BackgroundTransparency = 1, Active = true, ZIndex = 2 }, touch.ui)
+-- The stick: a ring that jumps to where your thumb lands, and a knob that follows it.
+touch.home = UDim2.new(1, -230, 1, -190)
+touch.ring = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 150, 0, 150), Position = touch.home, BackgroundColor3 = WHITE, BackgroundTransparency = 0.88, ZIndex = 3 }, touch.ui)
+round(touch.ring, 75)
+make("UIStroke", { Color = WHITE, Transparency = 0.5, Thickness = 2 }, touch.ring)
+touch.knob = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 64, 0, 64), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundColor3 = GOLD, BackgroundTransparency = 0.3, ZIndex = 4 }, touch.ring)
+round(touch.knob, 32)
+touch.label = text(touch.ring, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.new(0, 170, 0, 18), Text = "DRAG TO AIM + SHOOT", TextColor3 = Color3.fromRGB(220, 215, 235), TextStrokeTransparency = 0.4, ZIndex = 3 })
+
+function touch.button(name, label, size, pos, color)
+	local b = make("TextButton", {
+		Name = name, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = UDim2.new(0, size, 0, size), BackgroundColor3 = color, BackgroundTransparency = 0.2,
+		Text = label, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, AutoButtonColor = true, ZIndex = 5,
+	}, touch.ui)
+	round(b, size / 2)
+	make("UIStroke", { Color = WHITE, Transparency = 0.4, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9), PaddingTop = UDim.new(0, 9), PaddingBottom = UDim.new(0, 9) }, b)
+	return b
+end
+touch.roll = touch.button("Roll", "ROLL", 96, UDim2.new(1, -72, 1, -72), Color3.fromRGB(60, 120, 200))
+touch.possess = touch.button("Possess", "POSSESS", 78, UDim2.new(1, -72, 1, -198), Color3.fromRGB(130, 70, 200))
+touch.blank = touch.button("Blank", "WARD", 66, UDim2.new(1, -72, 1, -300), Color3.fromRGB(70, 110, 150))
+touch.roll.Activated:Connect(startRoll)
+touch.possess.Activated:Connect(function()
+	PossessRemote:FireServer()
+end)
+touch.blank.Activated:Connect(function()
+	if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
+end)
+
+local function isStickInput(input)
+	return input.UserInputType == Enum.UserInputType.Touch
+		or (testSwitch("EnterTestTouch") == true and input.UserInputType == Enum.UserInputType.MouseButton1)
+end
+touch.zone.InputBegan:Connect(function(input)
+	if touch.input or not isStickInput(input) then return end
+	touch.input = input
+	touch.origin = Vector2.new(input.Position.X, input.Position.Y)
+	touch.pos = touch.origin
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if not touch.input then return end
+	if input == touch.input or (touch.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
+		touch.pos = Vector2.new(input.Position.X, input.Position.Y)
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if touch.input and (input == touch.input or input.UserInputType == touch.input.UserInputType and input.UserInputType == Enum.UserInputType.MouseButton1) then
+		touch.input = nil
+	end
+end)
+
+-- Moves the stick to match your thumb, and works out which way you're aiming (nil if you just pressed).
+function touch.update()
+	if touch.input then
+		local inset = GuiService:GetGuiInset()
+		local o = touch.origin + inset
+		touch.ring.Position = UDim2.fromOffset(o.X, o.Y)
+		local d = touch.pos - touch.origin
+		local knob = d.Magnitude > 60 and d.Unit * 60 or d
+		touch.knob.Position = UDim2.new(0.5, knob.X, 0.5, knob.Y)
+		touch.label.Visible = false
+		-- Screen up is north (-Z) and screen right is east (+X), because the camera looks straight down.
+		touch.aimDir = d.Magnitude > 12 and Vector3.new(d.X, 0, d.Y).Unit or nil
+	else
+		touch.ring.Position = touch.home
+		touch.knob.Position = UDim2.new(0.5, 0, 0.5, 0)
+		touch.label.Visible = true
+		touch.aimDir = nil
+	end
+end
+
+-- Phones can't aim precisely: snap to the nearest enemy within about 20 degrees of where you point
+-- (or simply the nearest one if you're holding without dragging).
+function touch.assist(root, dir)
+	local best, bestScore
+	for _, m in ipairs(enemyFolder:GetChildren()) do
+		local to = (m:GetPivot().Position - root.Position) * flat
+		local dist = to.Magnitude
+		if dist > 1 and dist < 50 then
+			local score
+			if dir then
+				local angle = math.deg(math.acos(math.clamp(to.Unit:Dot(dir), -1, 1)))
+				if angle < 20 then score = angle + dist * 0.1 end
+			else
+				score = dist
+			end
+			if score and (not bestScore or score < bestScore) then best, bestScore = to.Unit, score end
+		end
+	end
+	return best or dir
+end
+
+-- Shows the phone controls on touch screens (or, on a touch laptop, after you last touched the screen).
+function touch.refreshMode()
+	local on = testSwitch("EnterTestTouch") == true
+		or (UserInputService.TouchEnabled and (not UserInputService.KeyboardEnabled or UserInputService:GetLastInputType() == Enum.UserInputType.Touch))
+	if on == touch.active then return end
+	touch.active = on
+	touch.ui.Visible = on
+	hud.hint.Visible = not on
+	hud.cross.Visible = not on
+	-- On phones the body panel sits a little lower and narrower, between the two thumbs.
+	hud.body.Position = on and UDim2.new(0.5, 0, 1, -12) or UDim2.new(0.5, 0, 1, -48)
+	hud.body.Size = UDim2.new(0, on and 290 or 340, 0, 70)
+	hud.bodyHint.Text = on and "LEAVE to get out early" or "[E] leave the body early"
+end
+touch.refreshMode()
+UserInputService.LastInputTypeChanged:Connect(touch.refreshMode)
+workspace:GetAttributeChangedSignal("EnterTestTouch"):Connect(touch.refreshMode)
+
+-- Upgrade cards ------------------------------------------------------------------------------------
+-- After each fight room the server deals you three cards (Shared.CARDS) and you keep one for the run: click or
+-- tap it, press 1-3, or pick with the D-pad and A on a controller. The doors open once everyone has picked;
+-- after Shared.CARD_TIME the server picks a random one for anyone still choosing.
+cards.COLORS = { common = Color3.fromRGB(205, 200, 220), rare = Color3.fromRGB(110, 180, 255), legendary = GOLD }
+cards.ui = make("Frame", { Name = "Cards", Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = DARK, BackgroundTransparency = 0.3, Visible = false, Active = true, ZIndex = 20 }, gui)
+cards.box = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 780, 0, 450), BackgroundTransparency = 1, ZIndex = 20 }, cards.ui)
+cards.scale = make("UIScale", {}, cards.box)
+cards.title = text(cards.box, { Size = UDim2.new(1, 0, 0, 44), Text = "CHOOSE AN UPGRADE", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextStrokeTransparency = 0.2, ZIndex = 21 })
+cards.sub = text(cards.box, { Position = UDim2.new(0, 0, 0, 48), Size = UDim2.new(1, 0, 0, 22), Text = "", ZIndex = 21 })
+cards.row = make("Frame", { Position = UDim2.new(0, 0, 0, 86), Size = UDim2.new(1, 0, 0, 300), BackgroundTransparency = 1, ZIndex = 20 }, cards.box)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 24), SortOrder = Enum.SortOrder.LayoutOrder }, cards.row)
+cards.timer = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 400), Size = UDim2.new(0, 500, 0, 8), BackgroundColor3 = Color3.fromRGB(60, 50, 75), BorderSizePixel = 0, ZIndex = 21 }, cards.box)
+round(cards.timer, 4)
+cards.timerFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = GOLD, BorderSizePixel = 0, ZIndex = 22 }, cards.timer)
+round(cards.timerFill, 4)
+cards.help = text(cards.box, { Position = UDim2.new(0, 0, 0, 418), Size = UDim2.new(1, 0, 0, 20), Text = "", TextColor3 = Color3.fromRGB(170, 160, 190), ZIndex = 21 })
+cards.slots = {}
+for i = 1, 3 do
+	local b = make("TextButton", { LayoutOrder = i, Size = UDim2.new(0, 230, 0, 290), BackgroundColor3 = PANEL, AutoButtonColor = false, Text = "", ZIndex = 21 }, cards.row)
+	round(b, 14)
+	local slot = { button = b }
+	slot.stroke = make("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	slot.scale = make("UIScale", {}, b)
+	slot.rarity = text(b, { Position = UDim2.new(0, 10, 0, 12), Size = UDim2.new(1, -20, 0, 18), ZIndex = 22 })
+	slot.icon = text(b, { Position = UDim2.new(0, 0, 0, 38), Size = UDim2.new(1, 0, 0, 78), Font = Enum.Font.GothamBlack, ZIndex = 22 })
+	slot.name = text(b, { Position = UDim2.new(0, 10, 0, 126), Size = UDim2.new(1, -20, 0, 30), Font = Enum.Font.GothamBlack, ZIndex = 22 })
+	slot.desc = text(b, { Position = UDim2.new(0, 14, 0, 166), Size = UDim2.new(1, -28, 0, 80), TextScaled = false, TextSize = 18, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(225, 220, 238), ZIndex = 22 })
+	slot.key = text(b, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.new(0, 140, 0, 20), TextColor3 = Color3.fromRGB(170, 160, 190), ZIndex = 22 })
+	b.Activated:Connect(function() cards.pick(i) end)
+	b.MouseEnter:Connect(function()
+		cards.choice = i
+		cards.refresh()
+	end)
+	cards.slots[i] = slot
+end
+
+-- Draws the three cards: the one you're pointing at (or took) stands out.
+function cards.refresh()
+	for i, slot in ipairs(cards.slots) do
+		local card = Shared.CARD_BY_ID[cards.hand[i] or ""]
+		slot.button.Visible = card ~= nil
+		if card then
+			local color = card.risky and RED or cards.COLORS[card.rarity]
+			local lit = cards.picked == i or (not cards.picked and cards.choice == i and not touch.active)
+			slot.stroke.Color = color
+			slot.stroke.Thickness = lit and 5 or 2
+			slot.scale.Scale = lit and 1.06 or 1
+			slot.button.BackgroundTransparency = cards.picked and cards.picked ~= i and 0.75 or 0.05
+			slot.rarity.Text = card.risky and "RISKY" or string.upper(card.rarity)
+			slot.rarity.TextColor3 = color
+			slot.icon.Text = card.icon
+			slot.name.Text = card.name
+			slot.name.TextColor3 = color
+			slot.desc.Text = card.text
+			slot.key.Text = cards.picked and (cards.picked == i and "TAKEN" or "") or touch.active and "TAP" or pad.active and (cards.choice == i and "A: TAKE" or "") or ("[" .. i .. "]")
+		end
+	end
+	cards.help.Text = cards.picked and "" or touch.active and "Tap a card to take it" or pad.active and "D-pad ◀ ▶ to choose  ·  A to take" or "Click a card, or press 1, 2 or 3"
+end
+
+-- A new hand from the server (seconds to choose; lucky after a Master Round).
+function cards.show(hand, seconds, lucky)
+	cards.hand, cards.picked, cards.open = hand, nil, true
+	cards.choice = pad.active and 2 or nil
+	cards.deadline, cards.seconds = os.clock() + seconds, seconds
+	cards.sub.Text = lucky == "shrine" and "✦ The shrine answers: rare cards" or lucky and "◆ Master Round: better cards!" or "It lasts for the rest of this run"
+	cards.sub.TextColor3 = lucky and GOLD or Color3.fromRGB(200, 190, 220)
+	local view = camera.ViewportSize
+	cards.scale.Scale = math.min(1, view.X / 820, view.Y / 480)
+	cards.ui.Visible = true
+	cards.refresh()
+	playSound("pickup", 0.9)
+end
+
+function cards.pick(i)
+	if not cards.open or cards.picked or not cards.hand[i] then return end
+	cards.picked = i
+	CardRemote:FireServer(i)
+	cards.sub.Text = #Players:GetPlayers() > 1 and "Waiting for your team to choose..." or ""
+	cards.refresh()
+	playSound("pickup", 1.4)
+end
+
+function cards.close()
+	cards.open = false
+	cards.ui.Visible = false
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not cards.open or cards.picked then return end
+	if processed and input.UserInputType == Enum.UserInputType.Keyboard then return end -- (typing in the chat)
+	local k = input.KeyCode
+	local number = (k == Enum.KeyCode.One or k == Enum.KeyCode.KeypadOne) and 1 or (k == Enum.KeyCode.Two or k == Enum.KeyCode.KeypadTwo) and 2
+		or (k == Enum.KeyCode.Three or k == Enum.KeyCode.KeypadThree) and 3 or nil
+	if number then
+		cards.pick(number)
+	elseif k == Enum.KeyCode.DPadLeft or k == Enum.KeyCode.DPadRight then
+		cards.choice = math.clamp((cards.choice or 2) + (k == Enum.KeyCode.DPadRight and 1 or -1), 1, #cards.hand)
+		cards.refresh()
+	elseif k == Enum.KeyCode.ButtonA and cards.choice then
+		cards.pick(cards.choice)
+	end
+end)
+
+-- Dev mode ------------------------------------------------------------------------------------------
+-- Only for the game's owner (and Studio tests; the server sets the Dev attribute): a DEV button that opens a
+-- panel to pick any gun (yours now in a run, and at the start of every run after) and to turn damage off.
+local dev = { open = false, remote = remotes:WaitForChild("Dev") }
+dev.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -44), Size = UDim2.new(0, 76, 0, 32), BackgroundColor3 = Color3.fromRGB(170, 60, 60), Text = "DEV", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, Visible = false, ZIndex = 30 }, gui)
+round(dev.button, 8)
+dev.panel = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -84), Size = UDim2.new(0, 340, 0, 330), BackgroundColor3 = PANEL, BackgroundTransparency = 0.05, Visible = false, Active = true, ZIndex = 30 }, gui)
+round(dev.panel, 12)
+make("UIStroke", { Color = Color3.fromRGB(170, 60, 60), Thickness = 2 }, dev.panel)
+text(dev.panel, { Position = UDim2.new(0, 12, 0, 8), Size = UDim2.new(1, -24, 0, 24), Text = "DEV MODE", Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(255, 140, 140), ZIndex = 31 })
+text(dev.panel, { Position = UDim2.new(0, 12, 0, 34), Size = UDim2.new(1, -24, 0, 16), Text = "Pick a gun: yours now, and at the start of every run", TextColor3 = Color3.fromRGB(190, 180, 205), ZIndex = 31 })
+dev.guns = {}
+do
+	local ids = {}
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.gun and not a.form then table.insert(ids, id) end
+	end
+	table.sort(ids, function(a, b) return a == "pistol" or (b ~= "pistol" and Shared.ATTACKS[a].name < Shared.ATTACKS[b].name) end)
+	for i, id in ipairs(ids) do
+		local attack = Shared.ATTACKS[id]
+		local b = make("TextButton", {
+			Position = UDim2.new(0, 12 + ((i - 1) % 3) * 162, 0, 58 + math.floor((i - 1) / 3) * 44), Size = UDim2.new(0, 154, 0, 38),
+			BackgroundColor3 = Color3.fromRGB(50, 42, 66), Text = attack.name, Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = attack.color, ZIndex = 31,
+		}, dev.panel)
+		round(b, 8)
+		make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, b)
+		dev.guns[id] = make("UIStroke", { Color = WHITE, Thickness = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+		b.Activated:Connect(function() dev.remote:FireServer("gun", id) end)
+	end
+	-- (Three columns, as tall as the list needs, with the run shortcuts and the god toggle underneath.)
+	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 100)
+end
+-- Run shortcuts for testing the tower: everyone to this floor's boss, and every enemy here dead (the boss too).
+for i, action in ipairs({ { "boss", "GO TO BOSS" }, { "killall", "KILL ALL" } }) do
+	local b = make("TextButton", { Position = UDim2.new((i - 1) * 0.5, i == 1 and 12 or 4, 1, -94), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(90, 50, 60), Text = action[2], Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+	round(b, 8)
+	make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
+	b.Activated:Connect(function() dev.remote:FireServer(action[1]) end)
+end
+dev.god = make("TextButton", { Position = UDim2.new(0, 12, 1, -50), Size = UDim2.new(1, -24, 0, 38), BackgroundColor3 = Color3.fromRGB(50, 42, 66), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+round(dev.god, 8)
+dev.god.Activated:Connect(function() dev.remote:FireServer("god", not player:GetAttribute("DevGod")) end)
+dev.button.Activated:Connect(function() dev.open = not dev.open end)
+
+-- Every frame: show the button to devs, and mark the chosen gun and god mode.
+function dev.update()
+	local on = player:GetAttribute("Dev") == true
+	dev.button.Visible = on
+	if not on then dev.open = false end
+	dev.panel.Visible = dev.open
+	if dev.open then
+		local chosen = player:GetAttribute("DevGun") or "pistol"
+		for id, stroke in pairs(dev.guns) do stroke.Thickness = id == chosen and 3 or 0 end
+		local god = player:GetAttribute("DevGod") == true
+		dev.god.Text = god and "GOD MODE: ON (no damage)" or "GOD MODE: OFF"
+		dev.god.BackgroundColor3 = god and Color3.fromRGB(60, 130, 80) or Color3.fromRGB(50, 42, 66)
+	end
+end
+
+-- Gun book ------------------------------------------------------------------------------------------
+-- The GUNS button (or G) opens a book of every gun (Shared.gunList): a grid on the left, where guns you haven't
+-- unlocked are dark shapes, and the picked gun on the right, spinning, with what it does, its numbers, how to
+-- get it and its bullet flying past. The Hall of Arms in the lobby shows the same on plaques (refreshHall).
+local book = { open = false, tiles = {}, bars = {}, list = Shared.gunList(), pick = "pistol", hallAt = 0 }
+book.models = ReplicatedStorage:WaitForChild("GunModels")
+book.LOCKED = Color3.fromRGB(20, 16, 30) -- (a locked gun's tint: a dark shape)
+dev.button.Position = UDim2.new(0, 124, 1, -44) -- (beside the GUNS button)
+book.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -44), Size = UDim2.new(0, 96, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "GUNS [G]", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
+round(book.button, 8)
+make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, book.button)
+book.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0.9, 0, 0.84, 0), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+round(book.panel, 14)
+make("UIStroke", { Color = Color3.fromRGB(150, 110, 220), Thickness = 2 }, book.panel)
+make("UISizeConstraint", { MaxSize = Vector2.new(1000, 600) }, book.panel)
+text(book.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.45, 0, 0, 30), Text = "GUN BESTIARY", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+book.count = text(book.panel, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -60, 0, 15), Size = UDim2.new(0.35, 0, 0, 20), Text = "", TextColor3 = Color3.fromRGB(190, 180, 205), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 41 })
+book.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, book.panel)
+round(book.close, 8)
+book.grid = make("ScrollingFrame", { Position = UDim2.new(0, 14, 0, 50), Size = UDim2.new(0.44, -14, 1, -64), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6,
+	AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 41 }, book.panel)
+make("UIGridLayout", { CellSize = UDim2.new(0.31, 0, 0, 104), CellPadding = UDim2.new(0.02, 0, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, book.grid)
+
+-- A ViewportFrame with its own camera.
+function book.viewport(parent, props)
+	local vf = make("ViewportFrame", props, parent)
+	vf.Ambient = Color3.fromRGB(170, 165, 185)
+	vf.LightColor = Color3.fromRGB(255, 240, 220)
+	vf.LightDirection = Vector3.new(-1, -1.4, -1)
+	local cam = make("Camera", { FieldOfView = 30 }, vf)
+	vf.CurrentCamera = cam
+	return vf, cam
+end
+-- A gun's mesh for a viewport, at the middle with its barrel pointing right, and how far back to look from.
+function book.gunMesh(id)
+	local src = book.models:FindFirstChild(id)
+	if not src then return nil, 6 end
+	local p = src:Clone()
+	local length = src:GetAttribute("Length") or 2
+	p.Size = src.Size * (length / math.max(src.Size.X, src.Size.Y, src.Size.Z))
+	p.Anchored = true
+	local r = src:GetAttribute("Rot") or Vector3.zero
+	p.CFrame = CFrame.Angles(0, -math.pi / 2, 0) * CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
+	return p, length * 2.1
+end
+
+-- The grid of guns.
+for i, id in ipairs(book.list) do
+	local tile = make("TextButton", { LayoutOrder = i, BackgroundColor3 = Color3.fromRGB(46, 38, 62), Text = "", AutoButtonColor = true, ZIndex = 42 }, book.grid)
+	round(tile, 10)
+	local stroke = make("UIStroke", { Color = GOLD, Thickness = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, tile)
+	local vf, cam = book.viewport(tile, { Size = UDim2.new(1, 0, 1, -24), BackgroundTransparency = 1, ZIndex = 43 })
+	local mesh, dist = book.gunMesh(id)
+	if mesh then mesh.Parent = vf end
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.2, dist), Vector3.zero)
+	local name = text(tile, { Position = UDim2.new(0, 4, 1, -24), Size = UDim2.new(1, -8, 0, 20), Text = "", ZIndex = 43 })
+	book.tiles[id] = { vf = vf, name = name, stroke = stroke }
+	tile.Activated:Connect(function() book.show(id) end)
+end
+
+-- The picked gun: big and spinning, its name, how to get it, what it does, four bars and its bullet.
+book.detail = make("Frame", { Position = UDim2.new(0.44, 10, 0, 50), Size = UDim2.new(0.56, -24, 1, -64), BackgroundColor3 = Color3.fromRGB(26, 21, 36), ZIndex = 41 }, book.panel)
+round(book.detail, 12)
+book.big, book.bigCam = book.viewport(book.detail, { Size = UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 1, ZIndex = 42 })
+book.name = text(book.detail, { Position = UDim2.new(0.5, 0, 0, 12), Size = UDim2.new(0.5, -12, 0, 34), Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42 })
+book.source = text(book.detail, { Position = UDim2.new(0.5, 0, 0, 50), Size = UDim2.new(0.5, -12, 0, 20), TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42 })
+book.desc = text(book.detail, { Position = UDim2.new(0.5, 0, 0, 78), Size = UDim2.new(0.5, -12, 0.5, -84), Font = Enum.Font.Gotham, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(215, 205, 230), ZIndex = 42 })
+make("UITextSizeConstraint", { MaxTextSize = 20 }, book.desc)
+for k, s in ipairs({ { "damage", "DAMAGE" }, { "rate", "FIRE RATE" }, { "range", "RANGE" }, { "clip", "CLIP" } }) do
+	local y = 0.53 + (k - 1) * 0.08
+	text(book.detail, { Position = UDim2.new(0, 14, y, 0), Size = UDim2.new(0.22, 0, 0.06, 0), Text = s[2], TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 180, 205), ZIndex = 42 })
+	local back = make("Frame", { Position = UDim2.new(0.25, 0, y + 0.012, 0), Size = UDim2.new(0.55, 0, 0.04, 0), BackgroundColor3 = DARK, BorderSizePixel = 0, ZIndex = 42 }, book.detail)
+	round(back, 4)
+	local fill = make("Frame", { Size = UDim2.new(0, 0, 1, 0), BorderSizePixel = 0, ZIndex = 43 }, back)
+	round(fill, 4)
+	book.bars[s[1]] = { fill = fill, value = text(book.detail, { Position = UDim2.new(0.82, 0, y, 0), Size = UDim2.new(0.16, -6, 0.06, 0), Text = "", Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 42 }) }
+end
+text(book.detail, { Position = UDim2.new(0, 14, 0.87, 0), Size = UDim2.new(0.22, 0, 0.06, 0), Text = "BULLET", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 180, 205), ZIndex = 42 })
+book.shot, book.shotCam = book.viewport(book.detail, { Position = UDim2.new(0.25, 0, 0.85, 0), Size = UDim2.new(0.72, 0, 0.12, 0), BackgroundColor3 = DARK, BackgroundTransparency = 0.2, ZIndex = 42 })
+round(book.shot, 6)
+book.shotCam.CFrame = CFrame.lookAt(Vector3.new(0, 1.2, 6), Vector3.zero)
+-- The bars go up to the best gun's number (on a square-root scale, so small numbers still show).
+book.max = { damage = 0, rate = 0, range = 0 }
+for _, id in ipairs(book.list) do
+	local s = Shared.gunStats(id)
+	for key in pairs(book.max) do book.max[key] = math.max(book.max[key], s[key]) end
+end
+
+function book.show(id)
+	book.pick = id
+	local attack = Shared.ATTACKS[id]
+	local owned = Shared.ownsGun(player, id)
+	for gid, t in pairs(book.tiles) do t.stroke.Thickness = gid == id and 3 or 0 end
+	if book.bigMesh then book.bigMesh:Destroy() end
+	local mesh, dist = book.gunMesh(id)
+	if mesh then mesh.Parent = book.big end
+	book.bigMesh, book.bigBase = mesh, mesh and mesh.CFrame
+	book.bigCam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.25, dist), Vector3.zero)
+	book.big.ImageColor3 = owned and WHITE or book.LOCKED
+	book.name.Text = owned and attack.name or "???"
+	book.name.TextColor3 = owned and attack.color or Color3.fromRGB(150, 140, 170)
+	book.source.Text = player:GetAttribute("StartGun") == id and "YOUR STARTING GUN" or Shared.gunSource(id) .. (owned and "  ·  YOURS" or "")
+	book.desc.Text = owned and (attack.desc or "") or "Unlock it to learn what it does."
+	local stats = Shared.gunStats(id)
+	for key, bar in pairs(book.bars) do
+		local v, k, words = stats[key], nil, nil
+		if key == "clip" then
+			k, words = v and math.sqrt(math.min(v, 30) / 30) or 1, v and tostring(v) or "∞"
+		else
+			k = math.sqrt(v / book.max[key])
+			words = key == "rate" and string.format("%.1f/s", v) or key == "range" and tostring(math.floor(v)) or tostring(math.floor(v * 10 + 0.5) / 10)
+		end
+		bar.fill.Size = UDim2.new(owned and k or 0, 0, 1, 0)
+		bar.fill.BackgroundColor3 = attack.color
+		bar.value.Text = owned and words or "?"
+	end
+	-- Its bullet (the Bone Boomerang flies as itself).
+	if book.shotModel then book.shotModel:Destroy() end
+	book.shotModel = nil
+	if owned then
+		local m = Instance.new("Model")
+		local style = bulletLook.styles[id]
+		local root = style and bulletLook.build(style, 1.4) or book.gunMesh(id)
+		if root then
+			root.Parent = m
+			m.PrimaryPart = root
+			m.Parent = book.shot
+			book.shotModel = m
+		end
+	end
+end
+
+function book.refreshTiles()
+	local n = 0
+	for _, id in ipairs(book.list) do
+		local owned = Shared.ownsGun(player, id)
+		if owned then n += 1 end
+		local t = book.tiles[id]
+		t.vf.ImageColor3 = owned and WHITE or book.LOCKED
+		t.name.Text = owned and Shared.ATTACKS[id].name or "???"
+		t.name.TextColor3 = owned and Shared.ATTACKS[id].color or Color3.fromRGB(150, 140, 170)
+	end
+	book.count.Text = n .. " / " .. #book.list .. " unlocked"
+end
+function book.toggle(on)
+	book.open = on
+	if on then
+		book.refreshTiles()
+		book.show(book.pick)
+		playSound("pickup", 1.8)
+	end
+end
+book.button.Activated:Connect(function() book.toggle(not book.open) end)
+book.close.Activated:Connect(function() book.toggle(false) end)
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.G then book.toggle(not book.open) end
+end)
+player:GetAttributeChangedSignal("Guns"):Connect(function()
+	if book.open then
+		book.refreshTiles()
+		book.show(book.pick)
+	end
+end)
+
+-- The Hall of Arms: each pedestal shows its gun and plaque only once you own it (a veiled "?" until then).
+function book.refreshHall()
+	local hall = workspace.Lobby:FindFirstChild("GunHall")
+	local displays = hall and hall:FindFirstChild("Displays")
+	for _, stand in ipairs(displays and displays:GetChildren() or {}) do
+		local id = stand:GetAttribute("GunId")
+		local attack = id and Shared.ATTACKS[id]
+		if attack then
+			local owned = Shared.ownsGun(player, id)
+			local equipped = player:GetAttribute("StartGun") == id
+			local prompt = stand:FindFirstChildOfClass("ProximityPrompt")
+			if prompt then prompt.Enabled = owned and not equipped end
+			local gun = stand:FindFirstChild("GunPickup")
+			for _, d in ipairs(gun and gun:GetDescendants() or {}) do
+				if d:IsA("BasePart") then d.LocalTransparencyModifier = owned and 0 or 1 end
+			end
+			local veil = stand:FindFirstChild("Veil")
+			if veil then
+				veil.LocalTransparencyModifier = owned and 1 or 0
+				local mark = veil:FindFirstChildOfClass("BillboardGui")
+				if mark then mark.Enabled = not owned end
+			end
+			local plaque = stand:FindFirstChild("Plaque")
+			local sg = plaque and plaque:FindFirstChildOfClass("SurfaceGui")
+			if sg and sg:FindFirstChild("Title") then
+				sg.Title.Text = owned and attack.name or "???"
+				sg.Title.TextColor3 = owned and attack.color or Color3.fromRGB(150, 140, 170)
+				sg.Source.Text = equipped and "YOUR STARTING GUN" or Shared.gunSource(id) .. (owned and Shared.canStartWith(id) and "  ·  F to equip" or "")
+				sg.Source.TextColor3 = equipped and Color3.fromRGB(120, 255, 170) or Color3.fromRGB(250, 200, 110)
+				sg.Desc.Text = owned and (attack.desc or "") or "Unlock it to see it here."
+			end
+		end
+	end
+end
+
+-- Every frame: the book's spinning gun and flying bullet, and the hall a couple of times a second.
+function book.update()
+	book.panel.Visible = book.open
+	local now = os.clock()
+	if book.open then
+		if book.bigMesh then book.bigMesh.CFrame = CFrame.Angles(0, now * 0.9, 0) * book.bigBase end
+		if book.shotModel then
+			local x = -9 + 18 * ((now % 1.3) / 1.3)
+			local cf = CFrame.lookAt(Vector3.new(x, 0, 0), Vector3.new(x + 1, 0, 0))
+			local style = bulletLook.styles[book.pick]
+			if not style then
+				cf *= CFrame.Angles(0, now * 12, 0) -- (the boomerang spins)
+			elseif style.spin then
+				cf *= CFrame.Angles(0, now * style.spin, 0)
+			elseif style.tumble then
+				cf *= CFrame.Angles(now * style.tumble, 0, 0)
+			end
+			book.shotModel:PivotTo(cf)
+		end
+	end
+	if now - book.hallAt > 0.5 then
+		book.hallAt = now
+		book.refreshHall()
+	end
+end
+
+-- Possession tip ----------------------------------------------------------------------------------
+-- Until you've possessed something, a tip explains it at the first fight, then an arrow points at the first
+-- weakened enemy and tells you what to do. (The server also keeps that enemy dazed longer.)
+-- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
+local tip = { stage = "intro" }
+-- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
+tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
+tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
+tip.point = text(tip.arrow, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 34), Text = "▼", Font = Enum.Font.GothamBlack, TextColor3 = Color3.fromRGB(200, 140, 255), TextStrokeTransparency = 0, ZIndex = 6 })
+
+function tip.learning()
+	return testSwitch("EnterTestNewPlayer") == true or not Shared.hasPossessed(player:GetAttribute("Collected"))
+end
+
+function tip.update(root)
+	if tip.stage == "done" or not root then
+		tip.arrow.Visible = false
+		return
+	end
+	-- First possession: two follow-up tips about the body, then the tip is finished for good.
+	local body = player:GetAttribute("Body") or ""
+	if body ~= "" then
+		tip.stage = "done"
+		tip.arrow.Visible = false
+		local def = Shared.ENEMIES[body]
+		task.delay(1.7, function()
+			hud.showToast("You have the " .. def.name .. "'s attack now! Its body wears out over time.", PURPLE, 3.2)
+			task.delay(3.4, function()
+				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it blasts away nearby bullets", PURPLE, 3.6)
+			end)
+		end)
+		return
+	end
+	if not tip.learning() then
+		tip.stage = "done"
+		tip.arrow.Visible = false
+		return
+	end
+	local best, bestD
+	for _, m in ipairs(enemyFolder:GetChildren()) do
+		if m:FindFirstChild("Weak") and m:FindFirstChild("Core") then
+			local d = ((m:GetPivot().Position - root.Position) * flat).Magnitude
+			if not bestD or d < bestD then best, bestD = m, d end
+		end
+	end
+	if tip.stage == "intro" and not best and #enemyFolder:GetChildren() > 0 then
+		tip.stage = "watch"
+		hud.showToast("Tip: shoot an enemy until it glows purple, then you can take over its body!", PURPLE, 4)
+	end
+	if best then
+		local reach = bestD < Shared.possessRange(player) + 1.5
+		-- Sits above the enemy's own "possess" tag and bobs up and down.
+		local spot, onScreen = camera:WorldToViewportPoint(best.Core.Position + Vector3.new(0, (best:GetAttribute("Radius") or 2) + 8.6, 0))
+		tip.arrow.Visible = onScreen
+		tip.arrow.Position = UDim2.fromOffset(spot.X, spot.Y - math.abs(math.sin(os.clock() * 6)) * 8)
+		tip.words.Text = reach and (touch.active and "TAP POSSESS!" or ("PRESS " .. pad.key("Y", "E") .. "!")) or "GET CLOSE!"
+		tip.words.TextColor3 = reach and Color3.fromRGB(230, 190, 255) or WHITE
+	else
+		tip.arrow.Visible = false
+	end
+end
+workspace:GetAttributeChangedSignal("EnterTestNewPlayer"):Connect(function()
+	if tip.learning() then tip.stage = "intro" end
+end)
+
+-- Lobby: portal labels, the daily board, moonlight, and watching a run ------------------------------
+lob.model = workspace:WaitForChild("Lobby")
+lob.hintRun = hud.hint.Text
+player.CameraMinZoomDistance = 6
+player.CameraMaxZoomDistance = 30
+-- Moonlit graveyard vs the dungeon: the lighting changes with where the camera is (on this screen only).
+lob.dungeonLight = { Ambient = game.Lighting.Ambient, OutdoorAmbient = game.Lighting.OutdoorAmbient, FogColor = game.Lighting.FogColor, FogStart = game.Lighting.FogStart, FogEnd = game.Lighting.FogEnd }
+lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(16, 20, 38), FogStart = 140, FogEnd = 320 }
+function lob.setLighting(inLobby)
+	if inLobby == lob.lit then return end
+	lob.lit = inLobby
+	for k, v in pairs(inLobby and lob.lobbyLight or lob.dungeonLight) do game.Lighting[k] = v end
+end
+
+-- Watching: follow someone who's down in the dungeon.
+lob.watchBtn = make("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -16), Size = UDim2.new(0, 230, 0, 46), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "👁  WATCH A RUN", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, Visible = false, ZIndex = 6 }, gui)
+round(lob.watchBtn, 12)
+make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }, lob.watchBtn)
+lob.watchBar = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -16), Size = UDim2.new(0, 440, 0, 46), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, Visible = false, ZIndex = 6 }, gui)
+round(lob.watchBar, 12)
+lob.watchName = text(lob.watchBar, { Position = UDim2.new(0, 56, 0, 6), Size = UDim2.new(1, -212, 1, -12), Text = "", ZIndex = 7 })
+local function watchButton(label, x, w)
+	local b = make("TextButton", { Position = UDim2.new(0, x, 0, 4), Size = UDim2.new(0, w, 1, -8), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = label, Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 7 }, lob.watchBar)
+	round(b, 8)
+	return b
+end
+lob.prevBtn = watchButton("◀", 6, 44)
+lob.nextBtn = watchButton("▶", 440 - 150, 44)
+lob.backBtn = watchButton("BACK", 440 - 100, 94)
+
+-- Inviting friends: standing alone in a portal circle shows an invite button (D-pad down on a controller).
+-- (Test switch: the workspace attribute EnterTestInvite shows it in Studio, where invites can't be sent.)
+lob.inviteBtn = make("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -72), Size = UDim2.new(0, 230, 0, 46), BackgroundColor3 = Color3.fromRGB(50, 120, 90), Text = "✉  INVITE A FRIEND", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, Visible = false, ZIndex = 6 }, gui)
+round(lob.inviteBtn, 12)
+make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }, lob.inviteBtn)
+lob.canInvite = false
+task.spawn(function()
+	local ok, can = pcall(function() return game:GetService("SocialService"):CanSendGameInviteAsync(player) end)
+	lob.canInvite = ok and can == true
+end)
+function lob.invite()
+	pcall(function() game:GetService("SocialService"):PromptGameInvite(player) end)
+end
+lob.inviteBtn.Activated:Connect(lob.invite)
+-- Who can be watched: { name, root } for each runner, or for each of the phantom crew (the bots that play a
+-- run while nobody else is down there).
+function lob.watchTargets()
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p:GetAttribute("InRun") and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+			table.insert(list, { name = p.DisplayName, root = p.Character.HumanoidRootPart })
+		end
+	end
+	local crew = workspace:FindFirstChild("Phantoms")
+	for _, m in ipairs(crew and crew:GetChildren() or {}) do
+		if m.PrimaryPart then table.insert(list, { name = m.Name .. " (phantom)", root = m.PrimaryPart }) end
+	end
+	return list
+end
+function lob.watchTarget()
+	local list = lob.watchTargets()
+	if #list == 0 then return nil end
+	lob.watch.index = (lob.watch.index - 1) % #list + 1
+	local t = list[lob.watch.index]
+	lob.watchName.Text = "WATCHING " .. string.upper(t.name) .. (#list > 1 and ("  (" .. lob.watch.index .. "/" .. #list .. ")") or "")
+	return t.root
+end
+-- Starts watching a random runner (from the button or the scrying mirror).
+function lob.startWatch()
+	local list = lob.watchTargets()
+	if #list == 0 then
+		hud.showToast("Nobody is down in the crypt right now", Color3.fromRGB(200, 180, 255), 2.5)
+		return
+	end
+	lob.watch.on, lob.watch.index = true, math.random(#list)
+end
+lob.watchBtn.Activated:Connect(lob.startWatch)
+game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
+	if prompt.Name == "WatchPrompt" then lob.startWatch() end
+end)
+
+-- The scrying mirror: a live map of the run, drawn from the room list, with dots for runners and enemies.
+-- Every floor has the Crypt's shape for now, so it draws the Crypt and shows whichever floor the run is on.
+lob.mirror = lob.model.Decor:FindFirstChild("ScryingMirror")
+lob.mirrorGui = lob.mirror and lob.mirror.Glass:FindFirstChild("Gui")
+if lob.mirrorGui then
+	local map = lob.mirrorGui.Map
+	local b = { minX = math.huge, maxX = -math.huge, minZ = math.huge, maxZ = -math.huge }
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.floor > 1 then continue end
+		b.minX, b.maxX = math.min(b.minX, r.x - r.w / 2 - 4), math.max(b.maxX, r.x + r.w / 2 + 4)
+		b.minZ, b.maxZ = math.min(b.minZ, r.z - r.d / 2 - 4), math.max(b.maxZ, r.z + r.d / 2 + 4)
+	end
+	lob.mapBounds = b
+	function lob.mapPos(x, z)
+		return UDim2.fromScale((x - b.minX) / (b.maxX - b.minX), (z - b.minZ) / (b.maxZ - b.minZ))
+	end
+	-- Keep the map's shape: fit it inside the frame without stretching.
+	make("UIAspectRatioConstraint", { AspectRatio = (b.maxX - b.minX) / (b.maxZ - b.minZ) }, map)
+	local function box(x1, z1, x2, z2, color, transparency)
+		local f = make("Frame", {
+			Position = lob.mapPos(math.min(x1, x2), math.min(z1, z2)),
+			Size = UDim2.fromScale(math.abs(x2 - x1) / (b.maxX - b.minX), math.abs(z2 - z1) / (b.maxZ - b.minZ)),
+			BackgroundColor3 = color, BackgroundTransparency = transparency, BorderSizePixel = 0,
+		}, map)
+		return f
+	end
+	for _, c in ipairs(Shared.CORRIDORS) do
+		if Shared.ROOM_BY_ID[c[1]].floor > 1 then continue end
+		local a = Shared.doorSpot(Shared.ROOM_BY_ID[c[1]], c[2])
+		local d = Shared.doorSpot(Shared.ROOM_BY_ID[c[3]], c[4])
+		local wide = math.abs(a.X - d.X) > math.abs(a.Z - d.Z)
+		box(a.X - (wide and 0 or 3), a.Z - (wide and 3 or 0), d.X + (wide and 0 or 3), d.Z + (wide and 3 or 0), Color3.fromRGB(80, 60, 120), 0.35)
+	end
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.floor > 1 then continue end
+		local f = box(r.x - r.w / 2, r.z - r.d / 2, r.x + r.w / 2, r.z + r.d / 2, Color3.fromRGB(70, 52, 110), 0.2)
+		make("UIStroke", { Color = Color3.fromRGB(190, 140, 255), Transparency = 0.35, Thickness = 2 }, f)
+	end
+	lob.dots = {}
+end
+
+-- Moves the mirror's dots: gold for runners, red for enemies (bigger for the Keeper).
+function lob.drawMirror()
+	local g = lob.mirrorGui
+	if not g then return end
+	local used = 0
+	local function dot(pos, color, size)
+		used += 1
+		local d = lob.dots[used]
+		if not d then
+			d = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, ZIndex = 3 }, g.Map)
+			round(d, 20)
+			lob.dots[used] = d
+		end
+		d.Visible = true
+		d.Position = lob.mapPos(pos.X - Shared.FLOORS[Shared.floorAt(pos)].x, pos.Z)
+		d.Size = UDim2.fromOffset(size, size)
+		d.BackgroundColor3 = color
+	end
+	local runnerNames, where = {}, nil
+	for _, p in ipairs(Players:GetPlayers()) do
+		local r = p:GetAttribute("InRun") and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if r then
+			dot(r.Position, p:GetAttribute("Down") and Color3.fromRGB(120, 255, 160) or GOLD, 12)
+			table.insert(runnerNames, p.DisplayName)
+			where = where or Shared.roomAt(r.Position, 4)
+		end
+	end
+	local crew = workspace:FindFirstChild("Phantoms")
+	for _, m in ipairs(crew and crew:GetChildren() or {}) do
+		local r = m.PrimaryPart
+		if r then
+			dot(r.Position, m:GetAttribute("Down") and Color3.fromRGB(110, 100, 160) or Color3.fromRGB(200, 195, 255), 12)
+			table.insert(runnerNames, m.Name)
+			where = where or Shared.roomAt(r.Position, 4)
+		end
+	end
+	for _, m in ipairs(enemyFolder:GetChildren()) do
+		local boss = m:GetAttribute("Kind") == "keeper"
+		dot(m:GetPivot().Position, boss and Color3.fromRGB(190, 255, 120) or (m:FindFirstChild("Weak") and PURPLE or RED), boss and 18 or 8)
+	end
+	for i = used + 1, #lob.dots do lob.dots[i].Visible = false end
+	if #runnerNames == 0 then
+		g.Status.Text = "The crypt is quiet..."
+		g.Hint.Text = "Step into a glowing circle to go down"
+	else
+		local runMode = gameState:GetAttribute("RunMode")
+		local floor = gameState:GetAttribute("Floor") or 1
+		local mode = (runMode == "daily" and "Daily: " or runMode == "phantom" and "Phantom crew: " or "") .. (floor > 1 and Shared.FLOORS[floor].name .. "  ·  " or "")
+		local bossName = gameState:GetAttribute("BossName") or ""
+		local extra = bossName ~= "" and string.format("  ·  Keeper at %d%%", math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1))) or (where and ("  ·  " .. where.name) or "")
+		g.Status.Text = mode .. table.concat(runnerNames, ", ") .. extra
+		g.Hint.Text = pad.active and "Press X here, or D-pad up, to follow them"
+			or UserInputService.KeyboardEnabled and "Press F here, or WATCH A RUN, to follow them" or "Tap here, or WATCH A RUN, to follow them"
+	end
+end
+task.spawn(function()
+	while true do
+		local root = getRoot()
+		if lob.mirror and root and (root.Position - lob.mirror.Glass.Position).Magnitude < 90 then
+			pcall(lob.drawMirror)
+		end
+		task.wait(0.1)
+	end
+end)
+lob.prevBtn.Activated:Connect(function() lob.watch.index -= 1 end)
+lob.nextBtn.Activated:Connect(function() lob.watch.index += 1 end)
+lob.backBtn.Activated:Connect(function() lob.watch.on = false end)
+-- Controllers: D-pad up starts (or stops) watching, left and right switch who you follow, B stops.
+UserInputService.InputBegan:Connect(function(input)
+	if player:GetAttribute("InRun") then return end
+	local k = input.KeyCode
+	if k == Enum.KeyCode.DPadUp then
+		if lob.watch.on then lob.watch.on = false else lob.startWatch() end
+	elseif lob.watch.on and k == Enum.KeyCode.DPadLeft then
+		lob.watch.index -= 1
+	elseif lob.watch.on and k == Enum.KeyCode.DPadRight then
+		lob.watch.index += 1
+	elseif lob.watch.on and k == Enum.KeyCode.ButtonB then
+		lob.watch.on = false
+	elseif k == Enum.KeyCode.DPadDown and lob.inviteBtn.Visible then
+		lob.invite()
+	end
+end)
+
+-- Portal labels and the daily board, kept up to date a few times a second.
+function lob.refresh()
+	local d = Shared.daily(Shared.today())
+	local active = gameState:GetAttribute("RunActive") == true
+	local mode = gameState:GetAttribute("RunMode")
+	for _, portal in ipairs(lob.model.Portals:GetChildren()) do
+		local label = portal:FindFirstChild("Pad") and portal.Pad:FindFirstChild("Label")
+		if label then
+			local isDaily = portal.Name == "Daily"
+			label.Title.Text = isDaily and ("DAILY: " .. string.upper(d.twist.name)) or "ENTER THE CRYPT"
+			local cd = gameState:GetAttribute("Countdown" .. portal.Name) or 0
+			local waiting = gameState:GetAttribute("Waiting" .. portal.Name) or 0
+			if active then
+				label.Sub.Text = mode == (isDaily and "daily" or "normal") and "A run is underway. Press WATCH to see it" or "Wait for the current run to finish"
+			elseif cd > 0 then
+				label.Sub.Text = "Going down in " .. cd .. "...  (" .. waiting .. (waiting == 1 and " player)" or " players)")
+			elseif isDaily then
+				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or "reward waiting")
+			else
+				label.Sub.Text = "Stand in the circle to go down"
+			end
+		end
+	end
+	local boardPart = lob.model.Decor:FindFirstChild("DailyBoard") and lob.model.Decor.DailyBoard:FindFirstChild("Board")
+	local g = boardPart and boardPart:FindFirstChild("Gui")
+	if g then
+		g.Twist.Text = string.upper(d.twist.name)
+		g.Desc.Text = d.twist.desc
+		g.Setup.Text = "Everyone starts with the " .. Shared.ATTACKS[d.gun].name .. ". Same enemies for everyone today."
+		local streak = player:GetAttribute("DailyStreak") or 0
+		local done = player:GetAttribute("DailyDone") == true
+		local nextStreak = done and streak or streak + 1
+		g.Reward.Text = done and "You've beaten today's daily. Come back tomorrow!" or ("Reward: " .. Shared.dailyReward(nextStreak) .. " souls" .. (nextStreak > 1 and (" (day " .. nextStreak .. " of your streak)") or ""))
+		g.Streak.Text = "YOUR STREAK: " .. streak .. (streak == 1 and " DAY" or " DAYS")
+		local clears = gameState:GetAttribute("DailyClearsDay") == d.day and gameState:GetAttribute("DailyClears") or ""
+		g.Clears.Text = clears ~= "" and ("Beaten today: " .. clears) or "Nobody here has beaten it yet today"
+		local left = 86400 - os.time() % 86400
+		g.Reset.Text = string.format("New challenge in %dh %02dm", left // 3600, (left % 3600) // 60)
+	end
+	local inRun = player:GetAttribute("InRun") == true
+	if lob.watch.on and (inRun or #lob.watchTargets() == 0) then lob.watch.on = false end
+	-- The server only sends a run's bullets and effects to its players and its watchers, so tell it.
+	if lob.watch.on ~= lob.watch.sent then
+		lob.watch.sent = lob.watch.on
+		WatchRemote:FireServer(lob.watch.on)
+	end
+	lob.watchBtn.Visible = not inRun and not lob.watch.on
+	-- The invite button: only while you wait alone in a portal circle.
+	local alone = false
+	local myRoot = getRoot()
+	if (lob.canInvite or testSwitch("EnterTestInvite")) and myRoot and not inRun then
+		for _, portal in ipairs(lob.model.Portals:GetChildren()) do
+			local padPart = portal:FindFirstChild("Pad")
+			if padPart and ((myRoot.Position - padPart.Position) * flat).Magnitude < Shared.PORTAL_RADIUS
+				and (gameState:GetAttribute("Waiting" .. portal.Name) or 0) <= 1 then
+				alone = true
+			end
+		end
+	end
+	lob.inviteBtn.Visible = alone
+	lob.inviteBtn.Text = pad.active and "✉  INVITE (D-pad ▼)" or "✉  INVITE A FRIEND"
+	lob.watchBtn.Text = pad.active and "👁  WATCH (D-pad ▲)" or "👁  WATCH A RUN"
+	lob.backBtn.Text = pad.active and "B: BACK" or "BACK"
+	lob.watchBtn.BackgroundTransparency = #lob.watchTargets() > 0 and 0 or 0.45
+	lob.watchBar.Visible = lob.watch.on
+end
+task.spawn(function()
+	while true do
+		local ok, err = pcall(lob.refresh)
+		if not ok then warn("Enter lobby: " .. tostring(err)) end
+		task.wait(0.25)
+	end
+end)
+
+-- In a run everyone holds their gun up and forward, over the walk animation's right arm; in the lobby it's
+-- carried low and ready (elbow bent, gun pointing ahead) rather than dangling from a hanging arm. (Animations
+-- set each joint before Stepped, so setting them here wins.) Inside a possessed body there's no arm to pose.
+RunService.Stepped:Connect(function()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local c = p.Character
+		if c and (p:GetAttribute("Body") or "") == "" then
+			local inRun = p:GetAttribute("InRun") == true
+			local arm = c:FindFirstChild("RightUpperArm")
+			local r15 = arm and arm:FindFirstChild("RightShoulder")
+			local lower = c:FindFirstChild("RightLowerArm")
+			local elbow = lower and lower:FindFirstChild("RightElbow")
+			local torso = c:FindFirstChild("Torso")
+			local r6 = torso and torso:FindFirstChild("Right Shoulder")
+			if r15 then
+				r15.Transform = CFrame.Angles(math.rad(inRun and 90 or 30), 0, 0)
+				if elbow and not inRun then elbow.Transform = CFrame.Angles(math.rad(60), 0, 0) end
+			elseif r6 then
+				r6.Transform = CFrame.Angles(0, 0, math.rad(inRun and 90 or 60))
+			end
+		end
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	animateAll(dt)
+	local root, humanoid = getRoot()
+	local down = player:GetAttribute("Down")
+	local inRun = player:GetAttribute("InRun") == true
+	local watchRoot = lob.watch.on and lob.watchTarget() or nil
+	local focus = watchRoot or root
+	-- In the lobby (and not watching) the camera is Roblox's normal over-the-shoulder one, with the mouse free.
+	local lobbyCam = not inRun and not watchRoot
+	dev.update()
+	book.update()
+	UserInputService.MouseIconEnabled = not inRun or cards.open or dev.open or book.open
+	hud.cross.Visible = inRun and not touch.active and not cards.open and not dev.open and not book.open
+	touch.ui.Visible = touch.active and inRun
+	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
+	if humanoid then
+		humanoid.UseJumpPower = true
+		if not inRun then
+			local sprint = touch.active or pad.active or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+			humanoid.WalkSpeed = sprint and Shared.LOBBY_SPRINT or Shared.WALK
+			humanoid.JumpPower = Shared.LOBBY_JUMP
+			lob.moved = true
+		elseif lob.moved then
+			lob.moved = false
+			humanoid.WalkSpeed = down and 10 or Shared.WALK * (player:GetAttribute("SpeedMult") or 1)
+			humanoid.JumpPower = 0
+		end
+	end
+
+	if touch.active then
+		-- Phone: aim with the right stick (plus aim assist) and fire while it's held; otherwise face where you walk.
+		touch.update()
+		shooting = touch.input ~= nil
+		if root then
+			local dir = touch.input and touch.assist(root, touch.aimDir) or nil
+			if touch.input and not dir then dir = root.CFrame.LookVector * flat end
+			if not dir and humanoid.MoveDirection.Magnitude > 0.1 then dir = humanoid.MoveDirection * flat end
+			if dir and dir.Magnitude > 0.01 then
+				aimPoint = Vector3.new(root.Position.X, Y, root.Position.Z) + dir.Unit * 20
+			end
+		end
+	elseif pad.active then
+		-- Controller: aim with the right stick (plus aim assist). It keeps pointing the last way you pushed it.
+		-- Pushing it past halfway also fires (there's no ammo, so aiming means shooting); RT fires too, the last
+		-- way you aimed.
+		if pad.stick and pad.stick.Magnitude > 0.3 then pad.aim = pad.stick.Unit end
+		shooting = (pad.stick ~= nil and pad.stick.Magnitude > 0.5) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode.ButtonR2)
+		if root then
+			local dir = touch.assist(root, pad.aim) or pad.aim
+			aimPoint = Vector3.new(root.Position.X, Y, root.Position.Z) + dir.Unit * 20
+			local spot = camera:WorldToViewportPoint(aimPoint)
+			hud.cross.Position = UDim2.fromOffset(spot.X, spot.Y)
+		end
+	else
+		-- Aim at the spot under the mouse, at bullet height.
+		local mouse = UserInputService:GetMouseLocation()
+		hud.cross.Position = UDim2.fromOffset(mouse.X, mouse.Y)
+		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+		if math.abs(ray.Direction.Y) > 0.001 then
+			local t = (Y - ray.Origin.Y) / ray.Direction.Y
+			if t > 0 then aimPoint = ray.Origin + ray.Direction * t end
+		end
+	end
+
+	if lobbyCam then
+		if camera.CameraType ~= Enum.CameraType.Custom then
+			camera.CameraType = Enum.CameraType.Custom
+			if humanoid then camera.CameraSubject = humanoid end
+			-- Start from behind the character, not from the top-down view.
+			if root then camera.CFrame = CFrame.lookAt((root.CFrame * CFrame.new(0, 5, 14)).Position, root.Position + Vector3.new(0, 2, 0)) end
+		end
+		if humanoid then humanoid.AutoRotate = true end
+		shooting = false
+		camFocus = nil
+		if root then lob.setLighting(Shared.inLobby(root.Position)) end
+	elseif camera.CameraType ~= Enum.CameraType.Scriptable then
+		-- In a run (or watching one) the camera looks straight down from above, leaning toward where you aim.
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
+	if root and not lobbyCam then
+		local lean = (aimPoint - root.Position) * flat
+		if lean.Magnitude > 16 then lean = lean.Unit * 16 end
+		if watchRoot then lean = Vector3.zero end
+		local target = Vector3.new(focus.Position.X, 0, focus.Position.Z) + lean * 0.3
+		-- Jump straight there after a big move (lobby to dungeon, or starting to watch).
+		if camFocus and (camFocus - target).Magnitude > 60 then camFocus = target end
+		camFocus = camFocus and camFocus:Lerp(target, math.min(1, dt * 8)) or target
+		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 1.2 or Vector3.zero
+		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
+		lob.setLighting(Shared.inLobby(camFocus))
+
+		-- Face the aim, or spin through a roll.
+		humanoid.AutoRotate = false
+		if roll.active then
+			local k = (os.clock() - roll.start) / Shared.ROLL_TIME
+			root.CFrame = CFrame.lookAt(root.Position, root.Position + roll.dir) * CFrame.Angles(0, -k * math.pi * 2, 0)
+		else
+			local look = (aimPoint - root.Position) * flat
+			if look.Magnitude > 0.5 then
+				root.CFrame = CFrame.lookAt(root.Position, root.Position + look)
+			end
+			local held = shooting and not down and not watchRoot
+			local attackNow = currentAttack()
+			if not attackNow.lantern and special.lanternOpen then special.setLantern(false) end
+			if attackNow.lantern then
+				-- Lich's Lantern: hold to open it, let go to fire back everything it swallowed. It fires by itself after
+				-- a moment, then needs letting go and its cooldown before it opens again.
+				if not held then special.lanternHeld = false end
+				if held and not special.lanternOpen and not special.lanternHeld and os.clock() >= special.lanternReady then
+					special.setLantern(true)
+					special.lanternHeld = true
+				elseif special.lanternOpen and (not held or os.clock() - special.lanternAt >= Shared.LANTERN.open) then
+					special.setLantern(false)
+					tryShoot(root)
+					player:SetAttribute("Lantern", nil) -- (the server clears it too)
+				end
+				gunFx.charge(nil)
+			elseif attackNow.charge then
+				-- Soul Charger: hold to charge, let go to fire (a quick tap is a weak shot). No charging while reloading.
+				if held and not ammo.reloadEnd then
+					ammo.chargeStart = ammo.chargeStart or os.clock()
+				elseif ammo.chargeStart then
+					tryShoot(root, math.clamp((os.clock() - ammo.chargeStart) / attackNow.charge, 0, 1))
+					ammo.chargeStart = nil
+				end
+				gunFx.charge(ammo.chargeStart and math.clamp((os.clock() - ammo.chargeStart) / attackNow.charge, 0, 1))
+			else
+				ammo.chargeStart = nil
+				gunFx.charge(nil)
+				if held then tryShoot(root) end
+			end
+		end
+
+		-- Room names as you walk in.
+		local room = Shared.roomAt(root.Position, 4)
+		if room and room ~= currentRoom then
+			currentRoom = room
+			if room.kind ~= "boss" then hud.showToast(gameState:GetAttribute("RoomName_" .. room.id) or room.name, Color3.fromRGB(200, 190, 220), 1.6) end
+		end
+	end
+
+	-- Move every bullet; stop it at walls; check hits.
+	local now = workspace:GetServerTimeNow()
+	local canBeHit = root and not roll.active and not down and os.clock() >= hitReadyAt
+	local myShield = canBeHit and currentAttack().shield
+	-- Every enemy looked up once per frame (where it is, how big, whether its shield is up), not once per bullet:
+	-- with lots of bullets and enemies this was the most expensive thing on phones.
+	local targets = {}
+	for _, m in ipairs(enemyFolder:GetChildren()) do
+		local r = m:GetAttribute("Radius")
+		if r then
+			local cf = m:GetPivot()
+			local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
+			table.insert(targets, { pos = cf.Position, look = cf.LookVector, radius = r, shield = def and def.shield and not m:FindFirstChild("Weak") })
+		end
+	end
+	local parts, cfs = {}, {}
+	gunFx.out = {}
+	for i = #bullets, 1, -1 do
+		local b = bullets[i]
+		if not b.dead then
+			-- Wisp Seeker shots curve toward enemies; a Bone Boomerang comes back and is caught.
+			local caught = false
+			if b.home or b.boomerang then
+				local ownerRoot = b.owner and b.owner.Character and b.owner.Character:FindFirstChild("HumanoidRootPart")
+				caught = Shared.guideBullet(b, now, dt, targets, ownerRoot and ownerRoot.Position)
+				if b.boomerang and not caught and b.owner then gunFx.out[b.owner] = true end
+			end
+			local age = now - b.t0
+			local x, z = Shared.bulletPos(b.x, b.z, b.vx, b.vz, b.w, age)
+			local from = Vector3.new(b.lx, Y, b.lz)
+			local to = Vector3.new(x, Y, z)
+			local expired = caught or now - (b.born or b.t0) > b.life
+			-- (A returning boomerang flies over walls to get back.)
+			local wall = not expired and not b.returning and (to - from).Magnitude > 0.001 and workspace:Raycast(from, to - from, rayParams)
+			if expired then
+				removeBullet(b)
+			elseif wall and b.boomerang then
+				-- A boomerang that hits a wall turns for home.
+				b.returning, b.bounce = true, 1
+				Shared.bounceBullet(b, wall, now)
+				x, z = b.x, b.z
+			elseif wall and (b.bounce or 0) > 0 and Shared.bounceBullet(b, wall, now) then
+				x, z = b.x, b.z -- a Ricochet card bounced it off the wall
+			elseif wall then
+				removeBullet(b)
+			elseif b.enemy then
+				local moving = to - from
+				if special.lanternOpen and root and ((to - special.lanternSpot(root)) * flat).Magnitude < Shared.LANTERN.radius + b.radius then
+					-- Lich's Lantern swallows it (the server is told below).
+					removeBullet(b)
+					table.insert(special.soak, b.id)
+					special.gulp(to, root)
+				elseif canBeHit and myShield and segDist(root.Position, from, to) < b.radius + Shared.PLAYER_RADIUS
+					and moving.Magnitude > 0.001 and moving.Unit:Dot(root.CFrame.LookVector) < -0.35 then
+					-- Inside a Shield Knight: bullets hitting your front are blocked.
+					removeBullet(b)
+					burst(to, Color3.fromRGB(220, 230, 255), 5, 0.3)
+					playSound("ehit", 2.4)
+				elseif canBeHit and segDist(root.Position, from, to) < b.radius + Shared.PLAYER_RADIUS then
+					removeBullet(b)
+					canBeHit = false
+					hitReadyAt = os.clock() + ((player:GetAttribute("Body") or "") ~= "" and 0.5 or Shared.HIT_INVULN)
+					HitRemote:FireServer(b.id)
+				end
+			else
+				local step = to - from
+				local stepLen = step.Magnitude
+				for _, t in ipairs(targets) do
+					local reach = t.radius + b.radius
+					-- (A quick distance check first; the exact one only for enemies that are close.)
+					if math.abs(t.pos.X - to.X) < reach + stepLen and math.abs(t.pos.Z - to.Z) < reach + stepLen
+						and segDist(t.pos, from, to) < reach then
+						-- Piercing shots go through, except into a Shield Knight's shield.
+						local shielded = t.shield and stepLen > 0.001 and step.Unit:Dot(t.look) < -0.35
+						if not b.pierce or shielded then
+							removeBullet(b)
+							break
+						end
+					end
+				end
+			end
+			if not b.dead then
+				table.insert(parts, b.part)
+				-- (A boomerang lies flat and spins; the rest point where they're going, see Bullet looks.)
+				table.insert(cfs, b.own and CFrame.new(x, Y, z) * CFrame.Angles(0, now * 16, 0) * CFrame.Angles(math.rad(90), 0, 0)
+					or b.style and bulletLook.place(b, x, z, now) or CFrame.new(x, Y, z))
+				b.lx, b.lz = x, z
+			end
+		end
+		if b.dead then
+			-- (Swap in the last bullet instead of shifting the whole list down.)
+			bullets[i] = bullets[#bullets]
+			bullets[#bullets] = nil
+		end
+	end
+	if #parts > 0 then
+		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	gunFx.update(dt)
+	special.update()
+	gunFx.reloadBar(inRun and root or nil)
+
+	-- Flicker while you can't be hit.
+	if player.Character then
+		local flicker = (os.clock() < hitReadyAt and math.floor(os.clock() * 16) % 2 == 0) and 0.6 or 0
+		for _, d in ipairs(player.Character:GetChildren()) do
+			if d:IsA("BasePart") then d.LocalTransparencyModifier = flicker end
+		end
+	end
+
+	-- HUD ---------------------------------------------------------------------------------------
+	local hp, maxHp = player:GetAttribute("HP") or 0, player:GetAttribute("MaxHP") or 6
+	for i = 1, math.max(#hud.hearts, maxHp / 2) do
+		if i <= maxHp / 2 and not hud.hearts[i] then hud.hearts[i] = hud.heart(i) end
+		local h = hud.hearts[i]
+		if h then
+			h.back.Visible = i <= maxHp / 2
+			h.clip.Size = UDim2.new(math.clamp(hp - (i - 1) * 2, 0, 2) / 2, 0, 1, 0)
+		end
+	end
+	-- In the lobby only your souls matter; hearts, blanks and gun are for runs.
+	hud.heartRow.Visible = inRun
+	hud.flawless.Visible = inRun and player:GetAttribute("Flawless") == true
+	hud.cardList.Visible = inRun
+	local picked = player:GetAttribute("Cards") or ""
+	if picked ~= hud.cardsShown then
+		hud.cardsShown = picked
+		local names = {}
+		for _, id in ipairs(string.split(picked, ",")) do
+			local card = Shared.CARD_BY_ID[id]
+			if card then table.insert(names, card.icon .. " " .. card.name) end
+		end
+		hud.cardList.Text = table.concat(names, "   ")
+	end
+	if cards.open then
+		cards.timerFill.Size = UDim2.new(math.clamp((cards.deadline - os.clock()) / cards.seconds, 0, 1), 0, 1, 0)
+	end
+	hud.blanks.Visible = inRun
+	hud.gun.Visible = inRun
+	if pad.active then
+		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  X flip a table"
+			or "Left stick move  ·  Right stick look  ·  A jump  ·  D-pad up: watch a run  ·  Stand in a glowing circle to start a run"
+	else
+		hud.hint.Text = inRun and lob.hintRun or "WASD move  ·  Shift sprint  ·  Space jump  ·  Right-drag to look  ·  Stand in a glowing circle to start a run"
+	end
+	if not touch.active then hud.bodyHint.Text = "[" .. pad.key("Y", "E") .. "] leave the body early" end
+	local blanks = player:GetAttribute("Blanks") or 0
+	hud.blanks.Text = string.rep("◎ ", blanks) .. (blanks > 0 and (touch.active and " wards" or (" [" .. pad.key("LB", "Q") .. "] ward")) or "no wards")
+	local gunAttack = Shared.ATTACKS[player:GetAttribute("Gun") or "pistol"]
+	local _, clip = ammo.check()
+	hud.gun.Text = "Gun: " .. (gunAttack and gunAttack.name or "Pistol") .. (not clip and "" or ammo.reloadEnd and "   RELOADING" or ("   " .. ammo.count .. "/" .. clip))
+		.. special.hudText(gunAttack or Shared.ATTACKS.pistol)
+	hud.gun.TextColor3 = gunAttack and gunAttack.color or GOLD
+	hud.souls.Text = "Souls: " .. (player:GetAttribute("Souls") or 0) .. (player:GetAttribute("SaveOff") and "  (not saving)" or "")
+
+	-- Phone buttons: POSSESS lights up when a weakened enemy is in reach (and becomes LEAVE inside a body).
+	touch.possess.Visible = inRun
+	touch.blank.Visible = inRun
+	-- The "[E] possess" tag over a weakened enemy names the button for phones and controllers.
+	local tagText = touch.active and "POSSESS!" or ("[" .. pad.key("Y", "E") .. "] possess")
+	for _, m in ipairs(enemyFolder:GetChildren()) do
+		local tag = m:FindFirstChild("Weak") and m:FindFirstChild("Core") and m.Core:FindFirstChild("Tag")
+		local label = tag and tag:FindFirstChildOfClass("TextLabel")
+		if label and label.Text ~= tagText then label.Text = tagText end
+	end
+	if touch.active and root then
+		local inside = (player:GetAttribute("Body") or "") ~= ""
+		local near = false
+		for _, m in ipairs(enemyFolder:GetChildren()) do
+			if m:FindFirstChild("Weak") then
+				if not inside and ((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2) then
+					near = true
+				end
+			end
+		end
+		local lit = near or inside
+		touch.possess.Text = inside and "LEAVE" or "POSSESS"
+		touch.possess.BackgroundTransparency = lit and (0.05 + 0.15 * math.sin(os.clock() * 8)) or 0.7
+		touch.possess.TextTransparency = lit and 0 or 0.45
+		touch.blank.Text = "WARD " .. blanks
+		touch.blank.BackgroundTransparency = blanks > 0 and 0.2 or 0.75
+	end
+	tip.update(inRun and root or nil)
+
+	-- Torches and candles flicker.
+	local t = os.clock()
+	local seen = camera.CFrame.Position
+	for i, f in ipairs(hud.flames) do
+		-- (Only the ones near the camera: the other floors' torches can't be seen.)
+		if math.abs(f.pos.X - seen.X) < 160 and math.abs(f.pos.Z - seen.Z) < 160 then
+			f.light.Brightness = f.base * (0.85 + 0.45 * math.noise(t * 3, i * 0.37))
+		end
+	end
+	for _, sp in ipairs(hud.spinners) do
+		local p = sp.base.Position
+		if math.abs(p.X - seen.X) < 160 and math.abs(p.Z - seen.Z) < 160 then
+			sp.model:PivotTo(sp.base * CFrame.Angles(0, t * sp.spin, 0))
+		end
+	end
+
+	local body = player:GetAttribute("Body") or ""
+	hud.body.Visible = body ~= ""
+	if body ~= "" then
+		local def = Shared.ENEMIES[body]
+		hud.bodyName.Text = "INSIDE A " .. string.upper(def.name) .. "  ·  " .. Shared.ATTACKS[def.attack].name
+		hud.bodyFill.Size = UDim2.new(math.clamp((player:GetAttribute("BodyHP") or 0) / (player:GetAttribute("BodyMax") or 1), 0, 1), 0, 1, 0)
+	end
+
+	local bossName = gameState:GetAttribute("BossName") or ""
+	hud.boss.Visible = bossName ~= "" and lob.involved()
+	if bossName ~= "" then
+		hud.bossName.Text = bossName
+		hud.bossFill.Size = UDim2.new(math.clamp((gameState:GetAttribute("BossHP") or 0) / (gameState:GetAttribute("BossMax") or 1), 0, 1), 0, 1, 0)
+	end
+
+	-- Hearts bob gently; the Armory's gun spins.
+	local loot = workspace:FindFirstChild("Loot")
+	local pedestal = loot and loot:FindFirstChild("GunPedestal")
+	local spinning = { pedestal and pedestal:FindFirstChild("GunPickup") }
+	local forge = workspace:FindFirstChild("Forge")
+	for _, stand in ipairs(forge and forge:GetChildren() or {}) do
+		table.insert(spinning, stand:FindFirstChild("GunPickup"))
+	end
+	local hall = workspace.Lobby:FindFirstChild("GunHall")
+	for _, stand in ipairs(hall and hall:FindFirstChild("Displays") and hall.Displays:GetChildren() or {}) do
+		table.insert(spinning, stand:FindFirstChild("GunPickup"))
+	end
+	for i, pickup in ipairs(spinning) do
+		if pickup.PrimaryPart then
+			local base = pickup:GetAttribute("Base")
+			pickup:PivotTo(CFrame.new(base + Vector3.new(0, math.sin(t * 2.2 + i) * 0.35, 0)) * CFrame.Angles(0, t * 1.4 + i, 0))
+		end
+	end
+	if loot then
+		for _, h in ipairs(loot:GetChildren()) do
+			if h.Name == "Heart" or h.Name == "BlankPickup" then
+				h.CFrame = CFrame.new(h.Position.X, 1.4 + math.sin(os.clock() * 3) * 0.3, h.Position.Z)
+			end
+		end
+	end
+end)

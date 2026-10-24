@@ -1,0 +1,883 @@
+-- Enter: settings shared by the server (GServer) and each player's screen (GClient): the floor layout,
+-- enemies, attacks and numbers to tune.
+
+local Shared = {}
+
+-- Player ---------------------------------------------------------------------
+Shared.BULLET_Y = 3 -- every bullet flies at this height above the floor
+Shared.PLAYER_RADIUS = 0.9 -- a small hitbox, like Gungeon's
+Shared.START_HP = 6 -- in half-hearts, so 3 hearts
+Shared.START_BLANKS = 2 -- wards (called blanks in the code): clear every enemy bullet on screen
+Shared.HIT_INVULN = 1 -- seconds you can't be hit again after a hit
+Shared.WALK = 18
+Shared.ROLL_TIME = 0.34 -- you can't be hit while rolling
+Shared.ROLL_SPEED = 44
+Shared.ROLL_COOLDOWN = 0.15
+Shared.WEAK_AT = 0.4 -- enemies at 40% health or less are weakened and can be possessed
+Shared.DAZE_TIME = 2.5 -- a newly weakened enemy is stunned this long
+Shared.NEWBIE_DAZE_TIME = 7 -- ...or this long while someone in the game has never possessed anything yet
+Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer" }
+
+-- True if this Bestiary list ("bonehead,wick_golden,...") shows the player has possessed something before.
+function Shared.hasPossessed(collected)
+	for _, kind in ipairs(Shared.POSSESSABLE) do
+		if string.find("," .. (collected or "") .. ",", "," .. kind .. "[,_]") then return true end
+	end
+	return false
+end
+Shared.POSSESS_RANGE = 9
+Shared.EJECT_RADIUS = 12 -- leaving a body clears enemy bullets this close
+Shared.ENEMY_BULLET_LIFE = 7
+Shared.PLAYER_BULLET_LIFE = 1.4
+Shared.ENEMY_BULLET_RADIUS = 0.6
+
+-- Attacks: your guns, plus the attack you get inside each kind of enemy.
+-- angles are degrees either side of where you aim; ring fires evenly all the way round;
+-- pierce shots go through enemies, hitting each one once.
+-- Guns also have: clip (shots before reloading; none = never reloads) and reload (seconds); kick (how hard the
+-- gun jumps back in your hand) and shell (the colour of the casings it throws out, shells of them a shot).
+-- life overrides how long the bullets last. Special guns: burst (shots a trigger pull, burstGap apart),
+-- home (shots curve toward enemies at this many radians a second), boomerang (seconds out before it comes
+-- back), charge (seconds to charge fully; chargedDamage and chargedRadius at full charge).
+Shared.ATTACKS = {
+	pistol = { name = "Pistol", gun = true, cooldown = 0.2, speed = 75, damage = 2, radius = 0.45, angles = { 0 }, clip = 10, reload = 0.9, kick = 0.5, shell = Color3.fromRGB(230, 185, 90), color = Color3.fromRGB(255, 230, 120), desc = "Quick, steady candle-fire shots. Every run starts with it" },
+	repeater = { name = "Ecto Repeater", gun = true, cooldown = 0.11, speed = 85, damage = 2, radius = 0.5, angles = { 0 }, pierce = true, clip = 30, reload = 1.4, kick = 0.3, shell = Color3.fromRGB(120, 255, 170), color = Color3.fromRGB(120, 255, 170), desc = "Fast shots that pierce through enemies" },
+	buster = { name = "Bone Buster", gun = true, cooldown = 0.55, speed = 65, damage = 2, radius = 0.45, angles = { -16, -8, 0, 8, 16 }, clip = 4, reload = 1.3, kick = 1.1, shell = Color3.fromRGB(200, 55, 50), shells = 2, color = Color3.fromRGB(240, 230, 200), desc = "A five-shot spread that shreds up close" },
+	lance = { name = "Grave Lance", gun = true, cooldown = 0.7, speed = 120, damage = 9, radius = 0.6, angles = { 0 }, pierce = true, clip = 3, reload = 1.5, kick = 1.3, shell = Color3.fromRGB(200, 140, 255), color = Color3.fromRGB(200, 140, 255), desc = "Slow, heavy shots that pierce everything" },
+	nailer = { name = "Coffin Nailer", gun = true, cooldown = 0.42, burst = 3, burstGap = 0.07, speed = 95, damage = 2, radius = 0.35, angles = { 0 }, clip = 6, reload = 1.0, kick = 0.45, shell = Color3.fromRGB(150, 150, 165), color = Color3.fromRGB(215, 215, 228), desc = "Fires bursts of three fast nails" },
+	seeker = { name = "Wisp Seeker", gun = true, cooldown = 0.3, speed = 34, damage = 3, radius = 0.6, angles = { 0 }, home = 5, life = 2.4, clip = 12, reload = 1.2, kick = 0.35, color = Color3.fromRGB(150, 230, 255), desc = "Slow wisps that curve toward enemies" },
+	-- Thrown a little to one side (angles), it curls back across your aim on the way out (curl, radians a second),
+	-- so the far end of its loop is where you aimed, then homes back to you.
+	boomerang = { name = "Bone Boomerang", gun = true, found = true, cooldown = 0.8, speed = 58, damage = 5, radius = 1.1, angles = { -26 }, pierce = true, boomerang = 0.6, curl = 1.5, life = 2.8, kick = 0.8, color = Color3.fromRGB(240, 232, 205), desc = "Flies out in a loop and comes back, hitting enemies both ways" },
+	charger = { name = "Soul Charger", gun = true, cooldown = 0.22, speed = 85, damage = 2, radius = 0.4, angles = { 0 }, charge = 1.1, chargedDamage = 16, chargedRadius = 1.1, clip = 6, reload = 1.3, kick = 0.4, color = Color3.fromRGB(120, 255, 220), desc = "Tap for quick shots, or hold to charge a huge piercing blast" },
+	-- Three guns remade from Enter the Gungeon, with its stats scaled to ours (damage x0.4, shot speed x2.5, the
+	-- same fire rates, clips and reloads). spread: each trigger pull goes up to this many degrees off your aim
+	-- (picked on the shooter's screen, so everyone sees the same shots); bounce: wall bounces it always has.
+	-- Rad Gun (active): an active reload, see Shared.RAD.
+	rad = { name = "Rad Gun", gun = true, cooldown = 0.15, speed = 75, damage = 1.6, radius = 0.4, angles = { 0 }, clip = 12, reload = 0.9, active = true, kick = 0.5, shell = Color3.fromRGB(255, 120, 200), color = Color3.fromRGB(255, 110, 200), desc = "Hit R again inside the mark for a RAD reload: it hits harder every time in a row" },
+	-- Trick Gun: a ricocheting pistol that turns into a blunderbuss (trick: its other form) every reload, and back.
+	trick = { name = "Trick Gun", gun = true, cooldown = 0.14, speed = 75, damage = 2.8, radius = 0.4, angles = { 0 }, spread = 2, bounce = 4, clip = 6, reload = 1.2, trick = "trick_shotgun", kick = 0.6, shell = Color3.fromRGB(200, 200, 215), color = Color3.fromRGB(215, 225, 240), desc = "A pistol whose shots bounce 4 times, and a blunderbuss: it swaps every reload" },
+	trick_shotgun = { name = "Trick Gun", gun = true, form = true, cooldown = 0.8, speed = 62, damage = 3.2, radius = 0.55, angles = { -5, 5 }, spread = 5, life = 0.32, clip = 6, reload = 1.2, kick = 1.2, shell = Color3.fromRGB(200, 55, 50), shells = 2, color = Color3.fromRGB(215, 225, 240) },
+	-- Vulcan Cannon: a hose of bullets with a huge clip. Too strong to sell; it turns up in chests.
+	vulcan = { name = "Vulcan Cannon", gun = true, found = true, cooldown = 0.05, speed = 88, damage = 2, radius = 0.4, angles = { 0 }, spread = 12, clip = 900, reload = 0.6, kick = 0.25, shell = Color3.fromRGB(230, 185, 90), color = Color3.fromRGB(255, 205, 90), desc = "Sprays a storm of bullets and almost never reloads" },
+	-- Crypt specials (see the Special guns rules below the attacks).
+	-- Crow Caller (crow): each shot is a crow flying out that joins the flock circling you.
+	crow = { name = "Crow Caller", gun = true, cooldown = 0.55, speed = 55, damage = 2, radius = 0.6, angles = { 0 }, pierce = true, life = 0.45, crow = true, kick = 0.5, color = Color3.fromRGB(160, 120, 255), desc = "Every shot adds a crow to your flock, and crows dive at whatever you aim at" },
+	-- Lich's Lantern (lantern): hold to open it (for a moment), let go to fire. Its shots are the bullets it swallowed.
+	lantern = { name = "Lich's Lantern", gun = true, cooldown = 0.3, speed = 70, damage = 2.5, radius = 0.5, angles = { 0 }, lantern = true, kick = 0.6, color = Color3.fromRGB(140, 255, 160), desc = "Hold to open it for two seconds and swallow enemy bullets in front of you; let go to fire them all back" },
+	-- The Hollow Cathedral's guns (floor = 2): only its chests and Armory hold them at first; finding one puts it up
+	-- for sale at the Soul Forge. (Special guns rules below.)
+	-- Bell Blunderbuss (toll): every toll-th trigger pull also rings out, wiping enemy bullets within tollRadius.
+	blunderbell = { name = "Bell Blunderbuss", gun = true, floor = 2, cooldown = 0.6, speed = 58, damage = 2, radius = 0.55, angles = { -18, -9, 0, 9, 18 }, spread = 4, life = 0.6, clip = 5, reload = 1.4, toll = 4, tollRadius = 9, kick = 1.2, shell = Color3.fromRGB(200, 150, 70), shells = 2, color = Color3.fromRGB(245, 195, 95), desc = "A blast of ringing notes. Every 4th shot tolls, wiping out enemy bullets around you" },
+	-- Rose Window (split): a glass shard that shatters into its split attack where it hits an enemy.
+	rose = { name = "Rose Window", gun = true, floor = 2, cooldown = 0.42, speed = 80, damage = 4, radius = 0.55, angles = { 0 }, split = "rose_shard", clip = 8, reload = 1.2, kick = 0.6, shell = Color3.fromRGB(255, 120, 180), color = Color3.fromRGB(255, 110, 170), desc = "Fires a stained-glass shard that shatters into three more when it hits" },
+	rose_shard = { name = "Rose Window", gun = true, form = true, cooldown = 1, speed = 62, damage = 2, radius = 0.4, angles = { -30, 0, 30 }, life = 0.35, color = Color3.fromRGB(120, 200, 255) },
+	-- Holy Water Sprayer (puddle): where each drop lands it leaves a burning puddle (Shared.PUDDLE).
+	holy = { name = "Holy Water Sprayer", gun = true, floor = 2, cooldown = 0.08, speed = 46, damage = 0.9, radius = 0.5, angles = { 0 }, spread = 7, life = 0.36, pierce = true, puddle = true, clip = 40, reload = 1.6, kick = 0.15, color = Color3.fromRGB(150, 225, 255), desc = "A short stream of holy water that soaks through enemies and leaves puddles that burn them" },
+	-- Censer Flail (smoke): a swing all the way round you, and a puff of smoke there that swallows enemy bullets.
+	censer = { name = "Censer Flail", gun = true, floor = 2, cooldown = 0.55, speed = 26, damage = 4, radius = 1.3, ring = 10, life = 0.28, pierce = true, smoke = true, kick = 0.9, color = Color3.fromRGB(215, 200, 170), desc = "Swings a smoking censer all around you. Its smoke swallows enemy bullets" },
+	-- The Starlit Observatory's guns (floor = 3).
+	-- Meteor Mortar (lob): a meteor that arcs over cover to where you aim and bursts there (like a Digger's bombs).
+	-- (speed is only for the bestiary's range bar: range / flight.)
+	mortar = { name = "Meteor Mortar", gun = true, floor = 3, cooldown = 0.75, lob = true, range = 40, flight = 0.7, speed = 57, life = 0.7, damage = 9, blast = 7, radius = 0.8, angles = { 0 }, clip = 4, reload = 1.5, kick = 1.3, shell = Color3.fromRGB(120, 90, 80), color = Color3.fromRGB(255, 140, 70), desc = "Lobs a meteor over cover to where you aim. It bursts, hitting everything close by" },
+	-- Starcaller (split): a slow star that bursts into stardust where it hits an enemy; the stardust hunts the rest.
+	starcaller = { name = "Starcaller", gun = true, floor = 3, cooldown = 0.5, speed = 48, damage = 4, radius = 0.75, angles = { 0 }, split = "stardust", clip = 6, reload = 1.3, kick = 0.6, shell = Color3.fromRGB(150, 170, 255), color = Color3.fromRGB(255, 235, 140), desc = "Calls a star that bursts into five motes of stardust when it hits, and the stardust hunts other enemies" },
+	stardust = { name = "Starcaller", gun = true, form = true, cooldown = 1, speed = 40, damage = 2, radius = 0.45, angles = { -70, -35, 0, 35, 70 }, home = 7, life = 0.9, color = Color3.fromRGB(190, 220, 255) },
+	bonehead = { name = "Triple shot", cooldown = 0.42, speed = 70, damage = 3, radius = 0.5, angles = { -7, 0, 7 }, color = Color3.fromRGB(240, 235, 210) },
+	wick = { name = "Flame ring", cooldown = 0.6, speed = 55, damage = 3, radius = 0.6, ring = 8, color = Color3.fromRGB(255, 150, 60) },
+	brute = { name = "Bone shotgun", cooldown = 0.75, speed = 62, damage = 4, radius = 0.6, angles = { -20, -10, 0, 10, 20 }, color = Color3.fromRGB(150, 230, 120) },
+	-- lob: thrown in an arc to where you aim (up to range), bursting for damage in a blast radius. Goes over cover.
+	digger = { name = "Bone bombs", cooldown = 0.85, lob = true, range = 34, flight = 0.65, damage = 7, blast = 6.5, radius = 0.7, angles = { 0 }, color = Color3.fromRGB(255, 170, 90) },
+	-- blink: your roll becomes a short teleport.
+	banshee = { name = "Wail + blink", cooldown = 0.5, speed = 42, damage = 3, radius = 0.9, angles = { -9, 9 }, pierce = true, blink = true, color = Color3.fromRGB(170, 220, 255) },
+	-- shield: enemy bullets from in front of you are blocked.
+	knight = { name = "Spear + shield", cooldown = 0.3, speed = 80, damage = 3, radius = 0.5, angles = { 0 }, shield = true, color = Color3.fromRGB(205, 210, 225) },
+	bulwark = { name = "Heavy spear + tower shield", cooldown = 0.45, speed = 80, damage = 5, radius = 0.6, angles = { 0 }, shield = true, color = Color3.fromRGB(230, 200, 120) },
+	chorister = { name = "Hymn", cooldown = 0.45, speed = 46, damage = 3, radius = 0.6, angles = { -16, 0, 16 }, color = Color3.fromRGB(205, 225, 255) },
+	gargoyle = { name = "Stone shards", cooldown = 0.35, speed = 72, damage = 3, radius = 0.5, angles = { -8, 8 }, color = Color3.fromRGB(170, 170, 180) },
+	bellringer = { name = "Toll", cooldown = 0.85, speed = 34, damage = 3, radius = 0.65, ring = 12, pierce = true, color = Color3.fromRGB(235, 185, 90) },
+	wisp = { name = "Twinkle", cooldown = 0.32, speed = 72, damage = 2, radius = 0.45, angles = { -10, 0, 10 }, color = Color3.fromRGB(255, 240, 170) },
+	golem = { name = "Planet shot", cooldown = 0.7, speed = 40, damage = 6, radius = 1.1, angles = { 0 }, pierce = true, color = Color3.fromRGB(230, 170, 90) },
+	seer = { name = "Void beam", cooldown = 0.55, speed = 115, damage = 5, radius = 0.55, angles = { 0 }, pierce = true, color = Color3.fromRGB(190, 110, 255) },
+}
+
+-- The Rad Gun's active reload: while it reloads, press reload again while the bar is inside the mark (as a share
+-- of the bar). Each hit in a row multiplies its damage (damage[level + 1], then x1.2 a level past the list), makes
+-- the next reload quicker (reload) and its shots 10% bigger a level (up to 8). A miss, or letting a reload
+-- finish by itself, starts the count over, and so does a reload after max hits in a row (Gungeon's numbers).
+Shared.RAD = {
+	damage = { 1, 2.16, 3.888, 7.776, 15.552, 18.662, 22.395, 26.874, 32.249 },
+	reload = { 0.9, 0.6, 0.6, 0.48, 0.36, 0.32, 0.28, 0.24 },
+	mark = { 0.5, 0.7 },
+	max = 14,
+	words = { "NOICE", "COOL", "RAD" },
+	miss = "WACK",
+}
+function Shared.radDamage(level)
+	local list = Shared.RAD.damage
+	return level < #list and list[level + 1] or list[#list] * 1.2 ^ (level - #list + 1)
+end
+
+-- Special guns -----------------------------------------------------------------------------------
+-- Crow Caller: up to max crows circle you (orbit studs out) for life seconds each. A resting crow dives (out
+-- seconds there, back seconds home) at the enemy nearest where you aim, within reach of you, then rests rest
+-- seconds; dives are at least `every` seconds apart. So a bigger flock hits more often: about 1.4 damage a
+-- second a crow, on top of the gun's own shots.
+Shared.CROWS = { max = 5, life = 12, every = 0.25, rest = 1.6, orbit = 3.4, damage = 3, reach = 40, out = 0.22, back = 0.35 }
+-- Lich's Lantern: while open, it swallows enemy bullets within radius of a point ahead studs in front of you
+-- (up to max), and you walk at walk x speed. Let go and they all fly back in a fan, fan degrees apart. It stays
+-- open at most open seconds (then fires by itself), and after closing needs cooldown seconds before it opens again.
+Shared.LANTERN = { radius = 4.6, ahead = 2.4, max = 30, fan = 4, maxFan = 70, walk = 0.6, open = 2, cooldown = 4 }
+function Shared.lanternAngles(n)
+	if n <= 1 then return { 0 } end
+	local spread = math.min(Shared.LANTERN.maxFan, Shared.LANTERN.fan * (n - 1))
+	local list = {}
+	for k = 0, n - 1 do
+		table.insert(list, -spread / 2 + spread * k / (n - 1))
+	end
+	return list
+end
+-- Co-op: when two players' bullets meet, they pop in a soul burst that hurts enemies within radius (both
+-- bullets' damage, times mult) and wipes out enemy bullets there.
+Shared.CLASH = { radius = 7, mult = 2 }
+-- Holy Water Sprayer puddles: each lasts life seconds and burns enemies within radius for damage every tick
+-- seconds (at most max at once a player). Censer Flail smoke: swallows enemy bullets within radius for life seconds.
+Shared.PUDDLE = { radius = 3.4, life = 3, tick = 0.4, damage = 1.4, max = 10 }
+Shared.SMOKE = { radius = 6.5, life = 1.6 }
+
+-- The gun a player is firing right now and its attack id: the Trick Gun's other form while TrickForm is set.
+-- (Bodies' attacks are separate; clips always go by the Gun attribute.)
+function Shared.gunAttack(player)
+	local id = player:GetAttribute("Gun") or "pistol"
+	local attack = Shared.ATTACKS[id]
+	if not attack then return Shared.ATTACKS.pistol, "pistol" end
+	if attack.trick and player:GetAttribute("TrickForm") then return Shared.ATTACKS[attack.trick], attack.trick end
+	return attack, id
+end
+
+function Shared.attackAngles(attack)
+	if attack.ring then
+		local list = {}
+		for i = 0, attack.ring - 1 do
+			table.insert(list, i * 360 / attack.ring)
+		end
+		return list
+	end
+	return attack.angles
+end
+
+-- Enemies. bodyHP and decay are for when you possess one: the body wears out over time and from hits.
+Shared.ENEMIES = {
+	bonehead = { name = "Bonehead", hp = 10, radius = 1.6, speed = 8, bodyHP = 7, decay = 0.3, walk = 18, attack = "bonehead", color = Color3.fromRGB(235, 230, 205) },
+	wick = { name = "Wick", hp = 9, radius = 1.5, speed = 4, bodyHP = 6, decay = 0.3, walk = 16, attack = "wick", color = Color3.fromRGB(255, 150, 60) },
+	brute = { name = "Grave Brute", hp = 24, radius = 2.4, speed = 9, bodyHP = 10, decay = 0.35, walk = 19, attack = "brute", color = Color3.fromRGB(130, 170, 110) },
+	-- Lobs bone-bombs that land and burst into rings of bullets (a warning circle shows where).
+	digger = { name = "Bomb Digger", hp = 14, radius = 1.7, speed = 6, bodyHP = 7, decay = 0.32, walk = 17, attack = "digger", color = Color3.fromRGB(170, 120, 75) },
+	-- Blinks around the room and fires slow orbs that curve.
+	banshee = { name = "Banshee", hp = 11, radius = 1.5, speed = 7, bodyHP = 6, decay = 0.3, walk = 20, attack = "banshee", color = Color3.fromRGB(170, 220, 255) },
+	-- Its shield soaks up shots from the front (shield = the share of damage that still gets through), so it's
+	-- best to get around it. It turns slowly.
+	knight = { name = "Shield Knight", hp = 18, radius = 1.9, speed = 6, bodyHP = 9, decay = 0.3, walk = 16, attack = "knight", shield = 0.35, color = Color3.fromRGB(170, 175, 190) },
+	-- The cathedral's guard (floor = 2: where it first turns up): bigger, with a tower shield that blocks
+	-- completely (shield = 0).
+	bulwark = { floor = 2, name = "Bulwark Knight", hp = 26, radius = 2.2, speed = 5, bodyHP = 12, decay = 0.3, walk = 15, attack = "bulwark", shield = 0, color = Color3.fromRGB(200, 180, 120) },
+	keeper = { name = "The Crypt Keeper", hp = 240, radius = 4.2, speed = 5, boss = true, color = Color3.fromRGB(120, 255, 150) },
+	-- The Hollow Cathedral's enemies.
+	-- Sings fans of notes whose outer ones weave across each other.
+	chorister = { floor = 2, name = "Chorister", hp = 12, radius = 1.6, speed = 6, bodyHP = 7, decay = 0.3, walk = 19, attack = "chorister", color = Color3.fromRGB(200, 220, 255) },
+	-- Dives at you, sprays stone shards, then turns to stone for a moment (shots bounce off).
+	gargoyle = { floor = 2, name = "Gargoyle", hp = 16, radius = 1.8, speed = 9, bodyHP = 9, decay = 0.3, walk = 20, attack = "gargoyle", color = Color3.fromRGB(150, 150, 165) },
+	-- Rings its handbell: a ring of slow bullets with a gap to slip through.
+	bellringer = { floor = 2, name = "Bellringer", hp = 20, radius = 1.9, speed = 5, bodyHP = 10, decay = 0.3, walk = 16, attack = "bellringer", color = Color3.fromRGB(205, 160, 80) },
+	-- The cathedral's boss: swings, tolls, slams down and wakes the gargoyles.
+	bell = { floor = 2, name = "The Great Bell", hp = 300, radius = 4.6, speed = 6, boss = true, color = Color3.fromRGB(235, 185, 85) },
+	-- The Starlit Observatory's enemies.
+	-- Darts about in quick hops, then twinkles: a spinning cross of stars, and one straight at you.
+	wisp = { floor = 3, name = "Star Wisp", hp = 9, radius = 1.3, speed = 10, bodyHP = 6, decay = 0.3, walk = 22, attack = "wisp", color = Color3.fromRGB(255, 235, 150) },
+	-- A walking brass orrery: flings its planets in looping arcs, and now and then a whole spinning system.
+	golem = { floor = 3, name = "Orrery Golem", hp = 28, radius = 2.3, speed = 4.5, bodyHP = 12, decay = 0.3, walk = 15, attack = "golem", color = Color3.fromRGB(205, 160, 80) },
+	-- Keeps its distance and stares: a line shows where it's looking, then a beam of void-light fires down it.
+	seer = { floor = 3, name = "Void Seer", hp = 15, radius = 1.7, speed = 6, bodyHP = 8, decay = 0.3, walk = 18, attack = "seer", color = Color3.fromRGB(150, 90, 230) },
+	-- The observatory's boss: a dark moon in a burning corona. Rains stars, spins its corona, throws crescents.
+	eclipse = { floor = 3, name = "The Eclipse", hp = 340, radius = 5, speed = 5, boss = true, color = Color3.fromRGB(255, 190, 90) },
+}
+
+-- The floor --------------------------------------------------------------------
+-- North is -Z. Room sizes are inside the walls. doors lists the sides with a doorway.
+-- pillars are { x, z, size } from the room's centre; waves list how many of each enemy.
+Shared.WALL_HEIGHT = 8
+Shared.DOOR_WIDTH = 12
+Shared.ROOMS = {
+	{ id = "start", name = "Entrance", x = 0, z = 0, w = 40, d = 40, kind = "start", doors = { "N" } },
+	-- A safe room showing off every enemy.
+	{ id = "hall", name = "Bone Hall", x = 0, z = -90, w = 60, d = 52, kind = "fight", doors = { "S", "E", "W" },
+		pillars = { { -14, -8 }, { 14, 8 } },
+		waves = { { bonehead = 3 }, { bonehead = 2, wick = 1 } } },
+	{ id = "chapel", name = "Candle Chapel", x = 100, z = -90, w = 60, d = 60, kind = "fight", doors = { "W", "E", "N" },
+		pillars = { { -15, -15 }, { 15, -15 }, { -15, 15 }, { 15, 15 } },
+		waves = { { wick = 3 }, { bonehead = 2, wick = 2 } } },
+	{ id = "reliquary", name = "Reliquary", x = 190, z = -90, w = 36, d = 36, kind = "chest", doors = { "W" } },
+	-- Sealed until the Bone Hall is cleared; holds a new gun.
+	{ id = "armory", name = "Armory", x = -84, z = -90, w = 32, d = 32, kind = "armory", doors = { "E" }, lockedBy = "hall" },
+	{ id = "ossuary", name = "Ossuary", x = 100, z = -190, w = 64, d = 56, kind = "fight", doors = { "S", "W" },
+		pillars = { { -16, 0 }, { 16, 0 } },
+		waves = { { brute = 1, bonehead = 2 }, { brute = 2, wick = 1 } } },
+	{ id = "gate", name = "Grave Gate", x = 0, z = -190, w = 60, d = 60, kind = "fight", doors = { "E", "N" },
+		pillars = { { 0, 0, 6 } },
+		waves = { { bonehead = 3, wick = 1 }, { brute = 1, wick = 2, bonehead = 1 } } },
+	{ id = "crypt", name = "Keeper's Crypt", x = 0, z = -300, w = 84, d = 76, kind = "boss", doors = { "S" },
+		pillars = { { -24, -18 }, { 24, -18 }, { -24, 18 }, { 24, 18 } } },
+}
+-- Corridors join a door of one room to a door of the next.
+Shared.CORRIDORS = {
+	{ "start", "N", "hall", "S" },
+	{ "hall", "E", "chapel", "W" },
+	{ "hall", "W", "armory", "E" },
+	{ "chapel", "E", "reliquary", "W" },
+	{ "chapel", "N", "ossuary", "S" },
+	{ "ossuary", "W", "gate", "E" },
+	{ "gate", "N", "crypt", "S" },
+}
+
+-- The tower: floors you climb one after another. Beating a floor's boss raises stairs to the next floor's
+-- landing (its first room: heal, a card and the merchant), and beating the top floor wins the run. The floors
+-- really sit side by side, x studs east of the Crypt, since the camera looks straight down; the climb up the
+-- stairs sells the height. hp: enemies' health on that floor, times the Crypt's.
+-- boss: the floor's boss kind. A room's fixed list is built-in obstacles that every layout keeps. rooms/corridors: the floor's own layout (ids and x from the floor's middle; a
+-- room's id gets the floor's number added). A floor without one is a copy of the Crypt for now (floor 3).
+-- Every floor needs a landing ("start"), an "armory", a chest room ("reliquary") and a boss room ("crypt").
+-- kind "secret" rooms are hidden behind a cracked wall or a lever (Shared.SECRETS).
+Shared.FLOORS = {
+	{ name = "The Crypt", x = 0, hp = 1, boss = "keeper" },
+	{ name = "The Hollow Cathedral", x = 1000, hp = 1.15, boss = "bell",
+		rooms = {
+			{ id = "start", name = "Stairwell Landing", x = 0, z = 0, w = 44, d = 44, kind = "landing", doors = { "N" } },
+			{ id = "nave", name = "The Nave", x = 0, z = -110, w = 64, d = 96, kind = "fight", doors = { "S", "N", "E", "W" } },
+			{ id = "armory", name = "Armory", x = -100, z = -110, w = 36, d = 36, kind = "armory", doors = { "E" }, lockedBy = "nave" },
+			{ id = "baptistery", name = "Baptistery", x = 110, z = -110, w = 60, d = 60, kind = "fight", doors = { "W", "N", "E" },
+				fixed = { { 0, 0, 7.6 } } }, -- (the font: kept clear in every layout, like a pillar)
+			{ id = "reliquary", name = "Sacristy", x = 190, z = -110, w = 36, d = 36, kind = "chest", doors = { "W" } },
+			{ id = "choir", name = "Choir Loft", x = 0, z = -220, w = 64, d = 60, kind = "fight", doors = { "S", "N", "E", "W" } },
+			{ id = "cloister", name = "Cloister", x = 110, z = -220, w = 70, d = 70, kind = "fight", doors = { "W", "S" } },
+			{ id = "scriptorium", name = "Scriptorium", x = -105, z = -220, w = 62, d = 56, kind = "fight", doors = { "E" } },
+			{ id = "belfry", name = "Belfry", x = 0, z = -335, w = 72, d = 72, kind = "fight", doors = { "S", "N" } },
+			{ id = "crypt", name = "The Bell Tower", x = 0, z = -465, w = 96, d = 90, kind = "boss", doors = { "S" },
+				pillars = { { -30, -22 }, { 30, -22 }, { -30, 22 }, { 30, 22 } } },
+			{ id = "shrine", name = "Hidden Shrine", x = 186, z = -220, w = 26, d = 26, kind = "secret", doors = {} },
+			{ id = "vault", name = "Hidden Vault", x = -162, z = -220, w = 24, d = 24, kind = "secret", doors = {} },
+		},
+		corridors = {
+			{ "start", "N", "nave", "S" },
+			{ "nave", "W", "armory", "E" },
+			{ "nave", "E", "baptistery", "W" },
+			{ "baptistery", "E", "reliquary", "W" },
+			{ "baptistery", "N", "cloister", "S" },
+			{ "nave", "N", "choir", "S" },
+			{ "choir", "E", "cloister", "W" },
+			{ "choir", "W", "scriptorium", "E" },
+			{ "choir", "N", "belfry", "S" },
+			{ "belfry", "N", "crypt", "S" },
+		},
+		-- Props in each fight room and the boss room (in place of PROP_COUNTS).
+		props = { fight = { table = 1, barrel = 1, bell = 2, pew = 3, candelabra = 3, urn = 2 }, boss = { barrel = 2, bell = 2, candelabra = 4, urn = 2 } },
+	},
+	-- The Starlit Observatory: brass and glass platforms adrift among the stars, joined by glass bridges.
+	{ name = "The Starlit Observatory", x = 2000, hp = 1.3, boss = "eclipse",
+		rooms = {
+			{ id = "start", name = "Stairwell Landing", x = 0, z = 0, w = 44, d = 44, kind = "landing", doors = { "N" } },
+			{ id = "starhall", name = "Star Hall", x = 0, z = -100, w = 70, d = 56, kind = "fight", doors = { "S", "W", "E", "N" } },
+			{ id = "orrery", name = "The Orrery", x = -110, z = -100, w = 64, d = 64, kind = "fight", doors = { "E", "N" },
+				fixed = { { 0, 0, 9 } } }, -- (the great orrery in the middle)
+			{ id = "gallery", name = "Lens Gallery", x = 110, z = -100, w = 64, d = 56, kind = "fight", doors = { "W", "E", "N" } },
+			{ id = "armory", name = "Armory", x = 190, z = -100, w = 36, d = 36, kind = "armory", doors = { "W" }, lockedBy = "starhall" },
+			{ id = "planetarium", name = "Planetarium", x = 0, z = -220, w = 72, d = 72, kind = "fight", doors = { "S", "W", "E", "N" },
+				fixed = { { 0, 0, 7 } } }, -- (the star projector)
+			{ id = "garden", name = "Moon Garden", x = -110, z = -220, w = 64, d = 64, kind = "fight", doors = { "S", "E" },
+				fixed = { { 0, 0, 8 } } }, -- (the moon pool)
+			{ id = "reliquary", name = "Chart Room", x = 110, z = -220, w = 40, d = 40, kind = "chest", doors = { "S", "W" } },
+			{ id = "bridge", name = "Star Bridge", x = 0, z = -330, w = 48, d = 80, kind = "fight", doors = { "S", "N" } },
+			{ id = "crypt", name = "The Dome", x = 0, z = -470, w = 100, d = 96, kind = "boss", doors = { "S" },
+				pillars = { { -32, -24 }, { 32, -24 }, { -32, 24 }, { 32, 24 } } },
+			{ id = "shrine", name = "Moon Shrine", x = -186, z = -220, w = 26, d = 26, kind = "secret", doors = {} },
+			{ id = "vault", name = "Star Vault", x = -186, z = -100, w = 24, d = 24, kind = "secret", doors = {} },
+		},
+		corridors = {
+			{ "start", "N", "starhall", "S" },
+			{ "starhall", "W", "orrery", "E" },
+			{ "starhall", "E", "gallery", "W" },
+			{ "gallery", "E", "armory", "W" },
+			{ "starhall", "N", "planetarium", "S" },
+			{ "orrery", "N", "garden", "S" },
+			{ "garden", "E", "planetarium", "W" },
+			{ "gallery", "N", "reliquary", "S" },
+			{ "planetarium", "E", "reliquary", "W" },
+			{ "planetarium", "N", "bridge", "S" },
+			{ "bridge", "N", "crypt", "S" },
+		},
+		props = { fight = { table = 1, urn = 2, telescope = 2, orb = 3 }, boss = { orb = 4, telescope = 2 } },
+	},
+}
+for _, r in ipairs(Shared.ROOMS) do r.floor, r.base = 1, r.id end
+local cryptRooms, cryptCorridors = table.clone(Shared.ROOMS), table.clone(Shared.CORRIDORS)
+for f = 2, #Shared.FLOORS do
+	local floor = Shared.FLOORS[f]
+	for _, r in ipairs(floor.rooms or cryptRooms) do
+		local c = table.clone(r)
+		c.id, c.floor, c.base = r.id .. f, f, r.id
+		c.x = r.x + floor.x
+		c.lockedBy = r.lockedBy and r.lockedBy .. f
+		if r.kind == "start" then c.kind, c.name = "landing", "Stairwell Landing" end
+		table.insert(Shared.ROOMS, c)
+	end
+	for _, c in ipairs(floor.corridors or cryptCorridors) do
+		table.insert(Shared.CORRIDORS, { c[1] .. f, c[2], c[3] .. f, c[4] })
+	end
+end
+-- Secrets, each a gap in a room's wall (on side) to a hidden room (to), shut by kind:
+-- "crack": a cracked wall that a ward or a blast breaks open; "lever": an odd candelabra (at lever, from the
+-- room's middle) that swings a bookshelf aside; "stars": three dim stars set in the floor (stars, from the room's
+-- middle) that light up as someone stands on each, and with all three lit the wall panel sinks away.
+-- The cathedral: the Cloister's cracked wall (to the shrine) and the Scriptorium's candelabra (to the vault).
+-- The observatory: the Moon Garden's cracked glass (to the shrine) and the Orrery's constellation (to the vault).
+Shared.SECRETS = {
+	{ id = "crack", kind = "crack", room = "cloister2", side = "E", to = "shrine2" },
+	{ id = "lever", kind = "lever", room = "scriptorium2", side = "W", to = "vault2", lever = Vector3.new(-24, 0, 21) },
+	{ id = "moon", kind = "crack", room = "garden3", side = "W", to = "shrine3" },
+	{ id = "stars", kind = "stars", room = "orrery3", side = "W", to = "vault3", stars = { Vector3.new(-12, 0, -26), Vector3.new(26, 0, -12), Vector3.new(-26, 0, 12) } },
+}
+Shared.SECRET_GAP = 10 -- how wide the hidden passages are
+-- The shrine: give up a max heart to choose one of three rare-or-better cards.
+Shared.SHRINE_COST = 2 -- half-hearts of max health
+Shared.ROOM_BY_ID = {}
+for _, r in ipairs(Shared.ROOMS) do
+	Shared.ROOM_BY_ID[r.id] = r
+end
+Shared.STAIRS_WAIT = 25 -- seconds the others get once someone is up the stairs, before they're pulled up too
+Shared.LANDING_HEAL = 4 -- half-hearts back on reaching a landing
+-- The ghost merchant on each landing: one of each per player per landing, paid in souls.
+Shared.MERCHANT = {
+	{ id = "mend", name = "Ghost Broth", text = "Heals 1 heart", cost = 12, color = Color3.fromRGB(140, 255, 160) },
+	{ id = "ward", name = "Spare Ward", text = "+1 ward", cost = 10, color = Color3.fromRGB(150, 210, 255) },
+	{ id = "heart", name = "Bone Heart", text = "+1 max heart", cost = 35, color = Color3.fromRGB(255, 90, 110) },
+}
+-- A floor's room by its Crypt id ("armory" on floor 2 is "armory2").
+function Shared.floorRoom(floor, id)
+	return Shared.ROOM_BY_ID[floor == 1 and id or id .. floor]
+end
+-- Which floor a spot is on, and where players arrive on a floor.
+function Shared.floorAt(pos)
+	return math.clamp(math.floor((pos.X + 500) / 1000) + 1, 1, #Shared.FLOORS)
+end
+function Shared.floorStart(floor)
+	return CFrame.new(Shared.FLOORS[floor].x, 4, 6)
+end
+
+-- The remix: every run, each fight room (on every floor) rolls one of its layouts (pillars as { x, z, size } from the
+-- room's centre) and two waves from its tier's pool, and the side rooms may swap the chest and the gun.
+Shared.LAYOUTS = {
+	hall = {
+		{ { -14, -8 }, { 14, 8 } },
+		{ { 0, 0, 7 } },
+		{ { -18, -10 }, { 18, -10 }, { -18, 10 }, { 18, 10 } },
+		{ { -9, 0 }, { 9, 0 }, { 0, -12 }, { 0, 12 } },
+	},
+	chapel = {
+		{ { -15, -15 }, { 15, -15 }, { -15, 15 }, { 15, 15 } },
+		{ { 0, 0, 8 } },
+		{ { -12, 0 }, { 12, 0 }, { 0, -14 }, { 0, 14 } },
+		{ { -18, -18 }, { 18, 18 }, { 0, 0, 5 } },
+	},
+	ossuary = {
+		{ { -16, 0 }, { 16, 0 } },
+		{ { -20, -12 }, { 0, 12 }, { 20, -12 } },
+		{ { -10, -10 }, { 10, 10 }, { -10, 10 }, { 10, -10 } },
+		{ { -24, 0, 3 }, { 24, 0, 3 } },
+	},
+	gate = {
+		{ { 0, 0, 6 } },
+		{ { -16, -16 }, { 16, 16 } },
+		{ { -14, 0 }, { 14, 0 }, { 0, -16 } },
+		{ { -18, -18 }, { 18, -18 }, { -18, 18 }, { 18, 18 } },
+	},
+}
+-- The cathedral's fight rooms (bigger, so more room for pillars).
+Shared.LAYOUTS.nave = {
+	{ { -16, -30 }, { 16, -30 }, { -16, 0 }, { 16, 0 }, { -16, 30 }, { 16, 30 } },
+	{ { 0, -24, 6 }, { 0, 24, 6 } },
+	{ { -18, -18 }, { 18, 18 }, { -18, 18 }, { 18, -18 }, { 0, 0, 5 } },
+	{ { -12, -34 }, { 12, -34 }, { -20, 0 }, { 20, 0 }, { -12, 34 }, { 12, 34 } },
+}
+Shared.LAYOUTS.baptistery = {
+	{ { -16, -16 }, { 16, -16 }, { -16, 16 }, { 16, 16 } },
+	{ { -20, 0 }, { 20, 0 } },
+	{ { 0, -18 }, { -18, 10 }, { 18, 10 } },
+	{ { -10, -10 }, { 10, 10 } },
+}
+Shared.LAYOUTS.choir = {
+	{ { -20, -12 }, { 20, -12 }, { -20, 12 }, { 20, 12 } },
+	{ { 0, 0, 7 } },
+	{ { -12, 0 }, { 12, 0 } },
+	{ { -22, 0 }, { 0, -14 }, { 22, 0 }, { 0, 14 } },
+}
+Shared.LAYOUTS.cloister = {
+	{ { -18, -18 }, { 18, -18 }, { -18, 18 }, { 18, 18 } },
+	{ { 0, 0, 8 } },
+	{ { -22, 0 }, { 22, 0 }, { 0, -22 }, { 0, 22 } },
+	{ { -12, -12 }, { 12, 12 }, { -24, 20 }, { 24, -20 } },
+}
+Shared.LAYOUTS.scriptorium = {
+	{ { -14, -10 }, { 14, -10 }, { -14, 10 }, { 14, 10 } },
+	{ { 0, -12 }, { 0, 12 } },
+	{ { -18, 0 }, { 0, 0 }, { 18, 0 } },
+	{ { -16, -14 }, { 16, 14 } },
+}
+Shared.LAYOUTS.belfry = {
+	{ { -20, -20 }, { 20, -20 }, { -20, 20 }, { 20, 20 } },
+	{ { 0, 0, 9 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -24 } },
+	{ { -14, -14 }, { 14, 14 }, { -26, 14 }, { 26, -14 } },
+}
+-- The observatory's (the orrery, projector and moon pool in the middle are kept clear: see their rooms' fixed).
+Shared.LAYOUTS.starhall = {
+	{ { -18, -12 }, { 18, -12 }, { -18, 12 }, { 18, 12 } },
+	{ { 0, 0, 7 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -14 } },
+	{ { -12, -10 }, { 12, 10 }, { -26, 12 }, { 26, -12 } },
+}
+Shared.LAYOUTS.orrery = {
+	{ { -20, -20 }, { 20, 20 } },
+	{ { -20, 20 }, { 20, -20 } },
+	{ { -22, 0 }, { 22, 0 } },
+	{ { 0, -22 }, { 0, 22 }, { -22, 0 } },
+}
+Shared.LAYOUTS.gallery = {
+	{ { -14, -10 }, { 14, -10 }, { -14, 10 }, { 14, 10 } },
+	{ { 0, 0, 6 } },
+	{ { -20, 0 }, { 0, 0 }, { 20, 0 } },
+	{ { -18, -12 }, { 18, 12 } },
+}
+Shared.LAYOUTS.planetarium = {
+	{ { -22, -22 }, { 22, -22 }, { -22, 22 }, { 22, 22 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -24 }, { 0, 24 } },
+	{ { -16, -16 }, { 16, 16 }, { -26, 16 }, { 26, -16 } },
+	{ { -20, 0 }, { 20, 0 } },
+}
+Shared.LAYOUTS.garden = {
+	{ { -18, -18 }, { 18, 18 } },
+	{ { -20, 16 }, { 20, -16 }, { 0, -22 } },
+	{ { -22, 0 }, { 22, 0 } },
+	{ { -16, -20 }, { 16, -20 }, { -16, 20 }, { 16, 20 } },
+}
+Shared.LAYOUTS.bridge = {
+	{ { -12, -20 }, { 12, 0 }, { -12, 20 } },
+	{ { 0, -24, 5 }, { 0, 24, 5 } },
+	{ { -12, -12 }, { 12, -12 }, { -12, 12 }, { 12, 12 } },
+	{ { -14, -26 }, { 14, 26 }, { 0, 0, 6 } },
+}
+Shared.ROOM_TIER = { hall = 1, chapel = 2, ossuary = 3, gate = 3, nave = 1, baptistery = 1, choir = 2, scriptorium = 2, cloister = 2, belfry = 3,
+	starhall = 1, orrery = 1, gallery = 1, planetarium = 2, garden = 2, bridge = 3 }
+-- The cathedral's waves (bigger rooms, bigger waves), by tier.
+Shared.FLOORS[2].waves = {
+	{ { chorister = 2, bonehead = 2 }, { bellringer = 1, bonehead = 2 }, { gargoyle = 2, wick = 1 }, { chorister = 1, knight = 1, bonehead = 1 }, { bellringer = 1, chorister = 2 } },
+	{ { gargoyle = 2, chorister = 2 }, { bellringer = 2, bonehead = 2 }, { bulwark = 1, chorister = 2 }, { gargoyle = 3 }, { bellringer = 1, gargoyle = 1, banshee = 1 }, { knight = 1, bellringer = 1, chorister = 1 } },
+	{ { bulwark = 1, gargoyle = 2, chorister = 1 }, { bellringer = 2, gargoyle = 2 }, { bulwark = 2, chorister = 1 }, { gargoyle = 2, bellringer = 1, digger = 1 }, { brute = 1, bellringer = 1, chorister = 2 }, { bulwark = 1, bellringer = 1, gargoyle = 1 } },
+}
+-- The observatory's: its own three, with the odd guest from below.
+Shared.FLOORS[3].waves = {
+	{ { wisp = 3 }, { wisp = 2, chorister = 1 }, { seer = 1, wisp = 2 }, { golem = 1, wisp = 1 }, { seer = 1, bonehead = 2 } },
+	{ { golem = 1, wisp = 2 }, { seer = 2, wisp = 1 }, { golem = 1, seer = 1 }, { wisp = 3, gargoyle = 1 }, { seer = 1, bellringer = 1, wisp = 1 }, { golem = 2 } },
+	{ { golem = 1, seer = 2, wisp = 1 }, { golem = 2, wisp = 2 }, { seer = 2, gargoyle = 2 }, { bulwark = 1, seer = 1, wisp = 2 }, { golem = 1, bellringer = 1, seer = 1 } },
+}
+Shared.WAVE_POOLS = {
+	{ { bonehead = 3 }, { bonehead = 2, wick = 1 }, { bonehead = 2, knight = 1 }, { wick = 2, knight = 1 }, { bonehead = 1, wick = 2 } },
+	{ { wick = 3 }, { bonehead = 2, wick = 2 }, { digger = 2, bonehead = 1 }, { banshee = 2, wick = 1 }, { knight = 2, bonehead = 1 }, { digger = 1, banshee = 1, bonehead = 1 } },
+	{ { brute = 1, bonehead = 2 }, { brute = 2, wick = 1 }, { bonehead = 3, wick = 1 }, { brute = 1, wick = 2, bonehead = 1 }, { digger = 2, knight = 1, banshee = 1 }, { brute = 1, banshee = 2 }, { knight = 1, digger = 2 }, { knight = 1, bonehead = 2, wick = 1 } },
+}
+
+-- Rolls a run's remix with rng (a seeded Random for the daily, so everyone gets the same one).
+function Shared.remix(rng)
+	local r = { layouts = {}, waves = {}, swap = rng:NextNumber() < 0.5 }
+	for _, room in ipairs(Shared.ROOMS) do
+		if room.kind == "fight" then
+			r.layouts[room.id] = rng:NextInteger(1, #Shared.LAYOUTS[room.base])
+			-- (A floor with waves of its own uses those; a Crypt copy draws from a tougher Crypt pool each floor up.)
+			local own = Shared.FLOORS[room.floor].waves
+			local pool = own and own[Shared.ROOM_TIER[room.base]] or Shared.WAVE_POOLS[math.min(#Shared.WAVE_POOLS, Shared.ROOM_TIER[room.base] + room.floor - 1)]
+			local a = rng:NextInteger(1, #pool)
+			local b = rng:NextInteger(1, #pool - 1)
+			if b >= a then b += 1 end
+			r.waves[room.id] = { pool[a], pool[b] }
+		end
+	end
+	return r
+end
+
+-- Where a bullet is age seconds after it was fired. w (radians a second) makes it curve.
+function Shared.bulletPos(x, z, vx, vz, w, age)
+	if not w or w == 0 then
+		return x + vx * age, z + vz * age
+	end
+	-- A velocity turning at a steady rate traces an arc of a circle.
+	local s, c = math.sin(w * age), math.cos(w * age)
+	return x + (vx * s - vz * (1 - c)) / w, z + (vz * s + vx * (1 - c)) / w
+end
+
+-- Which room a position is inside. margin shrinks each room, so standing in a doorway doesn't count.
+function Shared.roomAt(pos, margin)
+	margin = margin or 0
+	for _, r in ipairs(Shared.ROOMS) do
+		if math.abs(pos.X - r.x) < r.w / 2 - margin and math.abs(pos.Z - r.z) < r.d / 2 - margin then
+			return r
+		end
+	end
+	return nil
+end
+
+-- The middle of a room's doorway on one side, and the direction out of the room.
+function Shared.doorSpot(room, side)
+	if side == "N" then
+		return Vector3.new(room.x, 0, room.z - room.d / 2), Vector3.new(0, 0, -1)
+	elseif side == "S" then
+		return Vector3.new(room.x, 0, room.z + room.d / 2), Vector3.new(0, 0, 1)
+	elseif side == "E" then
+		return Vector3.new(room.x + room.w / 2, 0, room.z), Vector3.new(1, 0, 0)
+	end
+	return Vector3.new(room.x - room.w / 2, 0, room.z), Vector3.new(-1, 0, 0)
+end
+
+-- Saved progress ----------------------------------------------------------------------------------
+-- Souls drop from enemies and are kept for good, except that a wipe (everyone down) loses half of the run's. Spend them at the Soul Forge in the
+-- Entrance to unlock guns; each run the Armory offers a random gun you've unlocked.
+Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60 }
+Shared.DEFAULT_GUNS = { "repeater" }
+Shared.GUN_SHOP = {
+	{ id = "nailer", cost = 30 },
+	{ id = "buster", cost = 40 },
+	{ id = "seeker", cost = 50 },
+	{ id = "lance", cost = 60 },
+	{ id = "charger", cost = 80 },
+	{ id = "trick", cost = 45 },
+	{ id = "rad", cost = 70 },
+	{ id = "crow", cost = 55 },
+	{ id = "lantern", cost = 75 },
+	-- The cathedral's guns: for sale only once you've found one up there (the profile's found list).
+	{ id = "holy", cost = 60 },
+	{ id = "blunderbell", cost = 65 },
+	{ id = "rose", cost = 70 },
+	{ id = "censer", cost = 75 },
+	-- The observatory's.
+	{ id = "starcaller", cost = 80 },
+	{ id = "mortar", cost = 90 },
+}
+-- The gun bestiary (the GUNS book and the Hall of Arms in the lobby) --------------------------------------
+-- Every gun in the order they're shown: the pistol, the guns everyone has, the Forge's (cheapest first), then
+-- the ones only found in chests.
+function Shared.gunList()
+	local list, seen = { "pistol" }, { pistol = true }
+	for _, id in ipairs(Shared.DEFAULT_GUNS) do
+		if not seen[id] then table.insert(list, id) seen[id] = true end
+	end
+	local shop = table.clone(Shared.GUN_SHOP)
+	table.sort(shop, function(a, b) return a.cost < b.cost end)
+	for _, item in ipairs(shop) do
+		if not seen[item.id] then table.insert(list, item.id) seen[item.id] = true end
+	end
+	local found = {}
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.gun and not a.form and not seen[id] then table.insert(found, id) end
+	end
+	table.sort(found, function(a, b) return Shared.ATTACKS[a].name < Shared.ATTACKS[b].name end)
+	for _, id in ipairs(found) do table.insert(list, id) end
+	return list
+end
+-- How a gun is got, in words.
+function Shared.gunSource(id)
+	if id == "pistol" then return "Everyone's first gun" end
+	if table.find(Shared.DEFAULT_GUNS, id) then return "Yours from the start" end
+	local floor = Shared.ATTACKS[id].floor
+	for _, item in ipairs(Shared.GUN_SHOP) do
+		if item.id == id then
+			return floor and "Find it on " .. Shared.FLOORS[floor].name .. ", then the Forge: " .. item.cost .. " souls" or "Soul Forge: " .. item.cost .. " souls"
+		end
+	end
+	return "Found in crypt chests"
+end
+-- Whether a player has unlocked a gun (their Guns attribute lists them; everyone has the pistol).
+function Shared.ownsGun(player, id)
+	return id == "pistol" or string.find("," .. (player:GetAttribute("Guns") or "") .. ",", "," .. id .. ",", 1, true) ~= nil
+end
+-- Whether a gun can be your starting gun (picked at its pedestal in the Hall of Arms): the pistol, the guns
+-- everyone has and the Forge's. Guns only found in chests stay surprises.
+function Shared.canStartWith(id)
+	if id == "pistol" or table.find(Shared.DEFAULT_GUNS, id) then return true end
+	for _, item in ipairs(Shared.GUN_SHOP) do
+		if item.id == id then return true end
+	end
+	return false
+end
+-- A gun's numbers for the bestiary's bars: damage a trigger pull, trigger pulls a second, range in studs, and
+-- its clip (nil: it never reloads).
+function Shared.gunStats(id)
+	local a = Shared.ATTACKS[id]
+	return { damage = a.damage * #Shared.attackAngles(a) * (a.burst or 1), rate = 1 / a.cooldown, range = a.speed * (a.life or Shared.PLAYER_BULLET_LIFE), clip = a.clip }
+end
+
+-- Guns taken out of the game, and what they cost: anyone who had bought one gets the souls back when they load.
+Shared.RETIRED_GUNS = { siphon = 60, puppet = 65 }
+-- Guns that aren't for sale (found = true): the chest sometimes holds one you haven't found yet, which
+-- unlocks it for good.
+Shared.FOUND_GUN_CHANCE = 0.25
+-- Rare golden enemies: tougher, sparkly, worth 5x souls, and their own Bestiary entry.
+Shared.GOLDEN_CHANCE = 0.04
+Shared.GOLDEN_SOULS = 5
+-- Everything the Bestiary can hold: each enemy (possess it, or beat the boss) plus golden versions.
+Shared.COLLECTION = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "keeper",
+	"bulwark", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse",
+	"wisp_golden", "golem_golden", "seer_golden",
+	"bulwark_golden", "chorister_golden", "gargoyle_golden", "bellringer_golden",
+	"bonehead_golden", "wick_golden", "brute_golden", "digger_golden", "banshee_golden", "knight_golden", "keeper_master" }
+
+-- Master Rounds, like Gungeon's: clear a fight room without getting hit (hearts or a body you're in) for
+-- +1 max heart this run. Beating the Keeper without a hit earns the Master Round trophy in the Hall of Souls
+-- (Bestiary entry "keeper_master") and bonus souls every time.
+Shared.MASTER_SOULS = 20
+
+-- Props: a fresh scatter in every fight room (and the Keeper's Crypt) each run. Barrels explode, hurting
+-- everyone close (you too); crates break and sometimes drop something; tables flip into cover you can hide
+-- behind until they're shot to pieces. Urns shatter (sometimes with a soul inside), bone piles just burst, and
+-- coffins burst open with loot or a surprise Bonehead. Props only take damage while they stop bullets (a table
+-- once flipped).
+Shared.PROPS = {
+	barrel = { hp = 3, blast = 7, damage = 12 },
+	crate = { hp = 6 },
+	table = { hp = 20 },
+	urn = { hp = 2 },
+	bones = { hp = 1 },
+	coffin = { hp = 8 },
+	-- The cathedral's: a bronze bell on a frame (tolls when it breaks: a ring that hurts enemies and wipes enemy
+	-- bullets close by), a pew (cover that splinters) and a tall candelabra (falls over with a shower of sparks).
+	bell = { hp = 9, blast = 10, damage = 8 },
+	pew = { hp = 14 },
+	candelabra = { hp = 2 },
+	-- The observatory's: a star orb on a brass stand (bursts in a flash of starlight that hurts enemies and wipes
+	-- enemy bullets close by, like a bell's toll) and a telescope on its tripod (cover that comes apart).
+	orb = { hp = 3, blast = 8, damage = 7 },
+	telescope = { hp = 12 },
+}
+Shared.PROP_COUNTS = { barrel = 2, crate = 2, table = 2, coffin = 1, urn = 4, bones = 2 } -- per room (the Crypt gets no crates or coffins)
+Shared.URN_SOUL = 0.35 -- chance an urn holds a soul
+Shared.COFFIN_DROPS = { bonehead = 0.25, heart = 0.2, blank = 0.15 } -- checked in that order; otherwise 2-4 souls
+Shared.PROP_ENEMY_HIT = 1 -- what one enemy bullet does to a crate or table (barrels only stop them; bombs set them off)
+Shared.CRATE_DROPS = { heart = 0.12, blank = 0.06, soul = 0.5 } -- chances, checked in that order
+-- Every kind shown in the Hall of Souls, in order.
+Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse" }
+
+-- What the chest can hold.
+Shared.CHEST_LOOT = {
+	{ id = "heart", name = "Heart container", text = "+1 heart" },
+	{ id = "blank", name = "Spare ward", text = "+1 ward" },
+	{ id = "hot", name = "Hot rounds", text = "your gun hits harder" },
+	{ id = "rapid", name = "Rapid trigger", text = "your gun shoots faster" },
+}
+
+-- Upgrade cards: after each fight room everyone picks one of three (dealt by the server, applied in its Cards
+-- section) and keeps it for the rest of the run. once = can only be taken once a run; risky = a catch comes with it.
+Shared.CARDS = {
+	-- Common
+	{ id = "heart", rarity = "common", icon = "♥", name = "Bone Heart", text = "+1 max heart, filled" },
+	{ id = "mend", rarity = "common", icon = "✚", name = "Second Wind", text = "Heal all your hearts" },
+	{ id = "blank", rarity = "common", icon = "◎", name = "Spare Wards", text = "+2 wards" },
+	{ id = "hot", rarity = "common", icon = "🔥", name = "Hot Rounds", text = "Your gun does +1 damage" },
+	{ id = "rapid", rarity = "common", icon = "⚡", name = "Rapid Trigger", text = "Your gun fires 15% faster" },
+	{ id = "big", rarity = "common", icon = "⬤", name = "Big Shots", text = "Your gun's shots are 40% bigger" },
+	{ id = "swift", rarity = "common", icon = "👟", name = "Quick Feet", text = "Move 15% faster" },
+	{ id = "longroll", rarity = "common", icon = "🌀", name = "Long Roll", text = "Your roll carries you 35% farther", once = true },
+	{ id = "sturdy", rarity = "common", icon = "🛡", name = "Sturdy Hosts", text = "Bodies you possess last 50% longer" },
+	{ id = "reach", rarity = "common", icon = "🖐", name = "Long Reach", text = "Possess enemies from farther away", once = true },
+	{ id = "burst", rarity = "common", icon = "💥", name = "Bursting Out", text = "Leaving a body hits nearby enemies much harder" },
+	{ id = "quickhands", rarity = "common", icon = "✋", name = "Quick Hands", text = "Reload 40% faster" },
+	{ id = "pockets", rarity = "common", icon = "🎒", name = "Deep Pockets", text = "Your gun holds 50% more shots" },
+	-- Rare
+	{ id = "pierce", rarity = "rare", icon = "»", name = "Piercing Rounds", text = "Your gun's shots go through enemies", once = true },
+	{ id = "bounce", rarity = "rare", icon = "↯", name = "Ricochet", text = "Your gun's shots bounce off walls once more" },
+	{ id = "siphon", rarity = "rare", icon = "💜", name = "Soul Siphon", text = "Leaving a body heals half a heart" },
+	{ id = "brutal", rarity = "rare", icon = "💪", name = "Brutal Hosts", text = "Possessed bodies' attacks do 50% more damage" },
+	-- Risky: strong, with a catch
+	{ id = "cracked", rarity = "rare", risky = true, icon = "💀", name = "Cracked Skull", text = "All your damage x1.5, but -1 max heart" },
+	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Your gun does +2 damage, but rolls recharge 0.5s slower" },
+	{ id = "hungry", rarity = "rare", risky = true, icon = "🍖", name = "Hungry Hosts", text = "Bodies hit twice as hard, but wear out twice as fast" },
+	-- Legendary
+	{ id = "triple", rarity = "legendary", icon = "≡", name = "Triple Barrel", text = "Your gun fires two extra shots", once = true },
+	{ id = "phoenix", rarity = "legendary", icon = "🕊", name = "Phoenix Feather", text = "The next time you'd go down, you get back up with a heart" },
+	{ id = "everlasting", rarity = "legendary", icon = "♾", name = "Everlasting Host", text = "Possessed bodies never wear out (only hits hurt them)", once = true },
+}
+Shared.CARD_BY_ID = {}
+for _, c in ipairs(Shared.CARDS) do
+	Shared.CARD_BY_ID[c.id] = c
+end
+Shared.CARD_ODDS = { common = 62, rare = 32, legendary = 6 } -- how likely each card in a hand is to be each rarity
+Shared.CARD_ODDS_MASTER = { common = 40, rare = 42, legendary = 18 } -- ...after a room cleared without a hit
+Shared.CARD_TIME = 20 -- seconds to choose before a random card is picked for you
+-- What the cards change, as player attributes: each run starts with these.
+Shared.CARD_STATS = {
+	SpeedMult = 1, RollMult = 1, RollDelay = 0, ShotSize = 1, Pierce = false, Bounce = 0, ExtraShots = 0, ReloadMult = 1, ClipMult = 1,
+	BodyMult = 1, Reach = 0, EjectHeal = 0, EjectPower = 1, HostDmg = 1, DecayMult = 1, Phoenix = false,
+}
+
+-- How an attack's shots come out once a player's cards are counted: the angles, bullet size, whether they
+-- pierce, and how many wall bounces. The gun cards only change guns, not possessed bodies' attacks.
+function Shared.shotStats(attack, player)
+	local angles = Shared.attackAngles(attack)
+	if attack.lantern then angles = Shared.lanternAngles(player:GetAttribute("Lantern") or 0) end -- (what it swallowed)
+	if not attack.gun then
+		return angles, attack.radius, attack.pierce == true, 0
+	end
+	local extra = player:GetAttribute("ExtraShots") or 0
+	if extra > 0 then
+		angles = table.clone(angles)
+		for k = 1, extra do
+			table.insert(angles, (k % 2 == 1 and 1 or -1) * (14 + 7 * math.floor((k - 1) / 2)))
+		end
+	end
+	local radius = attack.radius * (player:GetAttribute("ShotSize") or 1)
+	if attack.active then radius *= 1 + 0.1 * math.min(player:GetAttribute("RadLevel") or 0, 8) end -- (Rad Gun shots grow)
+	return angles, radius, attack.pierce == true or player:GetAttribute("Pierce") == true, (attack.bounce or 0) + (player:GetAttribute("Bounce") or 0)
+end
+
+-- A gun's clip and reload time for this player (with their Deep Pockets / Quick Hands cards).
+function Shared.clipOf(attack, player)
+	return attack.clip and math.max(1, math.floor(attack.clip * (player:GetAttribute("ClipMult") or 1) + 0.5))
+end
+function Shared.reloadTime(attack, player)
+	local t = attack.reload or 1
+	if attack.active then
+		local list = Shared.RAD.reload
+		t = list[math.min((player:GetAttribute("RadLevel") or 0) + 1, #list)]
+	end
+	return t * (player:GetAttribute("ReloadMult") or 1)
+end
+
+-- Turns a bullet's heading by angle radians, carrying on from where it is now (b.born keeps its age).
+function Shared.turnBullet(b, angle, now)
+	local age = now - b.t0
+	local x, z = b.x + b.vx * age, b.z + b.vz * age
+	local speed = math.sqrt(b.vx * b.vx + b.vz * b.vz)
+	local a = math.atan2(b.vz, b.vx) + angle
+	b.born = b.born or b.t0
+	b.x, b.z, b.t0 = x, z, now
+	b.vx, b.vz = math.cos(a) * speed, math.sin(a) * speed
+end
+
+-- Turns a bullet toward (tx, tz) by at most turn radians.
+function Shared.steerBullet(b, tx, tz, turn, now)
+	local age = now - b.t0
+	local x, z = b.x + b.vx * age, b.z + b.vz * age
+	local diff = (math.atan2(tz - z, tx - x) - math.atan2(b.vz, b.vx) + math.pi) % (2 * math.pi) - math.pi
+	Shared.turnBullet(b, math.clamp(diff, -turn, turn), now)
+end
+
+-- Guided shots, steered the same way on the server and every screen. A Wisp Seeker's wisp (b.home) curves
+-- toward the nearest enemy ahead of it (targets: a list of { pos }); a Bone Boomerang (b.boomerang) turns back
+-- to its thrower (ownerPos) and returns true once it's caught.
+function Shared.guideBullet(b, now, dt, targets, ownerPos)
+	local age = now - b.t0
+	local x, z = b.x + b.vx * age, b.z + b.vz * age
+	if b.boomerang then
+		if not b.returning and now - (b.born or b.t0) > b.boomerang then
+			b.returning = true
+			b.hits = {} -- it can hit everything again on the way back
+		end
+		if not b.returning then
+			-- On the way out it curls steadily, like a real boomerang...
+			Shared.turnBullet(b, (b.curl or 0) * dt, now)
+		elseif ownerPos then
+			b.returnAt = b.returnAt or now
+			if Vector3.new(ownerPos.X - x, 0, ownerPos.Z - z).Magnitude < 3.5 then return true end
+			-- ...then swings round back to its thrower, turning harder the longer it's been coming back (so it
+			-- can never circle you).
+			Shared.steerBullet(b, ownerPos.X, ownerPos.Z, (4 + 30 * (now - b.returnAt)) * dt, now)
+		end
+	elseif b.home then
+		local best, bestD
+		local fx, fz = b.vx, b.vz
+		for _, t in ipairs(targets) do
+			if not t.dead then
+				local dx, dz = t.pos.X - x, t.pos.Z - z
+				local d = math.sqrt(dx * dx + dz * dz)
+				-- (Only enemies within 30 studs and not behind it.)
+				if d < 30 and dx * fx + dz * fz > -0.2 * d * math.sqrt(fx * fx + fz * fz) and (not bestD or d < bestD) then best, bestD = t, d end
+			end
+		end
+		if best then Shared.steerBullet(b, best.pos.X, best.pos.Z, b.home * dt, now) end
+	end
+	return false
+end
+
+-- How far away a player can possess a weakened enemy from (plus the enemy's size).
+function Shared.possessRange(player)
+	return Shared.POSSESS_RANGE + (player:GetAttribute("Reach") or 0)
+end
+
+-- A Ricochet bounce: the bullet carries on from the wall it hit (hit is a RaycastResult), mirrored off it.
+-- b.born keeps its age, so a bouncing bullet still lives only PLAYER_BULLET_LIFE in all.
+function Shared.bounceBullet(b, hit, now)
+	local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+	if n.Magnitude < 0.01 then return false end
+	n = n.Unit
+	local v = Vector3.new(b.vx, 0, b.vz)
+	v -= 2 * v:Dot(n) * n
+	b.born = b.born or b.t0
+	b.x, b.z = hit.Position.X + n.X * 0.2, hit.Position.Z + n.Z * 0.2
+	b.vx, b.vz, b.t0 = v.X, v.Z, now
+	b.bounce -= 1
+	return true
+end
+
+-- The lobby: a graveyard south of the dungeon (Workspace.Lobby) with the Soul Forge, the Bestiary and two
+-- portals. Stand in a portal's circle and a countdown starts; everyone standing in it goes down together.
+Shared.LOBBY_SPOT = CFrame.new(0, 4, 190)
+Shared.LOBBY_Z = 100 -- everything south of this line is the lobby
+function Shared.inLobby(pos)
+	return pos.Z > Shared.LOBBY_Z
+end
+Shared.PORTAL_COUNTDOWN = 5
+Shared.LOBBY_SPRINT = 28 -- walk speed while holding Shift in the lobby (phones always get it there)
+Shared.LOBBY_JUMP = 45 -- jumping is allowed in the lobby only
+Shared.PORTAL_RADIUS = 6.5
+
+-- The daily challenge: a twist and a fixed setup that change every day (days are counted in UTC).
+Shared.TWISTS = {
+	{ id = "golden", name = "Golden Hour", desc = "1 in 4 enemies is golden (5x souls)" },
+	{ id = "glass", name = "Glass Cannon", desc = "You have 1 heart, but your shots do double damage" },
+	{ id = "party", name = "Possession Party", desc = "Enemies weaken at 60% health, and bodies last twice as long" },
+	{ id = "storm", name = "Bullet Storm", desc = "Enemy bullets fly 30% faster" },
+	{ id = "blanks", name = "Warded", desc = "Start with 5 wards, but no hearts drop" },
+}
+Shared.DAILY_BASE = 30 -- souls for beating the daily...
+Shared.DAILY_STREAK_BONUS = 10 -- ...plus this much per day in a row...
+Shared.DAILY_STREAK_MAX = 7 -- ...counting up to a week
+
+function Shared.today()
+	return math.floor(os.time() / 86400)
+end
+
+-- Today's (or any day's) daily: its twist and the gun everyone starts with.
+function Shared.daily(day)
+	local function pick(d)
+		return Random.new(d * 7919 + 13):NextInteger(1, #Shared.TWISTS)
+	end
+	local i = pick(day)
+	if i == pick(day - 1) then i = i % #Shared.TWISTS + 1 end -- never the same twist two days running
+	local guns = {}
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.gun and id ~= "pistol" and not a.found and not a.form and not a.floor then table.insert(guns, id) end -- (found and higher floors' guns stay a surprise)
+	end
+	table.sort(guns)
+	return { day = day, twist = Shared.TWISTS[i], gun = guns[Random.new(day * 31 + 5):NextInteger(1, #guns)] }
+end
+
+function Shared.dailyReward(streak)
+	return Shared.DAILY_BASE + Shared.DAILY_STREAK_BONUS * (math.clamp(streak, 1, Shared.DAILY_STREAK_MAX) - 1)
+end
+
+return Shared

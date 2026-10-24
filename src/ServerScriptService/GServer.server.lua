@@ -4152,6 +4152,7 @@ function shop.refresh(player)
 	table.sort(owned)
 	player:SetAttribute("Owned", table.concat(owned, ","))
 	player:SetAttribute("VIP", passes ~= nil and passes[Shared.VIP.pass] == true or nil)
+	player:SetAttribute("Tipped", passes ~= nil and passes[Shared.TIP.pass] == true or nil)
 	for slot, attr in pairs({ trail = "Trail", possess = "PossessFx" }) do
 		local id = p[slot]
 		local ok = id ~= nil and Shared.COSMETIC_BY_ID[id] ~= nil and shop.owns(player, Shared.COSMETIC_BY_ID[id])
@@ -4192,7 +4193,7 @@ function shop.tag(player)
 end
 function shop.checkPasses(player)
 	local owned = {}
-	local ids = { Shared.VIP.pass }
+	local ids = { Shared.VIP.pass, Shared.TIP.pass or 0 }
 	for _, c in pairs(Shared.COSMETIC_BY_ID) do
 		if c.pass then table.insert(ids, c.pass) end
 	end
@@ -4223,7 +4224,7 @@ shop.market.PromptGamePassPurchaseFinished:Connect(function(player, passId, boug
 	local passes = shop.passes[player]
 	if passes then passes[passId] = true end
 	shop.refresh(player)
-	FxRemote:FireClient(player, "bought")
+	FxRemote:FireClient(player, passId == Shared.TIP.pass and "tipthanks" or "bought")
 end)
 -- The tip jar: nothing to hand over, just thanks.
 shop.market.ProcessReceipt = function(info)

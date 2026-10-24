@@ -902,9 +902,10 @@ Shared.DIFFICULTY = {
 -- Cosmetics: looks only, never power. Most are Game Passes: pass is its number from the Creator Hub (0 = not made yet,
 -- so the Style panel shows it as coming soon) and robux the price the panel shows (set the same price on the Hub). A
 -- few are earned instead (earn = the saved key of the trophy that unlocks it; how = what to do), and Regal comes with
--- VIP. The tip jar is a Developer Product, since it can be bought again and again.
-Shared.VIP = { name = "VIP", pass = 0, robux = 199, desc = "A gold VIP tag over your head and in chat, plus the Regal trail" }
-Shared.TIP = { name = "Tip jar", product = 0, robux = 25, desc = "A thank-you to the developer. Nothing in the game changes" }
+-- VIP. The tip jar can be a Developer Product (product, bought again and again) or a Game Pass (pass, bought once);
+-- the product wins if both are set.
+Shared.VIP = { name = "VIP", pass = 2053631485, robux = 199, desc = "A gold VIP tag over your head and in chat, plus the Regal trail" }
+Shared.TIP = { name = "Tip jar", product = 0, pass = 2054213420, robux = 25, desc = "A thank-you to the developer. Nothing in the game changes" }
 -- Trails recolour your shots for everyone: core is a shot's bright centre, glow the rest of it, and the streak behind
 -- it fades to tail.
 Shared.TRAILS = {
@@ -924,9 +925,9 @@ Shared.TRAILS = {
 }
 -- Possession effects play when you take a body, over the usual purple ring. icon is the Style panel's picture.
 Shared.POSSESS_FX = {
-	{ id = "bats", name = "Bat Swarm", pass = 0, robux = 79, icon = "🦇", desc = "Bats burst out as you take the body" },
-	{ id = "lightning", name = "Lightning Strike", pass = 0, robux = 99, icon = "⚡", desc = "A bolt from above and a flash" },
-	{ id = "vortex", name = "Soul Vortex", pass = 0, robux = 149, icon = "🌀", desc = "Souls spiral into the body" },
+	{ id = "bats", name = "Bat Swarm", pass = 2053889446, robux = 79, icon = "🦇", desc = "Bats burst out as you take the body" },
+	{ id = "lightning", name = "Lightning Strike", pass = 2053337455, robux = 99, icon = "⚡", desc = "A bolt from above and a flash" },
+	{ id = "vortex", name = "Soul Vortex", pass = 2052785453, robux = 149, icon = "🌀", desc = "Souls spiral into the body" },
 	{ id = "embers", name = "Embers", earn = "beat_hard", how = "Conquer Hard", icon = "🔥", desc = "A burst of rising embers" },
 }
 Shared.COSMETIC_BY_ID = {}

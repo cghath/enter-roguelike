@@ -3227,7 +3227,10 @@ function wardrobe.state(entry)
 		if vip then return "YOU'RE VIP", GOLD end
 		return Shared.VIP.pass ~= 0 and ("R$ " .. Shared.VIP.robux) or "COMING SOON", Color3.fromRGB(60, 140, 80), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass
 	elseif kind == "tip" then
-		return Shared.TIP.product ~= 0 and ("TIP R$ " .. Shared.TIP.robux) or "COMING SOON", Color3.fromRGB(170, 70, 110), Shared.TIP.product ~= 0 and "tip" or nil
+		if Shared.TIP.product ~= 0 then return "TIP R$ " .. Shared.TIP.robux, Color3.fromRGB(170, 70, 110), "tip" end
+		if player:GetAttribute("Tipped") then return "THANK YOU ♥", GOLD end
+		if (Shared.TIP.pass or 0) ~= 0 then return "TIP R$ " .. Shared.TIP.robux, Color3.fromRGB(170, 70, 110), "buy", Shared.TIP.pass end
+		return "COMING SOON", Color3.fromRGB(70, 62, 86)
 	end
 	local on = player:GetAttribute(kind == "trail" and "Trail" or "PossessFx") == item.id
 	if on then return "EQUIPPED", Color3.fromRGB(150, 100, 30), "unequip" end
@@ -3273,7 +3276,7 @@ wardrobe.close.Activated:Connect(function() wardrobe.toggle(false) end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.C then wardrobe.toggle(not wardrobe.open) end
 end)
-for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "VIP" }) do
+for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "VIP", "Tipped" }) do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		if wardrobe.open then wardrobe.refresh() end
 	end)

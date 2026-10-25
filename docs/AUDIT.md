@@ -218,6 +218,8 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 ### 17. The repo is a one-way export of scripts only: models and maps aren't versioned, deleted scripts linger, and GServer can't be restored from git
 *Open, low, consistency*
 
+**Progress (2026-10-25):** the models and maps are now backed up into `backup/place/` (`tools/backup.lua`, one `.rbxm` per service), and a restore was checked: Workspace, ServerStorage and ReplicatedStorage all rebuilt to the same instance counts as the live place. Scripts are still a one-way export until Rojo is set up.
+
 **What goes wrong:** An AI edit in Studio breaks or deletes an EnemyModels rig, a Bestiary display or the floor-1 map. Git has no copy to diff or restore (this is how the missing floor-2/3 Bestiary displays went unnoticed). A bad GServer edit can't be pasted back from src/ through Source either, and an old src/ file for a deleted script would be re-imported by any future Rojo setup.
 
 **Fix:** Commit a place snapshot (.rbxl) or .rbxm exports of the asset folders with each export. Have export.lua write a manifest and delete stale src files. Adopt Rojo later, once the split is done.

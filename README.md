@@ -39,6 +39,7 @@ src/
 tools/
   bridge.py     a local file bridge Studio can read from and write to (127.0.0.1 only)
   export.lua    paste into Studio's command bar to copy every script into src/ through the bridge
+  backup.lua    paste into Studio's command bar to back up every model and map into backup/place/
 assets/badges/  the badge icons
 assets/passes/  the shop icons for the Game Passes and the tip jar (drawn by tools/make_passes.py)
 docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
@@ -49,6 +50,17 @@ docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
 1. From this folder, run `python tools/bridge.py .`
 2. In Studio (Edit mode), paste `tools/export.lua` into the command bar and run it.
 3. Commit the changes.
+
+## Backing up the models and maps
+
+Scripts are only part of the place: the maps, enemy models, gun meshes, statues and trophies live in Studio. To copy
+them into `backup/place/` (one `.rbxm` model file per service, plus `settings.json` for Lighting's settings):
+
+1. From this folder, run `python tools/bridge.py .`
+2. In Studio (Edit mode), paste `tools/backup.lua` into the command bar and run it.
+3. Commit the changes.
+
+To restore, drag a `.rbxm` into Studio (or use Import) and move its contents back into the matching service.
 
 ## Notes for working on it
 

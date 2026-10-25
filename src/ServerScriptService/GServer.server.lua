@@ -1619,7 +1619,7 @@ local function holdGun(player)
 	local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
 	local grip = hand and hand:FindFirstChild("RightGripAttachment")
 	if not grip then return end
-	local _, id = Shared.gunAttack(player) -- (the Trick Gun's blunderbuss has its own model)
+	local _, id = Shared.gunAttack(player) -- (the Two-Faced Revolver's wailing face has its own model)
 	local model = Instance.new("Model")
 	model.Name = "HeldGun"
 	local mesh, fix = gunMesh(id, 1)
@@ -1793,7 +1793,7 @@ function hurtPlayer(player, amount)
 		return
 	end
 	if testSwitch("EnterTestGod") or player:GetAttribute("DevGod") then return end -- test switch / dev mode: no damage
-	-- Any hit in a fight (to your hearts or to a body you're in) costs that room's Master Round.
+	-- Any hit in a fight (to your hearts or to a body you're in) costs that room's Unscathed bonus.
 	if player:GetAttribute("Flawless") then
 		player:SetAttribute("Flawless", false)
 		FxRemote:FireClient(player, "masterlost")
@@ -2413,11 +2413,11 @@ local function startFight(room, trigger)
 	local rs = rooms[room.id]
 	rs.status = "fighting"
 	rs.wave = 0
-	-- Master Round: everyone starts the fight unhit (see hurtPlayer and clearRoom).
+	-- Unscathed: everyone starts the fight unhit (see hurtPlayer and clearRoom).
 	for _, p in ipairs(runners()) do
 		p:SetAttribute("Flawless", true)
 	end
-	-- Everyone else is pulled into the room, like co-op in Gungeon.
+	-- Everyone else is pulled into the room.
 	for _, p in ipairs(runners()) do
 		local root = rootOf(p)
 		if root and root ~= trigger and Shared.roomAt(root.Position, 2) ~= room and not tower.climbed[p] and Shared.floorAt(root.Position) == room.floor then
@@ -2440,7 +2440,7 @@ end
 
 -- Upgrade cards ---------------------------------------------------------------------------------
 -- After each fight room, everyone in the run picks one of three cards (Shared.CARDS) while the doors stay shut.
--- A room cleared without a hit (a Master Round) deals better odds. The cards' effects are player attributes
+-- A room cleared without a hit (unscathed) deals better odds. The cards' effects are player attributes
 -- (Shared.CARD_STATS) that the rest of this script reads; resetPlayer clears them for the next run.
 -- (All in one table, to keep the number of local names down.)
 local cards = {
@@ -2538,7 +2538,7 @@ function cards.deal(room, lucky)
 		return
 	end
 	local myRun = runId
-	task.wait(1) -- let the "cleared" and Master Round banners show first
+	task.wait(1) -- let the "cleared" and Unscathed banners show first
 	if myRun ~= runId then return end
 	for _, p in ipairs(group) do
 		cards.hands[p] = { cards = cards.hand(p, lucky[p]), run = runId }
@@ -2586,7 +2586,7 @@ local function clearRoom(room)
 			end)
 		end
 	end
-	-- A Master Round (+1 max heart, and luckier cards) for everyone who got through without a hit.
+	-- Unscathed (+1 max heart, and luckier cards) for everyone who got through without a hit.
 	local lucky = {}
 	for _, p in ipairs(runners()) do
 		if p:GetAttribute("Flawless") and not p:GetAttribute("Down") then
@@ -3253,7 +3253,7 @@ function killEnemy(e, possessed)
 				end
 			end)
 		end
-		-- Beating the Keeper without a hit: the Master Round trophy (once) and bonus souls (every time). It's
+		-- Beating the Keeper without a hit: the Unscathed trophy (once) and bonus souls (every time). It's
 		-- told after the victory banner (and the daily's, on a daily).
 		local masters = {}
 		for _, p in ipairs(runners()) do
@@ -3266,7 +3266,7 @@ function killEnemy(e, possessed)
 					addSouls(p, Shared.MASTER_SOULS)
 					FxRemote:FireClient(p, "masterboss", Shared.MASTER_SOULS, e.def.name)
 					if e.kind == "keeper" then -- (the trophy and badge are the Crypt Keeper's)
-						markSeen(p, "keeper_master", "Master Round trophy")
+						markSeen(p, "keeper_master", "Unscathed trophy")
 						awardBadge(p, "master")
 					end
 					task.spawn(saveProfile, p)
@@ -3566,7 +3566,7 @@ end
 local clips = { remote = remote("Reload") }
 function clips.startReload(player, i, attack)
 	if attack.active then
-		-- Rad Gun (Shared.RAD): after max hits in a row the count starts over.
+		-- Heartbeat Revolver (Shared.RAD): after max beats in a row the count starts over.
 		if (player:GetAttribute("RadLevel") or 0) >= Shared.RAD.max then player:SetAttribute("RadLevel", nil) end
 		i.radStart, i.radPressed, i.radHit = os.clock(), false, false
 	end
@@ -3575,7 +3575,7 @@ function clips.startReload(player, i, attack)
 	-- Everyone's screen spins this player's gun until then.
 	player:SetAttribute("ReloadLen", t)
 	player:SetAttribute("ReloadEnd", workspace:GetServerTimeNow() + t)
-	-- Trick Gun: every reload swaps it between pistol and blunderbuss (holdGun swaps the model).
+	-- Two-Faced Revolver: every reload turns its face, weeping to wailing and back (holdGun swaps the model).
 	if attack.trick then player:SetAttribute("TrickForm", not player:GetAttribute("TrickForm") or nil) end
 end
 -- Uses one shot of the gun's clip; false if it's empty or still reloading.
@@ -3593,7 +3593,7 @@ function clips.use(player, i, attack, gunId)
 	if i.ammo <= 0 then clips.startReload(player, i, attack) end
 	return true
 end
--- (press = "active": a Rad Gun active-reload press, and whether it was in the mark on the player's screen.)
+-- (press = "active": a Heartbeat Revolver beat press, and whether it was in the mark on the player's screen.)
 clips.remote.OnServerEvent:Connect(function(player, press, hit)
 	local i = info[player]
 	local gunId = player:GetAttribute("Gun") or "pistol"
@@ -3911,7 +3911,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		attackId = Shared.ENEMIES[body].attack
 		attack = Shared.ATTACKS[attackId]
 	else
-		attack, attackId = Shared.gunAttack(player) -- (the Trick Gun's current form)
+		attack, attackId = Shared.gunAttack(player) -- (the Two-Faced Revolver's current face)
 	end
 	local cooldown = attack.cooldown * (attack.gun and player:GetAttribute("FireRate") or 1)
 	local now = os.clock()
@@ -3939,7 +3939,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 	-- Hot rounds from the chest add to whichever gun you hold.
 	local damage = attack.gun and attack.damage + player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or attack.damage
 	damage *= player:GetAttribute("DmgMult") or 1
-	if attack.active then damage *= Shared.radDamage(player:GetAttribute("RadLevel") or 0) end -- Rad Gun hits in a row
+	if attack.active then damage *= Shared.radDamage(player:GetAttribute("RadLevel") or 0) end -- Heartbeat Revolver beats in a row
 	if not attack.gun then damage *= player:GetAttribute("HostDmg") or 1 end -- Brutal / Hungry Hosts cards
 	-- Gun cards: extra shots, bigger shots, piercing and bouncing.
 	local angles, radius, pierce, bounce = Shared.shotStats(attack, player)
@@ -4286,7 +4286,7 @@ Players.PlayerAdded:Connect(function(player)
 	info[player] = { lastShot = 0, invulnUntil = 0, rollUntil = 0, rollHits = {}, lastBlank = 0 }
 	onboardingStep(player, 1)
 	player:GetAttributeChangedSignal("Gun"):Connect(function()
-		-- A new gun starts fresh: the Trick Gun as a pistol, the Rad Gun's count at nothing.
+		-- A new gun starts fresh: the Two-Faced Revolver weeping, the Heartbeat Revolver's count at nothing.
 		player:SetAttribute("TrickForm", nil)
 		player:SetAttribute("RadLevel", nil)
 		special.reset(player) -- (crows and the lantern don't carry over)

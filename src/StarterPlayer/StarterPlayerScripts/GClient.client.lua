@@ -146,8 +146,8 @@ make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = 
 hud.blanks = text(gui, { Position = UDim2.new(0, 22, 0, 100), Size = UDim2.new(0, 300, 0, 22), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(150, 210, 255), TextStrokeTransparency = 0.3 })
 hud.gun = text(gui, { Position = UDim2.new(0, 22, 0, 126), Size = UDim2.new(0, 360, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0.3 })
 hud.souls = text(gui, { Position = UDim2.new(0, 22, 0, 150), Size = UDim2.new(0, 300, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 255, 220), TextStrokeTransparency = 0.3 })
--- Shown during a fight while you haven't been hit yet (a Master Round is still on).
-hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 174), Size = UDim2.new(0, 300, 0, 20), Text = "◆ NO HITS YET: MASTER ROUND", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
+-- Shown during a fight while you haven't been hit yet (still unscathed).
+hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 174), Size = UDim2.new(0, 300, 0, 20), Text = "◆ NO HITS YET: UNSCATHED", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
 -- The upgrade cards you've picked this run.
 hud.cardList = text(gui, { Position = UDim2.new(0, 22, 0, 200), Size = UDim2.new(0, 330, 0, 80), TextScaled = false, TextSize = 15, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(205, 175, 255), TextStrokeTransparency = 0.4 })
 
@@ -288,25 +288,25 @@ do
 			{ "ball", V(0.5, 0.5, 0.5), C(220, 255, 245) },
 			{ "ball", V(0.9, 0.9, 0.9), C(120, 255, 220), 0.5 },
 		}, trail = { w = 0.4, life = 0.1, C(150, 255, 230), C(40, 200, 170) } },
-		-- The Gungeon guns. Rad Gun: 90s pink and teal, until four RAD reloads in a row make them cool (below).
+		-- Heartbeat Revolver: blood-red pulses, until four beats in a row turn them into hearts (below).
 		rad = { r = 0.4, bits = {
-			{ "ball", V(0.45, 0.45, 0.45), C(255, 255, 255) },
-			{ "ball", V(0.8, 0.8, 0.8), C(255, 110, 200), 0.35 },
-		}, trail = { w = 0.45, life = 0.1, C(255, 110, 200), C(60, 230, 230) } },
-		-- Trick Gun: quicksilver bullets, and fat quicksilver balls from the blunderbuss.
+			{ "ball", V(0.45, 0.45, 0.45), C(255, 225, 230) },
+			{ "ball", V(0.85, 0.85, 0.85), C(255, 40, 75), 0.35 },
+		}, trail = { w = 0.45, life = 0.12, C(255, 60, 90), C(120, 0, 30) } },
+		-- Two-Faced Revolver: pale blue tears when it weeps, and three hot embers when it wails.
 		trick = { r = 0.4, bits = {
-			{ "egg", V(0.4, 0.4, 0.85), C(230, 238, 255) },
-			{ "egg", V(0.7, 0.7, 1.2), C(150, 170, 210), 0.5 },
-		}, trail = { w = 0.4, life = 0.1, z = 0.3, C(220, 230, 255), C(120, 140, 190) } },
-		trick_shotgun = { r = 0.55, bits = {
-			{ "ball", V(0.8, 0.8, 0.8), C(220, 228, 245) },
-			{ "ball", V(1.2, 1.2, 1.2), C(140, 160, 200), 0.55 },
-		}, trail = { w = 0.7, life = 0.08, C(220, 230, 255), C(120, 140, 190) } },
-		-- Vulcan Cannon: plain brass bullets, lots of them.
+			{ "egg", V(0.42, 0.42, 0.8), C(215, 238, 255) },
+			{ "egg", V(0.7, 0.7, 1.15), C(110, 175, 255), 0.5 },
+		}, trail = { w = 0.35, life = 0.12, z = 0.3, C(190, 225, 255), C(60, 110, 220) } },
+		trick_shotgun = { r = 0.5, bits = {
+			{ "ball", V(0.55, 0.55, 0.55), C(255, 235, 160) },
+			{ "ball", V(1, 1, 1), C(255, 100, 30), 0.45 },
+		}, trail = { w = 0.6, life = 0.08, C(255, 170, 60), C(200, 40, 10) } },
+		-- Bone Gatling: ivory splinters, lots of them.
 		vulcan = { r = 0.4, bits = {
-			{ "egg", V(0.35, 0.35, 0.95), C(255, 210, 100) },
-			{ "egg", V(0.3, 0.3, 0.4), C(255, 245, 200), 0, N(0, 0, -0.35) },
-		}, trail = { w = 0.3, life = 0.06, z = 0.4, C(255, 220, 120), C(255, 130, 40) } },
+			{ "block", V(0.22, 0.22, 0.95), C(240, 232, 205) },
+			{ "egg", V(0.3, 0.3, 0.35), C(255, 250, 235), 0, N(0, 0, -0.45) },
+		}, trail = { w = 0.25, life = 0.06, z = 0.4, C(235, 225, 195), C(150, 130, 100) } },
 		-- Lich's Lantern: green ghost fire (the bullets it swallowed).
 		lantern = { r = 0.5, sway = 0.12, bits = {
 			{ "ball", V(0.55, 0.55, 0.55), C(220, 255, 225) },
@@ -415,16 +415,15 @@ do
 			{ "egg", V(0.7, 0.7, 2.8), C(150, 80, 240), 0.45 },
 		}, trail = { w = 0.6, life = 0.15, z = 1.2, C(200, 140, 255), C(90, 40, 200) } },
 	}
-	-- A cool Rad Gun shot: a smiley in sunglasses, always turned to face you (faceCam), like a sprite.
+	-- Four beats in a row: a glowing heart, always turned to face you (faceCam), like a sprite. (Two round lobes
+	-- and a square turned 45° for the point, plus a glint.)
 	bulletLook.styles.rad.cool = { r = 0.56, faceCam = true, bits = {
-		{ "ball", V(1.1, 1.1, 1.1), C(255, 220, 60) },
-		{ "block", V(0.95, 0.12, 0.12), C(15, 15, 20), 0, N(0, 0.17, -0.52), plain },
-		{ "block", V(0.38, 0.26, 0.12), C(15, 15, 20), 0, N(-0.22, 0.08, -0.5), plain },
-		{ "block", V(0.38, 0.26, 0.12), C(15, 15, 20), 0, N(0.22, 0.08, -0.5), plain },
-		{ "block", V(0.42, 0.07, 0.1), C(15, 15, 20), 0, N(0, -0.24, -0.5), plain },
-		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(-0.24, -0.2, -0.47) * A(0, 0, -30), plain },
-		{ "block", V(0.1, 0.07, 0.1), C(15, 15, 20), 0, N(0.24, -0.2, -0.47) * A(0, 0, 30), plain },
-	}, trail = { w = 0.6, life = 0.12, C(255, 110, 200), C(60, 230, 230) } }
+		{ "ball", V(0.62, 0.62, 0.5), C(255, 45, 80), 0, N(-0.2, 0.13, 0) },
+		{ "ball", V(0.62, 0.62, 0.5), C(255, 45, 80), 0, N(0.2, 0.13, 0) },
+		{ "block", V(0.58, 0.58, 0.45), C(255, 45, 80), 0, N(0, -0.1, 0) * A(0, 0, 45) },
+		{ "ball", V(0.16, 0.16, 0.1), C(255, 235, 240), 0, N(-0.24, 0.2, -0.26) },
+		{ "ball", V(1.5, 1.5, 0.4), C(255, 90, 120), 0.75 },
+	}, trail = { w = 0.6, life = 0.14, C(255, 60, 90), C(120, 0, 30) } }
 	-- The Crow Caller's crow: two-part wings with fanned feathers that flap from the shoulder (wing = side, hinge =
 	-- the shoulder; the outer half and feathers also bend at the elbow by amp - 1 times as much), a tail fan, a crest
 	-- and glowing eyes.
@@ -1280,13 +1279,13 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		burst(a, Color3.fromRGB(150, 110, 75), 6, 0.5)
 		playSound("door", 1.6)
 	elseif kind == "master" then
-		hud.showBanner("MASTER ROUND!", GOLD, 2.8, "No hits in the " .. a .. ": +1 max heart")
+		hud.showBanner("UNSCATHED!", GOLD, 2.8, "No hits in the " .. a .. ": +1 max heart")
 		playSound("victory", 1.4)
 	elseif kind == "masterboss" then
-		hud.showBanner("MASTER ROUND!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
+		hud.showBanner("UNSCATHED!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
 		playSound("victory", 1.4)
 	elseif kind == "masterlost" then
-		hud.showToast("Hit! No Master Round in this room", Color3.fromRGB(255, 150, 120), 1.6)
+		hud.showToast("Hit! Not unscathed in this room", Color3.fromRGB(255, 150, 120), 1.6)
 	elseif kind == "spawnmark" then
 		-- Glowing marks where enemies are about to appear.
 		for _, pos in ipairs(a) do
@@ -1863,13 +1862,13 @@ local function refreshCollection()
 				local info = known and plaque:GetAttribute("Info") or (kind == "keeper" and "Defeat it to add it to your Bestiary" or "Possess one to add it to your Bestiary")
 				if not known and Shared.ENEMIES[kind] and (Shared.ENEMIES[kind].floor or 1) > 1 then info = "Lurks on a deeper floor..." end
 				if collected[kind .. "_golden"] then info = "★ GOLDEN FOUND ★  " .. info end
-				if kind == "keeper" and collected.keeper_master then info = "◆ MASTER ROUND ◆  " .. info end
+				if kind == "keeper" and collected.keeper_master then info = "◆ UNSCATHED ◆  " .. info end
 				g.Info.Text = info
 			end
 		end
-		-- The trophies, dark until earned: the Master Round (the Keeper beaten without a hit), and one for beating the
+		-- The trophies, dark until earned: Unscathed (the Keeper beaten without a hit), and one for beating the
 		-- Eclipse on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
-		local trophies = { { "Trophy_master", "keeper_master", "MASTER ROUND", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
+		local trophies = { { "Trophy_master", "keeper_master", "UNSCATHED", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
 		for _, t in ipairs(Shared.DIFFICULTY) do
 			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole tower, beaten on " .. t.name, t.trophy, t.color })
 		end
@@ -1942,7 +1941,7 @@ local function currentAttack()
 		local id = Shared.ENEMIES[body].attack
 		return Shared.ATTACKS[id], id
 	end
-	return Shared.gunAttack(player) -- (the Trick Gun's current form)
+	return Shared.gunAttack(player) -- (the Two-Faced Revolver's current face)
 end
 
 -- charge: for the Soul Charger, how charged the shot is (0 to 1).
@@ -2097,7 +2096,7 @@ end
 function ammo.reset()
 	ammo.gun, ammo.reloadEnd, ammo.chargeStart = nil, nil, nil
 end
--- Rad Gun: R again while it reloads. Inside the mark (Shared.RAD) it's done at once and hits harder (the server
+-- Heartbeat Revolver: R again while it reloads. Inside the beat (Shared.RAD) it's done at once and hits harder (the server
 -- counts it); outside, the count starts over. One try a reload.
 function ammo.activePress(clip)
 	if ammo.pressed or not ammo.reloadEnd then return end
@@ -2611,7 +2610,7 @@ function gunFx.reloadBar(root)
 		round(back, 6)
 		gunFx.barFill = make("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, back)
 		round(gunFx.barFill, 6)
-		-- The Rad Gun's mark: press R while the bar is inside it.
+		-- The Heartbeat Revolver's beat: press R while the bar is inside it.
 		local m = Shared.RAD.mark
 		gunFx.barMark = make("Frame", { Position = UDim2.new(m[1], 0, -0.25, 0), Size = UDim2.new(m[2] - m[1], 0, 1.5, 0), BackgroundColor3 = Color3.fromRGB(255, 110, 200), BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 2 }, back)
 		make("UIStroke", { Color = Color3.fromRGB(90, 240, 230), Thickness = 2 }, gunFx.barMark)
@@ -2626,7 +2625,7 @@ function gunFx.reloadBar(root)
 	end
 end
 
--- A word that pops up over your head and floats away (the Rad Gun's NOICE / COOL / RAD, or WACK).
+-- A word that pops up over your head and floats away (the Heartbeat Revolver's BEAT / PULSE / ALIVE!, or FLATLINE).
 function gunFx.word(words, good)
 	local root = getRoot()
 	if not root then return end
@@ -2644,7 +2643,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		shooting = true
-		if ammo.reloadEnd and ammo.gunAttack().active then ammo.reload() end -- (a click works for the Rad Gun's mark too)
+		if ammo.reloadEnd and ammo.gunAttack().active then ammo.reload() end -- (a click works for the Heartbeat Revolver's mark too)
 	elseif input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonR1 then
 		ammo.reload()
 	elseif input.KeyCode == Enum.KeyCode.Space then
@@ -2870,12 +2869,12 @@ function cards.refresh()
 	cards.help.Text = cards.picked and "" or touch.active and "Tap a card to take it" or pad.active and "D-pad ◀ ▶ to choose  ·  A to take" or "Click a card, or press 1, 2 or 3"
 end
 
--- A new hand from the server (seconds to choose; lucky after a Master Round).
+-- A new hand from the server (seconds to choose; lucky after an unscathed room).
 function cards.show(hand, seconds, lucky)
 	cards.hand, cards.picked, cards.open = hand, nil, true
 	cards.choice = pad.active and 2 or nil
 	cards.deadline, cards.seconds = os.clock() + seconds, seconds
-	cards.sub.Text = lucky == "shrine" and "✦ The shrine answers: rare cards" or lucky and "◆ Master Round: better cards!" or "It lasts for the rest of this run"
+	cards.sub.Text = lucky == "shrine" and "✦ The shrine answers: rare cards" or lucky and "◆ Unscathed: better cards!" or "It lasts for the rest of this run"
 	cards.sub.TextColor3 = lucky and GOLD or Color3.fromRGB(200, 190, 220)
 	local view = camera.ViewportSize
 	cards.scale.Scale = math.min(1, view.X / 820, view.Y / 480)

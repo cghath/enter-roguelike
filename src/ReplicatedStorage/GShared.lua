@@ -5,7 +5,7 @@ local Shared = {}
 
 -- Player ---------------------------------------------------------------------
 Shared.BULLET_Y = 3 -- every bullet flies at this height above the floor
-Shared.PLAYER_RADIUS = 0.9 -- a small hitbox, like Gungeon's
+Shared.PLAYER_RADIUS = 0.9 -- a small hitbox
 Shared.START_HP = 6 -- in half-hearts, so 3 hearts
 Shared.START_BLANKS = 2 -- wards (called blanks in the code): clear every enemy bullet on screen
 Shared.HIT_INVULN = 1 -- seconds you can't be hit again after a hit
@@ -50,16 +50,16 @@ Shared.ATTACKS = {
 	-- so the far end of its loop is where you aimed, then homes back to you.
 	boomerang = { name = "Bone Boomerang", gun = true, found = true, cooldown = 0.8, speed = 58, damage = 5, radius = 1.1, angles = { -26 }, pierce = true, boomerang = 0.6, curl = 1.5, life = 2.8, kick = 0.8, color = Color3.fromRGB(240, 232, 205), desc = "Flies out in a loop and comes back, hitting enemies both ways" },
 	charger = { name = "Soul Charger", gun = true, cooldown = 0.22, speed = 85, damage = 2, radius = 0.4, angles = { 0 }, charge = 1.1, chargedDamage = 16, chargedRadius = 1.1, clip = 6, reload = 1.3, kick = 0.4, color = Color3.fromRGB(120, 255, 220), desc = "Tap for quick shots, or hold to charge a huge piercing blast" },
-	-- Three guns remade from Enter the Gungeon, with its stats scaled to ours (damage x0.4, shot speed x2.5, the
-	-- same fire rates, clips and reloads). spread: each trigger pull goes up to this many degrees off your aim
-	-- (picked on the shooter's screen, so everyone sees the same shots); bounce: wall bounces it always has.
-	-- Rad Gun (active): an active reload, see Shared.RAD.
-	rad = { name = "Rad Gun", gun = true, cooldown = 0.15, speed = 75, damage = 1.6, radius = 0.4, angles = { 0 }, clip = 12, reload = 0.9, active = true, kick = 0.5, shell = Color3.fromRGB(255, 120, 200), color = Color3.fromRGB(255, 110, 200), desc = "Hit R again inside the mark for a RAD reload: it hits harder every time in a row" },
-	-- Trick Gun: a ricocheting pistol that turns into a blunderbuss (trick: its other form) every reload, and back.
-	trick = { name = "Trick Gun", gun = true, cooldown = 0.14, speed = 75, damage = 2.8, radius = 0.4, angles = { 0 }, spread = 2, bounce = 4, clip = 6, reload = 1.2, trick = "trick_shotgun", kick = 0.6, shell = Color3.fromRGB(200, 200, 215), color = Color3.fromRGB(215, 225, 240), desc = "A pistol whose shots bounce 4 times, and a blunderbuss: it swaps every reload" },
-	trick_shotgun = { name = "Trick Gun", gun = true, form = true, cooldown = 0.8, speed = 62, damage = 3.2, radius = 0.55, angles = { -5, 5 }, spread = 5, life = 0.32, clip = 6, reload = 1.2, kick = 1.2, shell = Color3.fromRGB(200, 55, 50), shells = 2, color = Color3.fromRGB(215, 225, 240) },
-	-- Vulcan Cannon: a hose of bullets with a huge clip. Too strong to sell; it turns up in chests.
-	vulcan = { name = "Vulcan Cannon", gun = true, found = true, cooldown = 0.05, speed = 88, damage = 2, radius = 0.4, angles = { 0 }, spread = 12, clip = 900, reload = 0.6, kick = 0.25, shell = Color3.fromRGB(230, 185, 90), color = Color3.fromRGB(255, 205, 90), desc = "Sprays a storm of bullets and almost never reloads" },
+	-- Three odd ones. spread: each trigger pull goes up to this many degrees off your aim (picked on the shooter's
+	-- screen, so everyone sees the same shots); bounce: wall bounces it always has. (Their ids are older than their
+	-- names; saves hold the ids, so they stay.)
+	-- Heartbeat Revolver (active): reload on the beat of its heart, see Shared.RAD.
+	rad = { name = "Heartbeat Revolver", gun = true, cooldown = 0.16, speed = 72, damage = 1.7, radius = 0.4, angles = { 0 }, clip = 10, reload = 1, active = true, kick = 0.5, shell = Color3.fromRGB(150, 30, 45), color = Color3.fromRGB(255, 70, 100), desc = "Press R again on the heartbeat as it reloads: every beat in a row makes it hit harder" },
+	-- Two-Faced Revolver: every reload turns its face (trick: its other form), from weeping to wailing and back.
+	trick = { name = "Two-Faced Revolver", gun = true, cooldown = 0.17, speed = 70, damage = 2.6, radius = 0.4, angles = { 0 }, spread = 2, bounce = 3, clip = 7, reload = 1.1, trick = "trick_shotgun", kick = 0.6, shell = Color3.fromRGB(170, 200, 235), color = Color3.fromRGB(150, 205, 255), desc = "Every reload turns its face: weeping tears that bounce off walls, or a wailing blast of embers" },
+	trick_shotgun = { name = "Two-Faced Revolver", gun = true, form = true, cooldown = 0.7, speed = 60, damage = 2.2, radius = 0.5, angles = { -9, 0, 9 }, spread = 4, life = 0.3, clip = 7, reload = 1.1, kick = 1.1, shell = Color3.fromRGB(200, 70, 40), shells = 3, color = Color3.fromRGB(255, 120, 60) },
+	-- Bone Gatling: a crank-handled hose of bone splinters with a huge drum. Too strong to sell; it turns up in chests.
+	vulcan = { name = "Bone Gatling", gun = true, found = true, cooldown = 0.06, speed = 82, damage = 1.8, radius = 0.4, angles = { 0 }, spread = 10, clip = 600, reload = 0.8, kick = 0.25, shell = Color3.fromRGB(235, 225, 195), color = Color3.fromRGB(240, 232, 205), desc = "Cranks out a storm of bone splinters and almost never reloads" },
 	-- Crypt specials (see the Special guns rules below the attacks).
 	-- Crow Caller (crow): each shot is a crow flying out that joins the flock circling you.
 	crow = { name = "Crow Caller", gun = true, cooldown = 0.55, speed = 55, damage = 2, radius = 0.6, angles = { 0 }, pierce = true, life = 0.45, crow = true, kick = 0.5, color = Color3.fromRGB(160, 120, 255), desc = "Every shot adds a crow to your flock, and crows dive at whatever you aim at" },
@@ -107,21 +107,21 @@ for _, a in pairs(Shared.ATTACKS) do
 	if a.split then Shared.SPLIT_FORMS[a.split] = true end
 end
 
--- The Rad Gun's active reload: while it reloads, press reload again while the bar is inside the mark (as a share
--- of the bar). Each hit in a row multiplies its damage (damage[level + 1], then x1.2 a level past the list), makes
--- the next reload quicker (reload) and its shots 10% bigger a level (up to 8). A miss, or letting a reload
--- finish by itself, starts the count over, and so does a reload after max hits in a row (Gungeon's numbers).
+-- The Heartbeat Revolver's active reload: while it reloads, press reload again while the bar is inside the beat
+-- (mark, as a share of the bar). Each beat hit in a row multiplies its damage (damage[level + 1], then x1.15 a level
+-- past the list), makes the next reload quicker (reload) and its shots 10% bigger a level (up to 8). A miss, or
+-- letting a reload finish by itself, starts the count over, and so does a reload after max beats in a row.
 Shared.RAD = {
-	damage = { 1, 2.16, 3.888, 7.776, 15.552, 18.662, 22.395, 26.874, 32.249 },
-	reload = { 0.9, 0.6, 0.6, 0.48, 0.36, 0.32, 0.28, 0.24 },
-	mark = { 0.5, 0.7 },
-	max = 14,
-	words = { "NOICE", "COOL", "RAD" },
-	miss = "WACK",
+	damage = { 1, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4, 5.3, 6.3 },
+	reload = { 1, 0.8, 0.7, 0.6, 0.5, 0.45, 0.4 },
+	mark = { 0.45, 0.65 },
+	max = 10,
+	words = { "BEAT", "PULSE", "ALIVE!" },
+	miss = "FLATLINE",
 }
 function Shared.radDamage(level)
 	local list = Shared.RAD.damage
-	return level < #list and list[level + 1] or list[#list] * 1.2 ^ (level - #list + 1)
+	return level < #list and list[level + 1] or list[#list] * 1.15 ^ (level - #list + 1)
 end
 
 -- Special guns -----------------------------------------------------------------------------------
@@ -151,7 +151,7 @@ Shared.CLASH = { radius = 7, mult = 2 }
 Shared.PUDDLE = { radius = 3.4, life = 3, tick = 0.4, damage = 1.4, max = 10 }
 Shared.SMOKE = { radius = 6.5, life = 1.6 }
 
--- The gun a player is firing right now and its attack id: the Trick Gun's other form while TrickForm is set.
+-- The gun a player is firing right now and its attack id: the Two-Faced Revolver's wailing face while TrickForm is set.
 -- (Bodies' attacks are separate; clips always go by the Gun attribute.)
 function Shared.gunAttack(player)
 	local id = player:GetAttribute("Gun") or "pistol"
@@ -643,8 +643,8 @@ Shared.COLLECTION = { "bonehead", "wick", "brute", "digger", "banshee", "knight"
 	"bulwark_golden", "chorister_golden", "gargoyle_golden", "bellringer_golden",
 	"bonehead_golden", "wick_golden", "brute_golden", "digger_golden", "banshee_golden", "knight_golden", "keeper_master" }
 
--- Master Rounds, like Gungeon's: clear a fight room without getting hit (hearts or a body you're in) for
--- +1 max heart this run. Beating the Keeper without a hit earns the Master Round trophy in the Hall of Souls
+-- Unscathed: clear a fight room without getting hit (hearts or a body you're in) for +1 max heart this run.
+-- Beating the Keeper without a hit earns the Unscathed trophy in the Hall of Souls
 -- (Bestiary entry "keeper_master") and bonus souls every time.
 Shared.MASTER_SOULS = 20
 
@@ -746,7 +746,7 @@ function Shared.shotStats(attack, player)
 		end
 	end
 	local radius = attack.radius * (player:GetAttribute("ShotSize") or 1)
-	if attack.active then radius *= 1 + 0.1 * math.min(player:GetAttribute("RadLevel") or 0, 8) end -- (Rad Gun shots grow)
+	if attack.active then radius *= 1 + 0.1 * math.min(player:GetAttribute("RadLevel") or 0, 8) end -- (Heartbeat Revolver shots grow)
 	return angles, radius, attack.pierce == true or player:GetAttribute("Pierce") == true, (attack.bounce or 0) + (player:GetAttribute("Bounce") or 0)
 end
 
@@ -918,7 +918,7 @@ Shared.TRAILS = {
 	{ id = "prism", name = "Prism", pass = 2055377414, robux = 99, desc = "Every shot a new colour of the rainbow", rainbow = true },
 	{ id = "regal", name = "Regal", vip = true, desc = "Gold and glittering", sparkle = 10,
 		core = Color3.fromRGB(255, 250, 225), glow = Color3.fromRGB(255, 195, 50), tail = Color3.fromRGB(190, 110, 10) },
-	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Earn the Master Round", desc = "Silver-white",
+	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Beat the Keeper unscathed", desc = "Silver-white",
 		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(200, 230, 255), tail = Color3.fromRGB(110, 150, 255) },
 	{ id = "nightmare", name = "Nightmare", earn = "beat_nightmare", how = "Conquer Nightmare", desc = "Crimson and black",
 		core = Color3.fromRGB(255, 130, 150), glow = Color3.fromRGB(150, 0, 40), tail = Color3.fromRGB(25, 0, 10) },

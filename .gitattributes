@@ -6,6 +6,8 @@
 *.py text eol=lf
 *.toml text eol=lf
 *.yml text eol=lf
+*.txt text eol=lf
+.luaurc text eol=lf
 # Roblox model and place files are binary.
 *.rbxm binary
 *.rbxl binary

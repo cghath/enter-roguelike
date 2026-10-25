@@ -1,0 +1,8 @@
+{
+	"languageMode": "nonstrict",
+	"lint": {
+		"SameLineStatement": false,
+		"ImplicitReturn": false,
+		"LocalShadow": false
+	}
+}

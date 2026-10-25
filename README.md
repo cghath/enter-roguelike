@@ -39,13 +39,15 @@ src/
   ServerStorage/Builders/Observatory.lua              builds floor 3's map in Edit mode (not used in play)
 tools/
   bridge.py     a local file bridge Studio can read from and write to (127.0.0.1 only)
-  check.py      checks every script: Roblox's Luau compiler, then Selene (the linter)
+  check.py      checks every script: Roblox's Luau compiler, Selene (the linter), luau-lsp (the type checker)
+  typecheck-baseline.txt  the type checker's known false alarms, which check.py lets through
   sync.lua      paste into Studio's command bar to copy changed scripts from src/ into Studio
   export.lua    the other way: copies every script from Studio into src/ (after editing in Studio)
   backup.lua    paste into Studio's command bar to back up every model and map into backup/place/
 backup/place/  the models and maps, one .rbxm per service
 default.project.json  the Rojo project: which file is which script (scripts only)
 selene.toml    the linter's settings
+.luaurc        the type checker's settings
 assets/badges/  the badge icons
 assets/passes/  the shop icons for the Game Passes and the tip jar (drawn by tools/make_passes.py)
 docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
@@ -56,9 +58,13 @@ docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
 The files are the source, and Studio follows them.
 
 1. Edit the files in `src/`.
-2. Run `python tools/check.py`. It compiles every script with Roblox's own Luau compiler and runs Selene; a clean
-   run prints only "All checks passed". The tools live outside the repo, in `~/tools/roblox-dev` (see the top of
-   `check.py`).
+2. Run `python tools/check.py`. It compiles every script with Roblox's own Luau compiler, runs Selene, and runs
+   the luau-lsp type checker (which knows the whole Roblox API, so it catches misspelt fields and properties and
+   wrong argument counts); a clean run prints only "All checks passed". The type checker can't follow this code's
+   habit of adding fields to a table after making it, so its few dozen false alarms are kept in
+   `tools/typecheck-baseline.txt` and only new findings fail. `--lsp` lists them all with line numbers, and
+   `--accept` takes the current findings as the new baseline (for when a new one is a false alarm too). The tools
+   live outside the repo, in `~/tools/roblox-dev` (see the top of `check.py`).
 3. Get the changes into Studio, either way:
    - **Rojo (live):** run `rojo serve`, then press **Connect** in Studio's Rojo plugin. Every save syncs at once.
      `default.project.json` names only the five scripts and tells Rojo to leave everything else alone, so it can't

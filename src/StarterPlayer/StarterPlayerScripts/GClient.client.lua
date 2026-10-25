@@ -3995,7 +3995,7 @@ RunService.RenderStepped:Connect(function(dt)
 					-- Lich's Lantern swallows it (the server is told below).
 					removeBullet(b)
 					table.insert(special.soak, b.id)
-					special.gulp(to, root)
+					special.gulp(to)
 				elseif canBeHit and myShield and segDist(root.Position, from, to) < b.radius + Shared.PLAYER_RADIUS
 					and moving.Magnitude > 0.001 and moving.Unit:Dot(root.CFrame.LookVector) < -0.35 then
 					-- Inside a Shield Knight: bullets hitting your front are blocked.

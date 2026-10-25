@@ -3899,6 +3899,8 @@ end
 -- charge: how charged a Soul Charger shot was (0 to 1).
 ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return end
+	-- (Real numbers only: an infinity or not-a-number would make bullets that every screen then has to draw.)
+	if not (origin.Magnitude < 1e6 and dir.Magnitude < 1e6) then return end
 	local i = info[player]
 	local root = rootOf(player)
 	if not i or not root or not player:GetAttribute("InRun") or player:GetAttribute("Down") then return end
@@ -4220,13 +4222,23 @@ function shop.checkPasses(player)
 	end
 	for _, id in ipairs(ids) do
 		if id ~= 0 then
-			local ok, has = pcall(function() return shop.market:UserOwnsGamePassAsync(player.UserId, id) end)
+			local ok, has = withRetries(function() return shop.market:UserOwnsGamePassAsync(player.UserId, id) end)
 			if not ok then owned.unsure = true elseif has then owned[id] = true end
 		end
 	end
 	if not player.Parent then return end
+	-- (Anything bought while this was asking counts too.)
+	for id, has in pairs(shop.passes[player] or {}) do
+		if id ~= "unsure" and has then owned[id] = true end
+	end
 	shop.passes[player] = owned
 	shop.refresh(player)
+	-- Roblox didn't answer about some of them: ask again in a minute, so what someone paid for isn't gone all session.
+	if owned.unsure then
+		task.delay(60, function()
+			if player.Parent and shop.passes[player] == owned then shop.checkPasses(player) end
+		end)
+	end
 end
 -- Equip one you own (or nil to take it off).
 shop.remote.OnServerEvent:Connect(function(player, slot, id)
@@ -4242,8 +4254,10 @@ shop.remote.OnServerEvent:Connect(function(player, slot, id)
 end)
 shop.market.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
 	if not bought then return end
-	local passes = shop.passes[player]
-	if passes then passes[passId] = true end
+	-- (Bought before Roblox has said what else they own: kept, and added to that answer when it comes.)
+	local passes = shop.passes[player] or { unsure = true }
+	shop.passes[player] = passes
+	passes[passId] = true
 	shop.refresh(player)
 	FxRemote:FireClient(player, passId == Shared.TIP.pass and "tipthanks" or "bought")
 end)

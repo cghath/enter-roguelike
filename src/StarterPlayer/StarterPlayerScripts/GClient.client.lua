@@ -3275,6 +3275,23 @@ do
 	wardrobe.card(extras, 2, { name = Shared.TIP.name, desc = Shared.TIP.desc, icon = "♥" }, "tip")
 end
 
+-- A pass's price as Roblox has it now (it can differ by country, with regional pricing), asked once and then
+-- remembered; the price in Shared is shown until Roblox answers.
+wardrobe.prices = {}
+function wardrobe.price(pass, fallback)
+	if wardrobe.prices[pass] == nil then
+		wardrobe.prices[pass] = false
+		task.spawn(function()
+			local ok, got = pcall(function() return MarketplaceService:GetProductInfoAsync(pass, Enum.InfoType.GamePass) end)
+			if ok and type(got) == "table" and tonumber(got.PriceInRobux) then
+				wardrobe.prices[pass] = tonumber(got.PriceInRobux)
+				if wardrobe.open then wardrobe.refresh() end
+			end
+		end)
+	end
+	return "R$ " .. (wardrobe.prices[pass] or fallback)
+end
+
 -- What each card's button says and does, from what you own and have on.
 function wardrobe.state(entry)
 	local item, kind = entry.item, entry.kind
@@ -3283,11 +3300,11 @@ function wardrobe.state(entry)
 	local vip = player:GetAttribute("VIP") == true
 	if kind == "vip" then
 		if vip then return "YOU'RE VIP", GOLD end
-		return Shared.VIP.pass ~= 0 and ("R$ " .. Shared.VIP.robux) or "COMING SOON", Color3.fromRGB(60, 140, 80), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass
+		return Shared.VIP.pass ~= 0 and wardrobe.price(Shared.VIP.pass, Shared.VIP.robux) or "COMING SOON", Color3.fromRGB(60, 140, 80), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass
 	elseif kind == "tip" then
 		if Shared.TIP.product ~= 0 then return "TIP R$ " .. Shared.TIP.robux, Color3.fromRGB(170, 70, 110), "tip" end
 		if player:GetAttribute("Tipped") then return "THANK YOU ♥", GOLD end
-		if (Shared.TIP.pass or 0) ~= 0 then return "TIP R$ " .. Shared.TIP.robux, Color3.fromRGB(170, 70, 110), "buy", Shared.TIP.pass end
+		if (Shared.TIP.pass or 0) ~= 0 then return "TIP " .. wardrobe.price(Shared.TIP.pass, Shared.TIP.robux), Color3.fromRGB(170, 70, 110), "buy", Shared.TIP.pass end
 		return "COMING SOON", Color3.fromRGB(70, 62, 86)
 	end
 	local on = player:GetAttribute(kind == "trail" and "Trail" or "PossessFx") == item.id
@@ -3296,7 +3313,7 @@ function wardrobe.state(entry)
 	if item.earn then return item.how, Color3.fromRGB(70, 62, 86) end
 	if item.vip then return "WITH VIP", Color3.fromRGB(70, 62, 86), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass end
 	if item.pass == 0 then return "COMING SOON", Color3.fromRGB(70, 62, 86) end
-	return "R$ " .. item.robux, Color3.fromRGB(60, 140, 80), "buy", item.pass
+	return wardrobe.price(item.pass, item.robux), Color3.fromRGB(60, 140, 80), "buy", item.pass
 end
 function wardrobe.refresh()
 	for _, entry in ipairs(wardrobe.cards) do

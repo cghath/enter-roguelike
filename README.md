@@ -51,6 +51,7 @@ selene.toml    the linter's settings
 assets/badges/  the badge icons
 assets/passes/  the shop icons for the Game Passes and the tip jar (drawn by tools/make_passes.py)
 docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
+docs/AUDIT-2026-10-25-shop.md  the shop, saves and cheat-path audit
 ```
 
 ## Working on the scripts

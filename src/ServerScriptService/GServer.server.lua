@@ -2901,6 +2901,7 @@ function tower.buildSecrets()
 		local glass = room.floor == 3 -- (the observatory's walls are glass, so its crack is a cracked pane)
 		if s.kind == "crack" then
 			local wall = tower.part(model, "CrackedWall", size, CFrame.new(at + Vector3.new(0, Shared.WALL_HEIGHT / 2, 0)), glass and Color3.fromRGB(150, 185, 235) or stone:Lerp(Color3.new(0, 0, 0), 0.06), glass and Enum.Material.Glass or Enum.Material.Limestone, true)
+			-- selene: allow(shadowing)
 			local crackColor = crackColor
 			if glass then
 				wall.Transparency = 0.45
@@ -2909,7 +2910,7 @@ function tower.buildSecrets()
 			end
 			-- Jagged cracks that glow faintly violet, and rubble at its foot.
 			local rng = Random.new(7)
-			for k = 1, 3 do
+			for _ = 1, 3 do
 				local p = face + across * rng:NextNumber(-3, 3) + Vector3.new(0, rng:NextNumber(1.5, 6.5), 0)
 				local angle = rng:NextNumber(0, math.pi)
 				for _ = 1, 4 do
@@ -3396,6 +3397,7 @@ end
 
 -- The portals: a countdown runs while someone stands in a circle, then everyone in it goes down together.
 local portalTimers = {}
+-- selene: allow(shadowing)
 local function updatePortals(step)
 	for _, portal in ipairs(lobby.Portals:GetChildren()) do
 		local pad = portal:FindFirstChild("Pad")
@@ -3776,7 +3778,7 @@ end
 
 -- Rose Window: a shard that hits an enemy shatters into its split attack, flying on from there (and not
 -- hitting that enemy again). Everyone's screen is sent the new shards, the shooter's too.
-function special.split(b, from, to, e)
+function special.split(b, _from, _to, e)
 	local attack = Shared.ATTACKS[b.split]
 	local heading = math.deg(math.atan2(b.vx, -b.vz))
 	local at = e.pos - Vector3.new(b.vx, 0, b.vz).Unit * e.radius * 0.5
@@ -3796,7 +3798,7 @@ end
 
 -- Holy Water Sprayer: a drop that lands leaves a burning puddle there, or tops up one close by.
 special.puddles, special.smokes = {}, {}
-function special.addPuddle(owner, pos, damage)
+function special.addPuddle(owner, pos)
 	local P = Shared.PUDDLE
 	local now = os.clock()
 	local mine = 0
@@ -3819,13 +3821,14 @@ function special.addPuddle(owner, pos, damage)
 			end
 		end
 	end
+	-- selene: allow(shadowing)
 	local mult = owner and typeof(owner) == "Instance" and owner:GetAttribute("DmgMult") or 1
 	table.insert(special.puddles, { owner = owner, pos = Vector3.new(pos.X, Y, pos.Z), untilT = now + P.life, nextTick = now + P.tick, damage = P.damage * mult })
 	fx("puddle", Vector3.new(pos.X, 0, pos.Z), P.radius, P.life)
 end
 
 -- Every frame: puddles burn the enemies standing in them; censer smoke swallows enemy bullets.
-function special.updateFields(now, serverNow)
+function special.updateFields(now)
 	for k = #special.puddles, 1, -1 do
 		local pd = special.puddles[k]
 		if now > pd.untilT then
@@ -4024,7 +4027,7 @@ end)
 
 PossessRemote.OnServerEvent:Connect(function(player)
 	if not player:GetAttribute("InRun") then return end
-	local root, humanoid = rootOf(player)
+	local root = rootOf(player)
 	if not root or runOver or player:GetAttribute("Down") then return end
 	if player:GetAttribute("Body") ~= "" then
 		eject(player)
@@ -4245,6 +4248,7 @@ shop.market.PromptGamePassPurchaseFinished:Connect(function(player, passId, boug
 	FxRemote:FireClient(player, passId == Shared.TIP.pass and "tipthanks" or "bought")
 end)
 -- The tip jar: nothing to hand over, just thanks.
+-- selene: allow(shadowing)
 shop.market.ProcessReceipt = function(info)
 	if Shared.TIP.product ~= 0 and info.ProductId == Shared.TIP.product then
 		local player = Players:GetPlayerByUserId(info.PlayerId)
@@ -4798,6 +4802,7 @@ end
 
 -- Starts a crew once the dungeon has sat empty for a moment and someone would see it (and nobody is counting
 -- down in a portal); ends it a while after nobody is looking any more, so it isn't running for no one.
+-- selene: allow(shadowing)
 local function updatePhantomStarter(step)
 	if runMode == "phantom" and runActive and not runOver then
 		phantomAlone = phantomViewers() and 0 or phantomAlone + step
@@ -4991,7 +4996,7 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	updatePhantoms(dt, now)
 	special.updateCrows(now)
-	special.updateFields(now, serverNow)
+	special.updateFields(now)
 
 	-- The players' bullets: stop at walls, hurt the first enemy they touch.
 	for i = #playerBullets, 1, -1 do
@@ -5057,7 +5062,7 @@ RunService.Heartbeat:Connect(function(dt)
 		b.fx0, b.fz0 = from.X, from.Z -- (this frame's path, for special.clash)
 		b.lx, b.lz = to.X, to.Z
 		if dead then
-			if b.puddle then special.addPuddle(b.owner, to, b.damage) end -- (holy water leaves a puddle where it lands)
+			if b.puddle then special.addPuddle(b.owner, to) end -- (holy water leaves a puddle where it lands)
 			if b.kind == "crow" and typeof(b.owner) == "Instance" and not next(b.hits) then special.missCrow(b.owner, to) end
 			table.remove(playerBullets, i)
 		end
@@ -5179,6 +5184,7 @@ RunService.Heartbeat:Connect(function(dt)
 
 	tickTime += dt
 	if tickTime >= 0.1 then
+		-- selene: allow(shadowing)
 		local step = tickTime
 		tickTime = 0
 		checkRooms()

@@ -220,6 +220,8 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 **Progress (2026-10-25):** the models and maps are now backed up into `backup/place/` (`tools/backup.lua`, one `.rbxm` per service), and a restore was checked: Workspace, ServerStorage and ReplicatedStorage all rebuilt to the same instance counts as the live place. Scripts are still a one-way export until Rojo is set up.
 
+**Progress (2026-10-25, later):** the files are now the source of the scripts. `default.project.json` maps the five scripts for Rojo (and leaves every other instance alone); `tools/sync.lua` copies changed files into Studio on demand and refuses any that don't compile; `tools/check.py` runs Roblox's Luau compiler and Selene first. Not yet tested: Rojo's live sync with the 220,000-character GServer.
+
 **What goes wrong:** An AI edit in Studio breaks or deletes an EnemyModels rig, a Bestiary display or the floor-1 map. Git has no copy to diff or restore (this is how the missing floor-2/3 Bestiary displays went unnoticed). A bad GServer edit can't be pasted back from src/ through Source either, and an old src/ file for a deleted script would be re-imported by any future Rojo setup.
 
 **Fix:** Commit a place snapshot (.rbxl) or .rbxm exports of the asset folders with each export. Have export.lua write a manifest and delete stale src files. Adopt Rojo later, once the split is done.

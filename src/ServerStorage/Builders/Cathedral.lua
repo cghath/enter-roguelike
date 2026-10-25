@@ -476,7 +476,7 @@ function DECOR.cloister(f, room)
 		part(f.decor, "Gravestone", Vector3.new(1.8, 2.4, 0.5), CFrame.new(p + Vector3.new(0, 1.2, 0)) * CFrame.Angles(math.rad(rng:NextNumber(-8, 8)), 0, math.rad(rng:NextNumber(-6, 6))), PAL.stone, M.Slate)
 	end
 	-- The tell-tale crack is drawn on the wall blocker by the server; moss creeps toward it here.
-	for k = 1, 5 do
+	for _ = 1, 5 do
 		local p = Vector3.new(room.x + room.w / 2 - 0.4, 0.2, room.z + rng:NextNumber(-7, 7))
 		part(f.decor, "Rubble", Vector3.new(rng:NextNumber(0.4, 0.9), rng:NextNumber(0.3, 0.6), rng:NextNumber(0.4, 0.9)), CFrame.new(p) * CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 6), 0), PAL.stone, M.Slate)
 	end

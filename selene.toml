@@ -1,0 +1,11 @@
+# Selene (the Luau linter) with Roblox's API. A clean run prints nothing, so anything it reports is new.
+std = "roblox"
+
+[lints]
+# Style only: several short statements on a line, UDim2.new(x, 0, y, 0) instead of fromScale, and the bullet looks'
+# tables that mix list items with named fields on purpose.
+multiple_statements = "allow"
+roblox_manual_fromscale_or_fromoffset = "allow"
+mixed_table = "allow"
+# Different keys doing the same thing (R2 and left-click both fire) is deliberate.
+if_same_then_else = "allow"

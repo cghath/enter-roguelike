@@ -171,7 +171,7 @@ local function buildWalls(solid, decor, room, secretSides)
 	local doors = {}
 	for _, s in ipairs(room.doors) do doors[s] = true end
 	for _, side in ipairs({ "N", "S", "E", "W" }) do
-		local c, axis, len, inward = sideInfo(room, side)
+		local c, axis, len = sideInfo(room, side)
 		local function sz(l, h, t) return axis == "x" and Vector3.new(l, h, t) or Vector3.new(t, h, l) end
 		local gap = doors[side] and Shared.DOOR_WIDTH or secretSides[side] and Shared.SECRET_GAP or nil
 		local function seg(from, to)
@@ -556,7 +556,7 @@ function DECOR.reliquary(f, room) -- the Chart Room
 	part(f.decor, "GlobeStand", Vector3.new(3.2, 0.5, 0.5), CFrame.new(g + Vector3.new(0, 1.6, 0)) * UP, PAL.brassDark, M.Metal, { shape = CYL })
 	part(f.decor, "Globe", Vector3.one * 2.8, CFrame.new(g + Vector3.new(0, 4.4, 0)), C(40, 60, 130), M.SmoothPlastic, { shape = BALL })
 	part(f.decor, "Meridian", Vector3.new(0.15, 3.4, 3.4), CFrame.new(g + Vector3.new(0, 4.4, 0)) * CFrame.Angles(0, math.rad(30), 0), PAL.brass, M.Metal, { shape = CYL })
-	for k = 1, 8 do
+	for _ = 1, 8 do
 		local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-1, 1), rng:NextNumber(-1, 1)).Unit
 		part(f.decor, "GlobeStar", Vector3.one * 0.25, CFrame.new(g + Vector3.new(0, 4.4, 0) + dir * 1.4), PAL.star, M.Neon, { shape = BALL })
 	end

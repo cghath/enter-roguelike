@@ -27,7 +27,8 @@ three floor stars to stand on (floor 3).
 
 ## What's in this repo
 
-The place itself (models, maps, UI) lives on Roblox. This repo holds every script in it, exported from Studio:
+The files in `src/` are the source of the game's scripts: edit them here and sync them into Studio (see Working on
+the scripts). The models and maps live in the place on Roblox, with a backup copy in `backup/place/`.
 
 ```
 src/
@@ -38,18 +39,36 @@ src/
   ServerStorage/Builders/Observatory.lua              builds floor 3's map in Edit mode (not used in play)
 tools/
   bridge.py     a local file bridge Studio can read from and write to (127.0.0.1 only)
-  export.lua    paste into Studio's command bar to copy every script into src/ through the bridge
+  check.py      checks every script: Roblox's Luau compiler, then Selene (the linter)
+  sync.lua      paste into Studio's command bar to copy changed scripts from src/ into Studio
+  export.lua    the other way: copies every script from Studio into src/ (after editing in Studio)
   backup.lua    paste into Studio's command bar to back up every model and map into backup/place/
+backup/place/  the models and maps, one .rbxm per service
+default.project.json  the Rojo project: which file is which script (scripts only)
+selene.toml    the linter's settings
 assets/badges/  the badge icons
 assets/passes/  the shop icons for the Game Passes and the tip jar (drawn by tools/make_passes.py)
 docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
 ```
 
-## Updating the export
+## Working on the scripts
 
-1. From this folder, run `python tools/bridge.py .`
-2. In Studio (Edit mode), paste `tools/export.lua` into the command bar and run it.
-3. Commit the changes.
+The files are the source, and Studio follows them.
+
+1. Edit the files in `src/`.
+2. Run `python tools/check.py`. It compiles every script with Roblox's own Luau compiler and runs Selene; a clean
+   run prints only "All checks passed". The tools live outside the repo, in `~/tools/roblox-dev` (see the top of
+   `check.py`).
+3. Get the changes into Studio, either way:
+   - **Rojo (live):** run `rojo serve`, then press **Connect** in Studio's Rojo plugin. Every save syncs at once.
+     `default.project.json` names only the five scripts and tells Rojo to leave everything else alone, so it can't
+     touch the models or maps.
+   - **Sync (on demand):** run `python tools/bridge.py .`, then paste `tools/sync.lua` into Studio's command bar.
+     It copies only the scripts that changed, and skips any file that doesn't compile.
+4. Playtest, then commit.
+
+If you edit a script in Studio instead, copy it back to the files before anything else: run the bridge and paste
+`tools/export.lua` into the command bar.
 
 ## Backing up the models and maps
 
@@ -64,11 +83,23 @@ To restore, drag a `.rbxm` into Studio (or use Import) and move its contents bac
 
 ## Notes for working on it
 
-- `GServer` is over 200,000 characters, the most a script's `Source` can be set to directly. Edit it in Studio's
-  script editor, or from a plugin with `ScriptEditorService:UpdateSourceAsync`.
+- `GServer` is over 200,000 characters, the most a script's `Source` can be set to directly. `tools/sync.lua` gets
+  around that with `ScriptEditorService:UpdateSourceAsync`. Whether Rojo's live sync copes with a script that size
+  hasn't been tested yet; splitting GServer into modules (audit #5) removes the problem.
 - `GServer` sits near Luau's limit of 200 local variables in one scope, so new server code goes inside the existing
   tables (`tower`, `special`, `cards`) rather than new top-level locals.
 - To rebuild a floor's map after changing its rooms in `GShared`, run its builder in Edit mode:
   `loadstring(game.ServerStorage.Builders.Observatory.Source)().build()`
 - In Studio playtests, the red DEV button and the Dev remote help: `gun` (any gun), `god`, `boss` (to this floor's
   boss door), `floor` (jump the run to floor N's landing) and `killall`.
+
+## The staging place
+
+A test copy of the game, so changes can be played on Roblox before they reach the live game:
+
+1. In Studio, with Enter open: **File → Publish to Roblox As…** → **Create new experience**. Name it
+   "Enter (staging)" and keep it private.
+2. To test a change on Roblox, publish to the staging experience first and play it there. Only then publish to the
+   live Enter.
+
+The Game Pass and badge numbers belong to the live game, so buying in staging won't work; everything else does.

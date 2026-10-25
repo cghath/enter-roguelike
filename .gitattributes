@@ -1,2 +1,11 @@
+# Scripts and text stay in Unix line endings on disk too, the same as Studio's, so syncing never flips them.
+*.lua text eol=lf
+*.luau text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+# Roblox model and place files are binary.
 *.rbxm binary
 *.rbxl binary

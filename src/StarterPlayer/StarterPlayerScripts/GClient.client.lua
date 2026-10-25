@@ -576,6 +576,7 @@ end
 function bulletLook.give(b, style)
 	local s = math.clamp(b.radius / style.r, 0.5, 3)
 	local key = tostring(style) .. math.floor(s * 20 + 0.5)
+	-- selene: allow(shadowing)
 	local pool = bulletLook.pools[key]
 	local root = pool and table.remove(pool)
 	local trail = root and root:FindFirstChildOfClass("Trail")
@@ -594,6 +595,7 @@ function bulletLook.drop(b)
 	local sparkle = b.part:FindFirstChildOfClass("ParticleEmitter")
 	if sparkle then sparkle.Enabled = false end
 	b.part.CFrame = CFrame.new(0, -500, 0)
+	-- selene: allow(shadowing)
 	local pool = bulletLook.pools[b.poolKey]
 	if not pool then
 		pool = {}
@@ -1235,6 +1237,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "puddle" then
 		-- Holy water: a shimmering pool that spreads, glows and dries up.
 		local size = b * 2
+		-- selene: allow(shadowing)
 		local pool = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, 1, 1), CFrame = CFrame.new(a.X, 0.22, a.Z) * CFrame.Angles(0, 0, math.rad(90)),
 			Material = Enum.Material.Neon, Color = Color3.fromRGB(120, 200, 255), Transparency = 0.5, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
 		TweenService:Create(pool, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.12, size, size * (0.8 + math.random() * 0.3)) }):Play()
@@ -1874,16 +1877,16 @@ local function refreshCollection()
 			local trophy = bestiary:FindFirstChild(t[1])
 			if trophy then
 				local known = collected[t[2]]
-				local round = trophy:FindFirstChild("Round") or trophy -- (only the round goes dark, not its label)
-				local shadow = round:FindFirstChild("Locked")
+				local orb = trophy:FindFirstChild("Round") or trophy -- (only the trophy's round goes dark, not its label)
+				local shadow = orb:FindFirstChild("Locked")
 				if not known and not shadow then
-					make("Highlight", { Name = "Locked", FillColor = DARK, FillTransparency = 0, OutlineColor = t[6], OutlineTransparency = 0.4, DepthMode = Enum.HighlightDepthMode.Occluded }, round)
+					make("Highlight", { Name = "Locked", FillColor = DARK, FillTransparency = 0, OutlineColor = t[6], OutlineTransparency = 0.4, DepthMode = Enum.HighlightDepthMode.Occluded }, orb)
 				elseif known and shadow then
 					shadow:Destroy()
 				end
-				local s = round:FindFirstChild("Locked")
+				local s = orb:FindFirstChild("Locked")
 				if s then s.Enabled = lobbyView end
-				local glow = round:FindFirstChild("PointLight", true)
+				local glow = orb:FindFirstChild("PointLight", true)
 				if glow then glow.Enabled = known == true end
 				local tg = trophy.Base:FindFirstChildOfClass("SurfaceGui")
 				if tg then

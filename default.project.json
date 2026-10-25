@@ -1,0 +1,35 @@
+{
+  "name": "Enter",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "$ignoreUnknownInstances": true,
+      "GShared": { "$path": "src/ReplicatedStorage/GShared.lua" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "$ignoreUnknownInstances": true,
+      "GServer": { "$path": "src/ServerScriptService/GServer.server.lua" }
+    },
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "Builders": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "Cathedral": { "$path": "src/ServerStorage/Builders/Cathedral.lua" },
+        "Observatory": { "$path": "src/ServerStorage/Builders/Observatory.lua" }
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$ignoreUnknownInstances": true,
+        "GClient": { "$path": "src/StarterPlayer/StarterPlayerScripts/GClient.client.lua" }
+      }
+    }
+  }
+}

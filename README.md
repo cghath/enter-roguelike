@@ -52,6 +52,7 @@ assets/badges/  the badge icons
 assets/passes/  the shop icons for the Game Passes and the tip jar (drawn by tools/make_passes.py)
 docs/AUDIT.md   the 2026-10-23 audit: every finding, fixed or open
 docs/AUDIT-2026-10-25-shop.md  the shop, saves and cheat-path audit
+docs/BLIND-SPOTS-2026-10-25.md  launch blind spots, researched with sources
 ```
 
 ## Working on the scripts

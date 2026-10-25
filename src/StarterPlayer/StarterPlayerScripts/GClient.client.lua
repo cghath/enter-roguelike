@@ -197,6 +197,27 @@ function hud.showBanner(words, color, seconds, sub)
 		if token == hud.bannerToken then hud.banner.Visible = false end
 	end)
 end
+-- What a teleport shows while the next server loads (Roblox carries it across).
+function hud.loadingScreen(words)
+	local screen = Instance.new("ScreenGui")
+	screen.IgnoreGuiInset = true
+	screen.DisplayOrder = 100
+	local back = Instance.new("Frame")
+	back.Size = UDim2.fromScale(1, 1)
+	back.BackgroundColor3 = Color3.fromRGB(10, 8, 16)
+	back.Parent = screen
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.new(0.8, 0, 0, 60)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = GOLD
+	label.Text = words
+	label.Parent = back
+	pcall(function() game:GetService("TeleportService"):SetTeleportGui(screen) end)
+end
 function hud.showToast(words, color, seconds)
 	hud.toastToken += 1
 	local token = hud.toastToken
@@ -1149,7 +1170,7 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- watching; in the lobby only these personal ones get through.
 local lob = {
 	watch = { on = false, index = 1 },
-	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, tipthanks = true },
+	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
 function lob.involved()
@@ -1492,6 +1513,17 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "tipthanks" then
 		hud.showToast("Thank you so much for the tip! ♥", GOLD, 4)
 		playSound("victory", 1.4)
+	-- Runs on servers of their own: off to one, waiting there for the rest, coming back, or it didn't work.
+	elseif kind == "partysend" then
+		hud.loadingScreen(a == "daily" and "Into the daily..." or "Down into the crypt...")
+		hud.showBanner("THE WAY OPENS", GOLD, 3, "Taking your group down")
+	elseif kind == "partywait" then
+		hud.showBanner("GATHERING YOUR GROUP", GOLD, 4, "The run starts when everyone's here")
+	elseif kind == "partyhome" then
+		hud.loadingScreen("Back to the graveyard...")
+		hud.showToast("Back up to the lobby in a moment", GOLD, 4)
+	elseif kind == "partyfail" then
+		hud.showToast("The way down didn't open. Step into the portal again", Color3.fromRGB(255, 150, 120), 4)
 	elseif kind == "tierwin" then
 		-- (a: the tier just beaten; b: the tier it unlocked, if any)
 		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The tower is yours."), GOLD, 6)

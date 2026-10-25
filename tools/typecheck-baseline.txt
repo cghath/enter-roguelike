@@ -1,10 +1,12 @@
 # Type checker false alarms that tools/check.py lets through: count, file, message.
 2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'UserId' not found in external type 'Instance'
 1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'climbed' not found in table 'tower'
+1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'conquer' not found in table 'tower'
 1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'dead' not found in table '{...}'
 2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'lit' not found in table 'tower'
 4	src/ServerScriptService/GServer.server.lua	TypeError: Key 'opened' not found in table 'tower'
 4	src/ServerScriptService/GServer.server.lua	TypeError: Key 'refresh' not found in table 'shop'
+1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'reset' not found in table 'special'
 2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'shrineUsed' not found in table 'tower'
 1	src/ServerScriptService/GServer.server.lua	TypeError: Type "rest" | "walk" cannot be compared with "corona"
 1	src/ServerScriptService/GServer.server.lua	TypeError: Type "rest" | "walk" cannot be compared with "spiral"

@@ -15,6 +15,11 @@ souls. Souls unlock guns at the Soul Forge in the lobby.
 | 3 | The Starlit Observatory | The Eclipse | Star Wisp, Orrery Golem, Void Seer | Meteor Mortar, Starcaller |
 
 Floor guns are found on their floor first (chests and the Armory), then go on sale at the Forge.
+In the published game every run plays on a private server of its own: a portal's countdown sends its group (up to
+Shared.PARTY_SIZE, 4) there, the run starts once they've all arrived, and they come back to the lobby server they
+left when it's over. So any number of groups can play at once. Studio can't teleport, so there runs happen in the
+same server, one at a time; the test switch EnterTestRunServer = "normal" (with EnterTestTier) makes a Studio test
+behave like a run server. Teleports can only be tried for real in the published game.
 Runs come in three difficulty tiers, picked at the normal portal: Normal, Hard and Nightmare (Shared.DIFFICULTY).
 Beating the Eclipse on a tier unlocks the next one and earns its trophy in the Hall of Souls. Harder tiers have
 tougher, more numerous enemies and faster bullets, and drop more souls. The daily is always Normal.

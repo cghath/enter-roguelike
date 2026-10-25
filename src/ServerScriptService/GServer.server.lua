@@ -54,6 +54,7 @@ local START_SPOT = CFrame.new(0, 4, 6)
 -- (see the Tower section).
 local tower = { floor = 1, tier = 1 } -- (tier: the run's Shared.DIFFICULTY)
 local shop = { passes = {} } -- cosmetics: the Game Passes each player owns, and the rules (see Cosmetics)
+local party = { expected = false } -- runs on servers of their own: sending groups off, and (on a run server) starting theirs (see Runs on their own servers)
 
 local rooms = {} -- room id -> { status = "idle" | "fighting" | "cleared", wave, spawning }
 local enemies = {} -- every live enemy
@@ -76,7 +77,8 @@ local runOver = false
 local info = {} -- player -> { lastShot, invulnUntil, rollUntil, rollHits, lastBlank }
 
 -- The lobby and runs. Players wait in the graveyard lobby; standing in a portal takes a group down into the
--- dungeon (player attribute InRun). Only one run happens at a time; the others can watch it from the lobby.
+-- dungeon (player attribute InRun). A published game plays each run on a server of its own (see "Runs on their
+-- own servers"), so a lobby server's dungeon only ever holds the phantom crew; in Studio, one run at a time here.
 local lobby = workspace:WaitForChild("Lobby")
 local runActive = false
 local remix = nil -- this run's room layouts, waves and side-room swap (Shared.remix)
@@ -328,6 +330,7 @@ local function loadProfile(player)
 		end
 	end
 	-- Only a save that loaded properly is ever written back, so a failed load can't wipe progress.
+	p.ready = true -- (loaded, or given up on: a run server waits for this)
 	player:SetAttribute("SaveOff", not p.loaded)
 	syncProfile(player)
 	-- (Already in the lobby by now: in hand straight away.)
@@ -3352,13 +3355,13 @@ function resetRun()
 end
 
 -- Takes a group from a portal down into a freshly reset dungeon.
-local function startRun(mode, group)
+local function startRun(mode, group, tier)
 	if runMode == "phantom" then stopPhantoms() end -- real players take over from the phantom crew
 	runMode = mode
 	daily = mode == "daily" and Shared.daily(Shared.today()) or nil
 	for _, p in ipairs(group) do p:SetAttribute("InRun", true) end
 	resetRun()
-	tower.tier = mode == "normal" and (gameState:GetAttribute("Tier") or 1) or 1
+	tower.tier = mode == "normal" and (tier or gameState:GetAttribute("Tier") or 1) or 1
 	gameState:SetAttribute("RunTier", tower.tier)
 	runFunnelId = game:GetService("HttpService"):GenerateGUID(false)
 	for _, p in ipairs(group) do
@@ -3393,7 +3396,147 @@ function endRun()
 	gameState:SetAttribute("RunTier", 1)
 	gameState:SetAttribute("RunActive", false)
 	gameState:SetAttribute("RunMode", "")
+	if party.isRunServer then party.home(group) end
 end
+
+-- Runs on their own servers -------------------------------------------------------------------------------
+-- In a published game no run is played in a lobby server: when a portal's countdown ends, its group is teleported
+-- to a new private (reserved) server of this same place, which starts their run as soon as they've all arrived and
+-- sends them back to the lobby server they came from when it's over. So every group can play at once, however full
+-- the lobby is. Studio can't teleport, so there (and when a teleport fails) the run is played right here instead,
+-- one at a time, as before. Test switch EnterTestRunServer = "normal" or "daily" makes a Studio test act like a
+-- run server that was sent everyone in it (EnterTestTier picks the tier).
+party.TS = game:GetService("TeleportService")
+party.isRunServer = (game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0) or testSwitch("EnterTestRunServer") ~= nil
+party.sending = {} -- player -> true while their teleport is on its way
+party.started = false -- (a run server) its run has begun
+-- Can this server send groups away? (A lobby server of the published game.)
+function party.teleports()
+	return not RunService:IsStudio() and not party.isRunServer
+end
+-- A portal's group: off to a run server of their own, or, if that can't be done, down into this one's dungeon.
+function party.go(mode, group)
+	local tier = mode == "normal" and (gameState:GetAttribute("Tier") or 1) or 1
+	local function here()
+		local left = {}
+		for _, p in ipairs(group) do
+			party.sending[p] = nil
+			if p.Parent and not p:GetAttribute("InRun") then table.insert(left, p) end
+		end
+		if #left == 0 then return end
+		if not runActive or runMode == "phantom" then
+			startRun(mode, left, tier)
+		else
+			for _, p in ipairs(left) do FxRemote:FireClient(p, "partyfail") end
+		end
+	end
+	if not party.teleports() then return here() end
+	local ids = {}
+	for _, p in ipairs(group) do
+		party.sending[p] = true
+		table.insert(ids, p.UserId)
+		FxRemote:FireClient(p, "partysend", mode)
+	end
+	task.spawn(function()
+		local options = Instance.new("TeleportOptions")
+		options.ShouldReserveServer = true
+		options:SetTeleportData({ enter = 1, mode = mode, tier = tier, ids = ids, from = game.JobId })
+		local ok, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, group, options) end)
+		if not ok then
+			warn("Enter: couldn't send a group to its own server, so it plays here: " .. tostring(err))
+			here()
+			return
+		end
+		-- (Anyone still here a while later never went: free to try again.)
+		task.delay(30, function()
+			for _, p in ipairs(group) do party.sending[p] = nil end
+		end)
+	end)
+end
+-- One player's teleport didn't work out: they're back in the lobby, free to step in again.
+party.TS.TeleportInitFailed:Connect(function(player, _, message)
+	party.sending[player] = nil
+	warn("Enter: teleport failed for " .. player.Name .. ": " .. tostring(message))
+	FxRemote:FireClient(player, "partyfail")
+end)
+-- (A run server) who it's waiting for, from the first arrival's teleport data.
+function party.arrive(player)
+	if not party.isRunServer then return end
+	local join = player:GetJoinData()
+	local data = type(join) == "table" and join.TeleportData
+	if type(data) ~= "table" or data.enter ~= 1 then
+		-- (A Studio test standing in for a run server: everyone here is the party.)
+		local mode = testSwitch("EnterTestRunServer")
+		data = mode and { mode = mode, tier = workspace:GetAttribute("EnterTestTier") or 1, ids = { player.UserId } } or nil
+	end
+	if data and not party.expected then
+		local ids = {}
+		for _, id in ipairs(type(data.ids) == "table" and data.ids or {}) do
+			if tonumber(id) then ids[tonumber(id)] = true end
+		end
+		ids[player.UserId] = true
+		local tier = math.clamp(math.floor(tonumber(data.tier) or 1), 1, #Shared.DIFFICULTY)
+		party.expected = { mode = data.mode == "daily" and "daily" or "normal", tier = tier, ids = ids,
+			from = type(data.from) == "string" and data.from or nil, deadline = os.clock() + 25 }
+	elseif data and party.expected and not party.started then
+		party.expected.ids[player.UserId] = true -- (a Studio test's second player)
+	end
+	if party.started then
+		-- Came after the run began (a slow load): straight down to the others.
+		if runActive and not runOver then
+			player:SetAttribute("InRun", true)
+			player:LoadCharacter()
+		end
+	else
+		FxRemote:FireClient(player, "partywait")
+	end
+end
+-- (A run server) starts the run once the whole party has arrived and loaded, or when the wait is up.
+function party.update()
+	local want = party.expected
+	if party.started or not want then return end
+	local ready, missing = {}, 0
+	for id in pairs(want.ids) do
+		local p = Players:GetPlayerByUserId(id)
+		local prof = p and profiles[p]
+		if p and prof and prof.ready and rootOf(p) then table.insert(ready, p) else missing += 1 end
+	end
+	if #ready > 0 and (missing == 0 or os.clock() > want.deadline) then
+		party.started = true
+		startRun(want.mode, ready, want.tier)
+	end
+end
+-- (A run server) the run is over: everyone back to their lobby (or any lobby, if theirs has gone or filled up).
+function party.home(group)
+	if #group == 0 then return end
+	for _, p in ipairs(group) do FxRemote:FireClient(p, "partyhome") end
+	task.delay(4, function()
+		local stay = {}
+		for _, p in ipairs(group) do
+			if p.Parent then table.insert(stay, p) end
+		end
+		if #stay == 0 or RunService:IsStudio() then return end
+		local from = party.expected and party.expected.from
+		local ok = false
+		if from then
+			local options = Instance.new("TeleportOptions")
+			options.ServerInstanceId = from
+			ok = pcall(function() return party.TS:TeleportAsync(game.PlaceId, stay, options) end)
+		end
+		if not ok then
+			local sent, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, stay) end)
+			if not sent then warn("Enter: couldn't send players back to the lobby: " .. tostring(err)) end
+		end
+	end)
+end
+task.spawn(function()
+	while party.isRunServer do
+		task.wait(0.5)
+		party.update()
+	end
+end)
+Players.PlayerAdded:Connect(party.arrive)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(party.arrive, p) end
 
 -- The portals: a countdown runs while someone stands in a circle, then everyone in it goes down together.
 local portalTimers = {}
@@ -3403,10 +3546,13 @@ local function updatePortals(step)
 		local pad = portal:FindFirstChild("Pad")
 		if pad then
 			local group = {}
-			if not runActive or runMode == "phantom" then
+			-- (A lobby server sends groups to servers of their own, so its portals are always open; a run server's
+			-- never are.)
+			if not party.isRunServer and (party.teleports() or not runActive or runMode == "phantom") then
 				for _, p in ipairs(Players:GetPlayers()) do
 					local root = rootOf(p)
-					if root and not p:GetAttribute("InRun") and ((root.Position - pad.Position) * flat).Magnitude < Shared.PORTAL_RADIUS then
+					if root and not p:GetAttribute("InRun") and not party.sending[p] and #group < Shared.PARTY_SIZE
+						and ((root.Position - pad.Position) * flat).Magnitude < Shared.PORTAL_RADIUS then
 						table.insert(group, p)
 					end
 				end
@@ -3416,7 +3562,7 @@ local function updatePortals(step)
 				t = (t or Shared.PORTAL_COUNTDOWN) - step
 				if t <= 0 then
 					t = nil
-					startRun(portal.Name == "Daily" and "daily" or "normal", group)
+					party.go(portal.Name == "Daily" and "daily" or "normal", group)
 				end
 			else
 				t = nil
@@ -4830,7 +4976,7 @@ local function updatePhantomStarter(step)
 	for _, t in pairs(portalTimers) do
 		if t then counting = true end
 	end
-	if runActive or counting or not phantomViewers() or testSwitch("EnterNoPhantoms") then
+	if runActive or counting or party.isRunServer or not phantomViewers() or testSwitch("EnterNoPhantoms") then
 		phantomIdle = 0
 		return
 	end

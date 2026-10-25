@@ -847,6 +847,7 @@ function Shared.inLobby(pos)
 	return pos.Z > Shared.LOBBY_Z
 end
 Shared.PORTAL_COUNTDOWN = 5
+Shared.PARTY_SIZE = 4 -- the most players one portal takes down together (more start the next countdown)
 Shared.LOBBY_SPRINT = 28 -- walk speed while holding Shift in the lobby (phones always get it there)
 Shared.LOBBY_JUMP = 45 -- jumping is allowed in the lobby only
 Shared.PORTAL_RADIUS = 6.5

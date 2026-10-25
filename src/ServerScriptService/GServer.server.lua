@@ -84,7 +84,7 @@ local runActive = false
 local remix = nil -- this run's room layouts, waves and side-room swap (Shared.remix)
 local runMode = "normal" -- "normal" or "daily"
 local daily = nil -- today's daily (Shared.daily), while a daily run is going
-local dailyClears = { day = 0, names = {} } -- who beat today's daily on this server
+local dailyClears = { day = 0, names = {} } -- who beat today's daily (on any server: see party.readDailyClears)
 
 -- The phantom crew: while nobody is in a run, three ghost bots play one, so the lobby always has something to
 -- watch (the scrying mirror and WATCH A RUN). runMode is "phantom" then, and a group stepping into a portal
@@ -3189,9 +3189,9 @@ local function payDaily()
 			end
 		end
 		if not table.find(dailyClears.names, p.DisplayName) then table.insert(dailyClears.names, p.DisplayName) end
+		task.spawn(party.addDailyClear, daily.day, p) -- (and on every lobby's board, see party.readDailyClears)
 	end
-	gameState:SetAttribute("DailyClearsDay", daily.day)
-	gameState:SetAttribute("DailyClears", table.concat(dailyClears.names, ", "))
+	party.showDailyClears()
 end
 
 function killEnemy(e, possessed)
@@ -3367,6 +3367,13 @@ local function startRun(mode, group, tier)
 	for _, p in ipairs(group) do
 		onboardingStep(p, 2)
 		runStep(p, 1, "Run started")
+		-- (Been down at least once: the lobby's start-here guide is done for them. No Bestiary entry, no toast.)
+		local prof = profiles[p]
+		if prof and not prof.seen.ran then
+			prof.seen.ran = true
+			prof.dirty = true
+			syncProfile(p)
+		end
 	end
 	for i, p in ipairs(group) do
 		resetPlayer(p, START_SPOT * CFrame.new((i - (#group + 1) / 2) * 3, 0, 0))
@@ -3508,6 +3515,7 @@ function party.update()
 end
 -- (A run server) the run is over: everyone back to their lobby (or any lobby, if theirs has gone or filled up).
 function party.home(group)
+	task.spawn(party.cast, { id = string.sub(game.JobId, 1, 12), over = true }) -- (off the lobbies' mirrors)
 	if #group == 0 then return end
 	for _, p in ipairs(group) do FxRemote:FireClient(p, "partyhome") end
 	task.delay(4, function()
@@ -3537,6 +3545,108 @@ task.spawn(function()
 end)
 Players.PlayerAdded:Connect(party.arrive)
 for _, p in ipairs(Players:GetPlayers()) do task.spawn(party.arrive, p) end
+
+-- What lobbies show of runs on other servers. Every server is its own copy of the game, so a run server tells the
+-- others about its run: who beat today's daily goes into a MemoryStore map for the day (every server reads it every
+-- 30 s), and a short summary of the run (names, floor, room, boss, rough positions) goes out on MessagingService
+-- every 4 s, which every lobby server keeps in the GState attribute RemoteRuns for the scrying mirror. (Every 4 s
+-- keeps a game under Roblox's per-topic message limit however many runs there are.) If either service fails, the
+-- lobby just shows less.
+party.http = game:GetService("HttpService")
+party.remoteRuns = {} -- run id -> { data, t }
+function party.addDailyClear(day, player)
+	pcall(function()
+		game:GetService("MemoryStoreService"):GetSortedMap("EnterDaily_" .. day):SetAsync(tostring(player.UserId), player.DisplayName, 2 * 86400)
+	end)
+end
+function party.readDailyClears()
+	local day = Shared.today()
+	local ok, items = pcall(function()
+		return game:GetService("MemoryStoreService"):GetSortedMap("EnterDaily_" .. day):GetRangeAsync(Enum.SortDirection.Ascending, 100)
+	end)
+	if not ok then return end
+	if dailyClears.day ~= day then dailyClears = { day = day, names = {} } end
+	for _, item in ipairs(items) do
+		if type(item.value) == "string" and not table.find(dailyClears.names, item.value) then table.insert(dailyClears.names, item.value) end
+	end
+	party.showDailyClears()
+end
+-- Today's names for the board: the first dozen, and how many more.
+function party.showDailyClears()
+	local names = dailyClears.names
+	local shown = table.concat(names, ", ", 1, math.min(#names, 12))
+	if #names > 12 then shown ..= " and " .. (#names - 12) .. " more" end
+	gameState:SetAttribute("DailyClearsDay", dailyClears.day)
+	gameState:SetAttribute("DailyClears", shown)
+end
+-- (A run server) this run, in a few hundred characters.
+function party.summary()
+	local names, r, e = {}, {}, {}
+	local where
+	for _, p in ipairs(runners()) do
+		table.insert(names, p.DisplayName)
+		local root = rootOf(p)
+		if root then
+			table.insert(r, { math.floor(root.Position.X + 0.5), math.floor(root.Position.Z + 0.5), p:GetAttribute("Down") and 1 or 0 })
+			where = where or Shared.roomAt(root.Position, 4)
+		end
+	end
+	for _, en in ipairs(enemies) do
+		if #e >= 24 then break end
+		if not en.dead then table.insert(e, { math.floor(en.pos.X + 0.5), math.floor(en.pos.Z + 0.5), en.def.boss and 3 or en.weak and 2 or 1 }) end
+	end
+	local bossName = gameState:GetAttribute("BossName") or ""
+	return { id = string.sub(game.JobId, 1, 12), names = names, floor = tower.floor, room = where and where.name or "",
+		boss = bossName, hp = bossName ~= "" and math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1)) or nil,
+		mode = runMode, tier = tower.tier, r = r, e = e }
+end
+function party.cast(data)
+	local text = party.http:JSONEncode(data)
+	if #text > 950 then -- (MessagingService takes up to 1 kB a message)
+		data.e = {}
+		text = party.http:JSONEncode(data)
+	end
+	pcall(function() game:GetService("MessagingService"):PublishAsync("EnterRuns", text) end)
+end
+-- (A lobby server) runs heard from, freshest first, into RemoteRuns; one not heard from for 10 s has ended.
+function party.showRemoteRuns()
+	local list = {}
+	for id, run in pairs(party.remoteRuns) do
+		if os.clock() - run.t > 10 then party.remoteRuns[id] = nil else table.insert(list, run.data) end
+	end
+	table.sort(list, function(a, b) return tostring(a.id) < tostring(b.id) end)
+	gameState:SetAttribute("RemoteRuns", #list > 0 and party.http:JSONEncode(list) or "")
+end
+if not party.isRunServer then
+	task.spawn(function()
+		pcall(function()
+			game:GetService("MessagingService"):SubscribeAsync("EnterRuns", function(message)
+				local ok, data = pcall(function() return party.http:JSONDecode(message.Data) end)
+				if not ok or type(data) ~= "table" or type(data.id) ~= "string" then return end
+				if data.over then party.remoteRuns[data.id] = nil else party.remoteRuns[data.id] = { data = data, t = os.clock() } end
+			end)
+		end)
+	end)
+	task.spawn(function()
+		while true do
+			party.showRemoteRuns()
+			task.wait(1)
+		end
+	end)
+	task.spawn(function()
+		while true do
+			party.readDailyClears()
+			task.wait(30)
+		end
+	end)
+else
+	task.spawn(function()
+		while true do
+			task.wait(4)
+			if runActive and not runOver and runMode ~= "phantom" then party.cast(party.summary()) end
+		end
+	end)
+end
 
 -- The portals: a countdown runs while someone stands in a circle, then everyone in it goes down together.
 local portalTimers = {}

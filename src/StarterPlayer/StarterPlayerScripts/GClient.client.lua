@@ -36,6 +36,50 @@ local function testSwitch(name)
 	return RunService:IsStudio() and workspace:GetAttribute(name) or nil
 end
 
+-- Effects on weaker devices. Most players are on phones, many of them cheap, so the game watches its own frame rate
+-- and picks an effects level: 3 is everything; 2 is lighter (fewer sparkles, casings and flying chunks, no halos round
+-- trail shots); 1 is lightest (no sparkles or flash lights, short trails, few casings and chunks). It drops a level
+-- after 3 slow seconds in a row (under 40 frames a second) and climbs back after 20 smooth ones (over 57). Someone who
+-- has turned Roblox's graphics quality down by hand never gets more than that allows. Test switch EnterTestPerf = 1,
+-- 2 or 3 holds it at that level.
+local perf = { level = 3, slow = 0, smooth = 0, frames = 0, t = os.clock() }
+-- The highest level the player's own graphics setting allows (Automatic: any, and the frame rate decides).
+function perf.cap()
+	local q = 0
+	pcall(function() q = UserSettings():GetService("UserGameSettings").SavedQualityLevel.Value end)
+	if q == 0 then return 3 end
+	return q <= 3 and 1 or q <= 6 and 2 or 3
+end
+-- How many of something (sparkles a second, casings, chunks) to show at this level: all of them at 3, a mid share at
+-- 2 (half unless given), a low share at 1 (a fifth unless given).
+function perf.n(n, mid, low)
+	local k = perf.level >= 3 and 1 or perf.level == 2 and (mid or 0.5) or (low or 0.2)
+	return math.max(0, math.floor(n * k + 0.5))
+end
+RunService.RenderStepped:Connect(function()
+	perf.frames += 1
+	local now = os.clock()
+	if now - perf.t < 1 then return end
+	local fps = perf.frames / (now - perf.t)
+	perf.frames, perf.t = 0, now
+	local held = tonumber(testSwitch("EnterTestPerf"))
+	if held then
+		perf.level = math.clamp(math.floor(held), 1, 3)
+		return
+	end
+	perf.slow = fps < 40 and perf.slow + 1 or 0
+	perf.smooth = fps > 57 and perf.smooth + 1 or 0
+	local cap = perf.cap()
+	if perf.slow >= 3 and perf.level > 1 then
+		perf.level -= 1
+		perf.slow = 0
+	elseif perf.smooth >= 20 and perf.level < cap then
+		perf.level += 1
+		perf.smooth = 0
+	end
+	perf.level = math.min(perf.level, cap)
+end)
+
 -- No resetting your character during a run (you'd respawn up in the lobby, away from your team).
 local function allowReset()
 	for _ = 1, 10 do
@@ -538,6 +582,7 @@ function bulletLook.build(style, s)
 			mesh.Parent = p
 		end
 		p.Color, p.Transparency, p.Material = color, transparency or 0, material or Enum.Material.Neon
+		if bit.name then p.Name = bit.name end
 		p.Anchored, p.Massless, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, true, false, false, false, false
 		offset = offset or CFrame.identity
 		p.CFrame = CFrame.new(offset.Position * s) * offset.Rotation
@@ -564,6 +609,7 @@ function bulletLook.build(style, s)
 		e.Size = NumberSequence.new(0.35 * s, 0)
 		e.Lifetime = NumberRange.new(0.35, 0.7)
 		e.Rate = style.sparkle.rate
+		e:SetAttribute("Rate", style.sparkle.rate) -- (the full rate; perf trims it)
 		e.Speed = NumberRange.new(0.5, 1.5)
 		e.SpreadAngle = Vector2.new(180, 180)
 		e.Parent = root
@@ -581,6 +627,7 @@ function bulletLook.build(style, s)
 		trail.Attachment0, trail.Attachment1 = a0, a1
 		trail.FaceCamera = true
 		trail.Lifetime = t.life
+		trail:SetAttribute("Life", t.life) -- (the full length; perf trims it)
 		trail.LightEmission = 1
 		trail.Color = ColorSequence.new(t[1], t[2])
 		trail.Transparency = NumberSequence.new(t.fade or 0.25, 1)
@@ -605,9 +652,18 @@ function bulletLook.give(b, style)
 	b.phase = math.random() * math.pi * 2
 	b.fx, b.fz = b.vx, b.vz
 	root.CFrame = bulletLook.place(b, b.x, b.z, workspace:GetServerTimeNow())
-	if trail then trail:Clear() end -- (and it's switched on once it starts moving, so it doesn't streak from the pool)
+	if trail then
+		trail:Clear() -- (and it's switched on once it starts moving, so it doesn't streak from the pool)
+		trail.Lifetime = (trail:GetAttribute("Life") or trail.Lifetime) * (perf.level == 1 and 0.5 or 1)
+	end
+	-- (Trimmed to the effects level: fewer sparkles, and no halo round a trail shot below the top level.)
 	local sparkle = root:FindFirstChildOfClass("ParticleEmitter")
-	if sparkle then sparkle.Enabled = true end
+	if sparkle then
+		sparkle.Rate = perf.n(sparkle:GetAttribute("Rate") or sparkle.Rate, 0.35, 0)
+		sparkle.Enabled = sparkle.Rate > 0
+	end
+	local halo = root:FindFirstChild("Halo")
+	if halo then halo.Transparency = perf.level >= 3 and 0.6 or 1 end
 end
 
 function bulletLook.drop(b)
@@ -684,7 +740,7 @@ function bulletLook.skin(style, c)
 	-- (A trail is bought to be seen: a long, wide streak that starts bright, a soft halo round the shot, and sparkles.)
 	local t = style.trail
 	skin.trail = { w = math.max(t and t.w or 0, style.r * 2.2) * 1.5, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
-	table.insert(skin.bits, { "ball", Vector3.one * style.r * 4.4, glow, 0.6 })
+	table.insert(skin.bits, { "ball", Vector3.one * style.r * 4.4, glow, 0.6, name = "Halo" })
 	skin.sparkle = { color = glow, rate = c.sparkle or 18 }
 	bulletLook.skins[key] = skin
 	return skin
@@ -878,7 +934,7 @@ function cosmetic.possess(id, pos)
 			prev = nxt
 		end
 		local flash = cosmetic.bit(Vector3.one * 2, CFrame.new(base), WHITE, Enum.PartType.Ball)
-		make("PointLight", { Color = Color3.fromRGB(190, 220, 255), Brightness = 6, Range = 30 }, flash)
+		if perf.level >= 2 then make("PointLight", { Color = Color3.fromRGB(190, 220, 255), Brightness = 6, Range = 30 }, flash) end
 		cosmetic.fade(flash, 0.3, { Size = Vector3.one * 9 })
 		ring(base, 12, Color3.fromRGB(170, 210, 255), 0.4)
 		playSound("blank", 0.45)
@@ -963,15 +1019,15 @@ function debris.puff(pos, p)
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(1, 1) }),
 		Lifetime = NumberRange.new(0.6, 1.2), Speed = NumberRange.new(6, 13), SpreadAngle = Vector2.new(180, 180), Drag = 4,
 		Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-70, 70), Acceleration = Vector3.new(0, 3, 0),
-	}, holder):Emit(12)
+	}, holder):Emit(perf.n(12))
 	if p.sparks then
 		make("ParticleEmitter", {
 			Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(p.flash or Color3.fromRGB(255, 200, 120)), Enabled = false, LightEmission = 1,
 			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0) }),
 			Lifetime = NumberRange.new(0.3, 0.75), Speed = NumberRange.new(18, 36), SpreadAngle = Vector2.new(180, 180), Acceleration = Vector3.new(0, -45, 0), Drag = 1.5,
-		}, holder):Emit(p.sparks)
+		}, holder):Emit(perf.n(p.sparks))
 	end
-	if p.flash then
+	if p.flash and perf.level >= 2 then
 		local light = make("PointLight", { Color = p.flash, Range = 20, Brightness = 4 }, holder)
 		TweenService:Create(light, TweenInfo.new(0.35), { Brightness = 0 }):Play()
 	end
@@ -981,7 +1037,7 @@ end
 -- Small bits that hop out, bounce, settle on the floor and fade.
 function debris.floorBits(pos, color, p, n)
 	local bits = {}
-	for _ = 1, n do
+	for _ = 1, perf.n(n) do
 		local part, size = debris.piece(p.shapes[math.random(#p.shapes)], color, p.material)
 		part.Size = size * 0.55
 		if p.glass then part.Transparency, part.Reflectance = 0.25, 0.3 end
@@ -1098,7 +1154,7 @@ end
 function debris.atScreen(pos, color, p, n)
 	local cam = camera.CFrame
 	local hitters = math.random(1, 2)
-	for k = 1, n do
+	for k = 1, perf.n(n, 0.6, 0.3) do
 		local part, size = debris.piece(p.shapes[math.random(#p.shapes)], color, p.material)
 		if p.glass then part.Transparency, part.Reflectance = 0.25, 0.3 end
 		local a0 = make("Attachment", { Position = Vector3.new(0, 0, size.Z / 2) }, part)
@@ -2225,11 +2281,12 @@ function gunFx.shot(p, attack, charge)
 	end
 end
 
--- A spent casing flies out of the gun's right side, bounces on the floor and fades (40 at most at once).
+-- A spent casing flies out of the gun's right side, bounces on the floor and fades (40 at most at once, fewer on a
+-- lower effects level).
 function gunFx.casing(model, attack)
 	local body = model:FindFirstChild("Body")
 	if not body then return end
-	if #gunFx.casings >= 40 then
+	if #gunFx.casings >= perf.n(40, 0.5, 0.2) then
 		local old = table.remove(gunFx.casings, 1)
 		old:Destroy()
 	end
@@ -3468,7 +3525,7 @@ end
 -- Until you've possessed something, a tip explains it at the first fight, then an arrow points at the first
 -- weakened enemy and tells you what to do. (The server also keeps that enemy dazed longer.)
 -- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
-local tip = { stage = "intro" }
+local tip = { stage = "intro", guide = false, welcomed = false }
 -- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
 tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
 tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
@@ -3528,6 +3585,47 @@ end
 workspace:GetAttributeChangedSignal("EnterTestNewPlayer"):Connect(function()
 	if tip.learning() then tip.stage = "intro" end
 end)
+
+-- Start here: until you've been down once, a welcome when you arrive, a glowing line from you to the crypt portal
+-- and START HERE over it, so a new player is in a run within moments. (Test switch EnterTestNewPlayer shows it too.)
+function tip.newcomer()
+	if testSwitch("EnterTestNewPlayer") == true then return true end
+	local collected = player:GetAttribute("Collected")
+	-- (Not until the save has loaded; and anyone with anything collected has played before, "ran" or not.)
+	return collected == ""
+end
+function tip.lobby(root)
+	local show = root ~= nil and not lob.watch.on and Shared.inLobby(root.Position) and tip.newcomer()
+	local g = tip.guide
+	if not show then
+		if g then
+			for _, thing in ipairs(g.things) do thing:Destroy() end
+			tip.guide = false
+		end
+		return
+	end
+	if not g then
+		local portalPad = lob.model.Portals.Normal.Pad
+		g = { things = {} }
+		local from = make("Attachment", { Name = "GuideFrom", Position = Vector3.new(0, -2.6, 0) }, root)
+		local to = make("Attachment", { Name = "GuideTo", Position = Vector3.new(0, 0.4, 0) }, portalPad)
+		g.beam = make("Beam", { Attachment0 = from, Attachment1 = to, Color = ColorSequence.new(GOLD), LightEmission = 1, LightInfluence = 0,
+			Width0 = 1.1, Width1 = 1.6, FaceCamera = true, Segments = 24, Transparency = NumberSequence.new(0.25) }, from)
+		g.sign = make("BillboardGui", { Name = "StartHere", Adornee = portalPad, Size = UDim2.new(12, 0, 3, 0), StudsOffset = Vector3.new(0, 9, 0),
+			LightInfluence = 0, MaxDistance = 400 }, gui)
+		text(g.sign, { Size = UDim2.fromScale(1, 1), Text = "START HERE ▼", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextStrokeTransparency = 0 })
+		g.things = { from, to, g.sign }
+		tip.guide = g
+		if not tip.welcomed then
+			tip.welcomed = true
+			hud.showBanner("THE CRYPT AWAITS", GOLD, 5, "Follow the gold line into the portal to start your first run")
+		end
+	end
+	-- (It breathes, and the sign bobs.)
+	local k = (math.sin(os.clock() * 4) + 1) / 2
+	g.beam.Transparency = NumberSequence.new(0.15 + 0.35 * k)
+	g.sign.StudsOffset = Vector3.new(0, 9 + math.abs(math.sin(os.clock() * 3)) * 1.2, 0)
+end
 
 -- Lobby: portal labels, the daily board, moonlight, and watching a run ------------------------------
 lob.model = workspace:WaitForChild("Lobby")
@@ -3659,10 +3757,62 @@ if lob.mirrorGui then
 	lob.buildMirror(gameState:GetAttribute("Floor") or 1)
 end
 
+-- Is a real run (not the phantom crew) going on this server?
+function lob.localRun()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p:GetAttribute("InRun") then return true end
+	end
+	return false
+end
+-- A run on another server, from its last summary (the GState attribute RemoteRuns; see the server's party.cast).
+function lob.drawRemote(runs)
+	local g = lob.mirrorGui
+	local run = runs[math.floor(os.clock() / 8) % #runs + 1]
+	local floor = math.clamp(tonumber(run.floor) or 1, 1, #Shared.FLOORS)
+	if floor ~= lob.mirrorFloor then lob.buildMirror(floor) end
+	local used = 0
+	local function dot(x, z, color, size)
+		used += 1
+		local d = lob.dots[used]
+		if not d then
+			d = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, ZIndex = 3 }, g.Map)
+			round(d, 20)
+			lob.dots[used] = d
+		end
+		d.Visible = true
+		d.Position = lob.mapPos(x, z)
+		d.Size = UDim2.fromOffset(size, size)
+		d.BackgroundColor3 = color
+	end
+	for _, r in ipairs(type(run.r) == "table" and run.r or {}) do
+		if tonumber(r[1]) and tonumber(r[2]) then dot(r[1], r[2], r[3] == 1 and Color3.fromRGB(120, 255, 160) or GOLD, 12) end
+	end
+	for _, e in ipairs(type(run.e) == "table" and run.e or {}) do
+		if tonumber(e[1]) and tonumber(e[2]) then
+			dot(e[1], e[2], e[3] == 3 and Color3.fromRGB(190, 255, 120) or e[3] == 2 and PURPLE or RED, e[3] == 3 and 18 or 8)
+		end
+	end
+	for i = used + 1, #lob.dots do lob.dots[i].Visible = false end
+	local tier = Shared.DIFFICULTY[math.clamp(tonumber(run.tier) or 1, 1, #Shared.DIFFICULTY)]
+	local mode = (run.mode == "daily" and "Daily: " or tier.id ~= "normal" and (tier.name .. ": ") or "") .. (floor > 1 and Shared.FLOORS[floor].name .. "  ·  " or "")
+	local names = {}
+	for _, n in ipairs(type(run.names) == "table" and run.names or {}) do table.insert(names, tostring(n)) end
+	local extra = (run.boss or "") ~= "" and string.format("  ·  %s at %d%%", tostring(run.boss), tonumber(run.hp) or 0) or ((run.room or "") ~= "" and ("  ·  " .. tostring(run.room)) or "")
+	g.Status.Text = (#runs > 1 and (#runs .. " groups below  ·  ") or "") .. mode .. table.concat(names, ", ") .. extra
+	g.Hint.Text = "Step into a glowing circle to go down too"
+end
+
 -- Moves the mirror's dots: gold for runners, red for enemies (bigger for the Keeper).
 function lob.drawMirror()
 	local g = lob.mirrorGui
 	if not g then return end
+	-- Runs on other servers (most runs, in the published game) come first, a few seconds each; the phantom crew or
+	-- a run on this server shows when there are none.
+	local remote = gameState:GetAttribute("RemoteRuns") or ""
+	if remote ~= "" and not lob.localRun() then
+		local ok, runs = pcall(function() return game:GetService("HttpService"):JSONDecode(remote) end)
+		if ok and type(runs) == "table" and #runs > 0 then return lob.drawRemote(runs) end
+	end
 	local floor = gameState:GetAttribute("Floor") or 1
 	if floor ~= lob.mirrorFloor then lob.buildMirror(floor) end
 	local used = 0
@@ -3784,7 +3934,7 @@ function lob.refresh()
 		g.Reward.Text = done and "You've beaten today's daily. Come back tomorrow!" or ("Reward: " .. Shared.dailyReward(nextStreak) .. " souls" .. (nextStreak > 1 and (" (day " .. nextStreak .. " of your streak)") or ""))
 		g.Streak.Text = "YOUR STREAK: " .. streak .. (streak == 1 and " DAY" or " DAYS")
 		local clears = gameState:GetAttribute("DailyClearsDay") == d.day and gameState:GetAttribute("DailyClears") or ""
-		g.Clears.Text = clears ~= "" and ("Beaten today: " .. clears) or "Nobody here has beaten it yet today"
+		g.Clears.Text = clears ~= "" and ("Beaten today: " .. clears) or "Nobody has beaten it yet today"
 		local left = 86400 - os.time() % 86400
 		g.Reset.Text = string.format("New challenge in %dh %02dm", left // 3600, (left % 3600) // 60)
 	end
@@ -4175,6 +4325,7 @@ RunService.RenderStepped:Connect(function(dt)
 		touch.blank.BackgroundTransparency = blanks > 0 and 0.2 or 0.75
 	end
 	tip.update(inRun and root or nil)
+	tip.lobby(not inRun and root or nil)
 
 	-- Torches and candles flicker.
 	local t = os.clock()

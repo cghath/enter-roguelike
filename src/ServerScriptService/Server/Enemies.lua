@@ -1,0 +1,796 @@
+-- The server's part for enemies: spawning, moving and shooting.
+-- GServer requires the parts in order. What one shares with the others goes through G (see State): what it
+-- uses comes in at the top, and what the others use from it goes out at the bottom.
+local G = require(script.Parent.State)
+local Shared, gameState, enemyFolder, dyingFolder, Y, flat = G.Shared, G.gameState, G.enemyFolder, G.dyingFolder, G.Y, G.flat
+local tower, enemies, enemyBullets, outgoing, phantoms, twistIs = G.tower, G.enemies, G.enemyBullets, G.outgoing, G.phantoms, G.twistIs
+local rootOf, runners, alivePlayers, fx, testSwitch, bulletAt = G.rootOf, G.runners, G.alivePlayers, G.fx, G.testSwitch, G.bulletAt
+local makeLook, angleTo = G.makeLook, G.angleTo
+
+-- Enemies ---------------------------------------------------------------------------
+local function updateBar(e)
+	local bar = e.model:FindFirstChild("Bar", true)
+	if bar then
+		bar.Fill.Size = UDim2.new(math.clamp(e.hp / e.max, 0, 1), 0, 1, 0)
+	end
+end
+
+-- A golden shine for rare enemies (and for players wearing one).
+local function addGoldGlow(model)
+	local glow = Instance.new("Highlight")
+	glow.Name = "Gold"
+	glow.FillColor = Color3.fromRGB(255, 200, 60)
+	glow.FillTransparency = 0.5
+	glow.OutlineColor = Color3.fromRGB(255, 235, 140)
+	glow.Parent = model
+	local sparkle = Instance.new("Sparkles")
+	sparkle.SparkleColor = Color3.fromRGB(255, 220, 100)
+	sparkle.Parent = model:FindFirstChild("Core") or model.PrimaryPart
+end
+
+local function spawnEnemy(kind, room, pos, golden)
+	local def = Shared.ENEMIES[kind]
+	local model = makeLook(kind, CFrame.new(pos))
+	model.Name = def.name
+	model:SetAttribute("Kind", kind)
+	model:SetAttribute("Radius", def.radius)
+	if not def.boss then
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "Bar"
+		-- Sized in studs (not pixels) so it shrinks with the world on small phone screens.
+		gui.Size = UDim2.new(2.1 + def.radius * 1.35, 0, 0.55, 0)
+		gui.StudsOffset = Vector3.new(0, def.radius + 2.6, 0)
+		gui.LightInfluence = 0 -- (AlwaysOnTop bars didn't show up with this camera)
+		gui.Parent = model.Core
+		local back = Instance.new("Frame")
+		back.Size = UDim2.new(1, 0, 1, 0)
+		back.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+		back.BorderSizePixel = 0
+		back.Parent = gui
+		local edge = Instance.new("UIStroke")
+		edge.Color = Color3.fromRGB(10, 8, 14)
+		edge.Thickness = 1
+		edge.Parent = back
+		local fill = Instance.new("Frame")
+		fill.Name = "Fill"
+		fill.Size = UDim2.new(1, 0, 1, 0)
+		fill.BackgroundColor3 = Color3.fromRGB(230, 70, 90)
+		fill.BorderSizePixel = 0
+		fill.Parent = gui
+		-- Shown once it's weak enough to possess.
+		local tag = Instance.new("BillboardGui")
+		tag.Name = "Tag"
+		tag.Size = UDim2.new(11, 0, 3, 0)
+		tag.StudsOffset = Vector3.new(0, def.radius + 4.9, 0)
+		tag.LightInfluence = 0
+		tag.Enabled = false
+		tag.Parent = model.Core
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, 0, 1, 0)
+		label.BackgroundTransparency = 1
+		label.Text = "[E] possess"
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = Color3.fromRGB(210, 150, 255)
+		label.TextStrokeTransparency = 0.2
+		label.Parent = tag
+	end
+	model.Parent = enemyFolder
+	-- Tougher with more players in the run (the phantom crew counts as its own players).
+	local crew = G.runMode == "phantom" and #phantoms or #runners()
+	local scale = 1 + 0.35 * math.max(0, crew - 1)
+	local e = {
+		kind = kind, def = def, model = model, pos = pos, room = room, radius = def.radius,
+		hp = def.hp * scale * Shared.FLOORS[room.floor].hp * Shared.DIFFICULTY[tower.tier].hp, timer = 1 + math.random() * 1.2, mode = "walk", modeT = 0,
+		strafe = math.random() < 0.5 and 1 or -1, face = Vector3.new(0, 0, 1), dazedUntil = 0,
+	}
+	e.max = e.hp
+	e.animated = model:FindFirstChild("Anim", true) ~= nil -- a rigged model: move only its Core
+	-- Now and then a rare golden one: tougher, sparkly, worth more souls, and a Bestiary entry of its own.
+	if golden == nil then
+		-- (test switch: the workspace attribute EnterTestGolden makes every enemy golden)
+		golden = not def.boss and (math.random() < (twistIs("golden") and 0.25 or Shared.GOLDEN_CHANCE) or testSwitch("EnterTestGolden") == true)
+	end
+	if golden then
+		e.golden = true
+		e.hp *= 1.5
+		e.max = e.hp
+		model.Name = "Golden " .. def.name
+		model:SetAttribute("Golden", true)
+		addGoldGlow(model)
+	end
+	table.insert(enemies, e)
+	return e
+end
+
+-- Moves an enemy. Rigged models move by their Core alone, so the players' bounce animation isn't overwritten.
+local function place(e, cf)
+	if e.animated then
+		e.model.Core.CFrame = cf
+	else
+		e.model:PivotTo(cf)
+	end
+end
+
+-- Tells players' screens this enemy just fired (they play a little recoil).
+local function fired(e)
+	e.model:SetAttribute("ShotN", (e.model:GetAttribute("ShotN") or 0) + 1)
+end
+
+-- Hands a dead enemy's model to the Dying folder for its death animation.
+local function retire(model)
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BillboardGui") or d:IsA("Highlight") then d:Destroy() end
+	end
+	model.Parent = dyingFolder
+	game:GetService("Debris"):AddItem(model, 0.5)
+end
+
+-- Keeps an enemy inside its room and out of the pillars.
+local function clampToRoom(e, pos)
+	local r = e.room
+	local m = e.radius + 1
+	local x = math.clamp(pos.X, r.x - r.w / 2 + m, r.x + r.w / 2 - m)
+	local z = math.clamp(pos.Z, r.z - r.d / 2 + m, r.z + r.d / 2 - m)
+	for _, p in ipairs(r.pillars or {}) do
+		local px, pz = r.x + p[1], r.z + p[2]
+		local reach = (p[3] or 4) / 2 + e.radius
+		local dx, dz = x - px, z - pz
+		if math.abs(dx) < reach and math.abs(dz) < reach then
+			if math.abs(dx) > math.abs(dz) then
+				x = px + (dx >= 0 and reach or -reach)
+			else
+				z = pz + (dz >= 0 and reach or -reach)
+			end
+		end
+	end
+	-- Props are boxes too (not always square), so push out the shortest way.
+	for _, q in ipairs(r.props or {}) do
+		if not q.dead then
+			local rx, rz = q.hx + e.radius, q.hz + e.radius
+			local dx, dz = x - q.x, z - q.z
+			if math.abs(dx) < rx and math.abs(dz) < rz then
+				if rx - math.abs(dx) < rz - math.abs(dz) then
+					x = q.x + (dx >= 0 and rx or -rx)
+				else
+					z = q.z + (dz >= 0 and rz or -rz)
+				end
+			end
+		end
+	end
+	return Vector3.new(x, Y, z)
+end
+
+local function step(e, dir, speed, dt)
+	dir = dir * flat
+	if dir.Magnitude > 0.01 then
+		e.pos = clampToRoom(e, e.pos + dir.Unit * speed * dt)
+	end
+end
+
+-- Fires an enemy bullet. w (radians a second) makes it curve.
+local function enemyShot(x, z, angle, speed, w)
+	if twistIs("storm") then speed *= 1.3 end
+	speed *= Shared.DIFFICULTY[tower.tier].speed
+	G.nextBulletId += 1
+	local a = math.rad(angle)
+	local b = { id = G.nextBulletId, x = x, z = z, vx = math.sin(a) * speed, vz = -math.cos(a) * speed, w = w, t0 = workspace:GetServerTimeNow() }
+	enemyBullets[b.id] = b
+	table.insert(outgoing, b)
+end
+
+-- The nearest player who isn't down, in the same room.
+local function nearestPlayer(e)
+	local best, bestD
+	for _, p in ipairs(alivePlayers()) do
+		local root = rootOf(p)
+		local r = Shared.roomAt(root.Position)
+		local nearby = (not r or r.kind == "secret") and math.abs(root.Position.X - e.room.x) < e.room.w / 2 + 40 and math.abs(root.Position.Z - e.room.z) < e.room.d / 2 + 40
+		if r == e.room or nearby then
+			local d = ((root.Position - e.pos) * flat).Magnitude
+			if not bestD or d < bestD then best, bestD = root, d end
+		end
+	end
+	for _, ph in ipairs(phantoms) do
+		if not ph.down and ph.room == e.room then
+			local d = ((ph.pos - e.pos) * flat).Magnitude
+			if not bestD or d < bestD then best, bestD = ph.root, d end
+		end
+	end
+	return best, bestD
+end
+
+local special = { crows = {} } -- the special guns' state and rules (see Special guns)
+-- How close a bullet came to pos over the last dt seconds of its flight (so a fast one can't skip past).
+function special.pathGap(b, age, dt, pos)
+	local a, c = bulletAt(b, math.max(0, age - dt)), bulletAt(b, age)
+	local seg, to = (c - a) * flat, (pos - a) * flat
+	local len2 = seg:Dot(seg)
+	local t = len2 > 0 and math.clamp(to:Dot(seg) / len2, 0, 1) or 0
+	return (to - seg * t).Magnitude
+end
+
+local function damageEnemy(e, amount)
+	if e.dead or G.runOver then return end -- (nothing more to hurt once the run is lost or won)
+	if e.stone then
+		-- A Gargoyle sitting as stone: everything bounces off.
+		if os.clock() - (e.lastBlockFx or 0) > 0.12 then
+			e.lastBlockFx = os.clock()
+			fx("block", e.pos)
+		end
+		return
+	end
+	e.hp -= amount
+	-- While a new player is learning, a dazed weak enemy can't be shot dead by accident.
+	if e.learning and os.clock() < e.dazedUntil then e.hp = math.max(e.hp, 1) end
+	-- (At most one hit flash per enemy every 0.08 s: fast guns would otherwise flood every screen with them.)
+	if os.clock() - (e.lastHitFx or 0) > 0.08 then
+		e.lastHitFx = os.clock()
+		fx("ehit", e.model)
+	end
+	updateBar(e)
+	if e.hp <= 0 then
+		G.killEnemy(e, false)
+		return
+	end
+	if not e.def.boss and not e.weak and e.hp <= e.max * (twistIs("party") and 0.6 or Shared.WEAK_AT) then
+		e.weak = true
+		-- Stays dazed longer while someone here is still learning to possess.
+		local learning = testSwitch("EnterTestNewPlayer") == true
+		for _, pl in ipairs(runners()) do
+			if not Shared.hasPossessed(pl:GetAttribute("Collected")) then learning = true end
+		end
+		e.learning = learning
+		e.dazedUntil = os.clock() + (learning and Shared.NEWBIE_DAZE_TIME or Shared.DAZE_TIME)
+		local gold = e.model:FindFirstChild("Gold")
+		if gold then gold:Destroy() end -- the purple "weak" glow takes over
+		local glow = Instance.new("Highlight")
+		glow.Name = "Weak"
+		glow.FillColor = Color3.fromRGB(170, 90, 255)
+		glow.FillTransparency = 0.55
+		glow.OutlineColor = Color3.fromRGB(220, 170, 255)
+		glow.Parent = e.model
+		local tag = e.model.Core:FindFirstChild("Tag")
+		if tag then tag.Enabled = true end
+		fx("weak", e.model)
+	end
+end
+
+-- Hurts every player a charging enemy touches (once per charge).
+local function contactDamage(e)
+	for _, p in ipairs(alivePlayers()) do
+		local root = rootOf(p)
+		if not e.hitList[p] and ((root.Position - e.pos) * flat).Magnitude < e.radius + 1.2 then
+			e.hitList[p] = true
+			G.hurtPlayer(p, 1)
+		end
+	end
+end
+
+-- A bomb lobbed from one spot to another. Every screen draws the arc and a warning circle where it will land.
+-- When it lands, an enemy's bomb bursts into a ring of bullets; a player's bomb hurts enemies in the blast.
+local function lobBomb(from, to, flight, byEnemy, damage, blast)
+	fx("bomb", from, to, flight, byEnemy, blast)
+	local myRun = G.runId
+	task.delay(flight, function()
+		if myRun ~= G.runId then return end
+		fx("blast", to, byEnemy, blast)
+		G.blastProps(to, blast or 3.5, 10) -- (an enemy's bomb has no blast size; screens draw it at 3.5)
+		if byEnemy then
+			local spin = math.random() * 45
+			for i = 0, 7 do
+				enemyShot(to.X, to.Z, spin + i * 45, 15)
+			end
+		else
+			for _, e in ipairs(enemies) do
+				if not e.dead and ((e.pos - to) * flat).Magnitude < blast + e.radius then
+					damageEnemy(e, damage)
+				end
+			end
+		end
+	end)
+end
+
+local function updateEnemy(e, dt, now)
+	local fire = dt * Shared.DIFFICULTY[tower.tier].fire
+	local target, dist = nearestPlayer(e)
+	if now < e.dazedUntil then
+		-- Dazed: wobbles in place (a Void Seer forgets its stare).
+		if e.mode == "stare" then e.mode, e.timer = "walk", 1 end
+		place(e, CFrame.lookAt(e.pos, e.pos + e.face) * CFrame.Angles(0, math.sin(now * 22) * 0.35, 0))
+		return
+	end
+	if not target then
+		return
+	end
+	local tp = Vector3.new(target.Position.X, Y, target.Position.Z)
+	local toT = (tp - e.pos) * flat
+	if toT.Magnitude > 0.1 then e.face = toT.Unit end
+	local x, z = e.pos.X, e.pos.Z
+
+	if e.kind == "bonehead" then
+		-- Keeps its distance and sidesteps, firing an aimed shot now and then.
+		local want
+		if dist > 20 then
+			want = toT
+		elseif dist < 11 then
+			want = -toT
+		else
+			want = Vector3.new(-toT.Z, 0, toT.X) * e.strafe
+		end
+		step(e, want, e.def.speed, dt)
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 1.6 + math.random() * 0.7
+			if math.random() < 0.3 then e.strafe = -e.strafe end
+			enemyShot(x, z, angleTo(e.pos, tp), 30)
+			fired(e)
+		end
+	elseif e.kind == "wick" then
+		-- Drifts about and fires a ring of slow flames.
+		e.modeT -= dt
+		if e.modeT <= 0 or not e.wander then
+			e.modeT = 1.5 + math.random()
+			local a = math.random() * math.pi * 2
+			e.wander = Vector3.new(math.cos(a), 0, math.sin(a))
+		end
+		step(e, e.wander, e.def.speed, dt)
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 2.6
+			e.ring = (e.ring or 0) + 22.5
+			for i = 0, 7 do
+				enemyShot(x, z, e.ring + i * 45, 16)
+			end
+			fired(e)
+		end
+	elseif e.kind == "brute" then
+		-- Walks at you, winds up, charges, then blasts a spread.
+		if e.mode == "walk" then
+			step(e, toT, e.def.speed, dt)
+			e.timer -= fire
+			if e.timer <= 0 and dist < 30 then
+				e.mode = "windup"
+				e.modeT = 0.6
+				fx("windup", e.model)
+			end
+		elseif e.mode == "windup" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode = "charge"
+				e.modeT = 0.5
+				e.chargeDir = toT.Magnitude > 0.1 and toT.Unit or e.face
+				e.hitList = {}
+			end
+		elseif e.mode == "charge" then
+			e.modeT -= dt
+			e.face = e.chargeDir
+			step(e, e.chargeDir, 40, dt)
+			contactDamage(e)
+			if e.modeT <= 0 then
+				local a = angleTo(e.pos, tp)
+				for _, off in ipairs({ -24, -12, 0, 12, 24 }) do
+					enemyShot(e.pos.X, e.pos.Z, a + off, 24)
+				end
+				fired(e)
+				e.mode = "rest"
+				e.modeT = 1.2
+			end
+		else
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode = "walk"
+				e.timer = 1.2 + math.random()
+			end
+		end
+	elseif e.kind == "digger" then
+		-- Keeps back and lobs bone-bombs where you're heading.
+		local want = dist > 24 and toT or dist < 14 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe
+		step(e, want, e.def.speed, dt)
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 2.6 + math.random() * 0.8
+			if math.random() < 0.4 then e.strafe = -e.strafe end
+			local lead = target.AssemblyLinearVelocity * flat * 0.5
+			lobBomb(e.pos, clampToRoom(e, tp + lead), 1.1, true)
+			fired(e)
+		end
+	elseif e.kind == "banshee" then
+		-- Circles you, then blinks somewhere new and fires three slow wails; the outer two curve inward.
+		step(e, Vector3.new(-toT.Z, 0, toT.X) * e.strafe + (dist > 20 and toT.Unit or Vector3.zero), e.def.speed, dt)
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 2.8 + math.random() * 0.8
+			local from = e.pos
+			for _ = 1, 8 do
+				local a = math.random() * math.pi * 2
+				local d = 10 + math.random() * 10
+				local spot = clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+				if ((spot - tp) * flat).Magnitude > 8 then
+					e.pos = spot
+					break
+				end
+			end
+			fx("blink", from, e.pos)
+			local myRun = G.runId
+			task.delay(0.45, function()
+				local t2 = nearestPlayer(e)
+				if myRun ~= G.runId or e.dead or os.clock() < e.dazedUntil or not t2 then return end
+				local a = angleTo(e.pos, t2.Position)
+				enemyShot(e.pos.X, e.pos.Z, a - 35, 14, 0.9)
+				enemyShot(e.pos.X, e.pos.Z, a, 14)
+				enemyShot(e.pos.X, e.pos.Z, a + 35, 14, -0.9)
+				fired(e)
+			end)
+		end
+	elseif e.kind == "knight" or e.kind == "bulwark" then
+		-- Turns slowly to keep its shield toward you (so you can get around it), advances, and fires spear bursts.
+		-- The Bulwark turns even slower.
+		local cur = e.shieldFace or e.face
+		local want = toT.Magnitude > 0.1 and toT.Unit or cur
+		local rate = e.kind == "bulwark" and 1.0 or 1.4
+		local turn = math.clamp(math.atan2(cur:Cross(want).Y, cur:Dot(want)), -rate * dt, rate * dt)
+		e.shieldFace = (CFrame.Angles(0, turn, 0) * cur).Unit
+		if dist > 9 then step(e, toT, e.def.speed, dt) end
+		e.timer -= fire
+		if e.timer <= 0 and dist < 32 then
+			e.timer = 2.4
+			local myRun = G.runId
+			for i = 0, 2 do
+				task.delay(i * 0.15, function()
+					if myRun ~= G.runId or e.dead or os.clock() < e.dazedUntil then return end
+					enemyShot(e.pos.X, e.pos.Z, math.deg(math.atan2(e.shieldFace.X, -e.shieldFace.Z)), 32)
+				end)
+			end
+			fired(e)
+		end
+		e.face = e.shieldFace
+	elseif e.kind == "chorister" then
+		-- Floats at a middling distance and sings fans of notes; the outer notes weave in across the middle ones,
+		-- one way and then the other.
+		step(e, dist > 24 and toT or dist < 14 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 2.3 + math.random() * 0.6
+			if math.random() < 0.35 then e.strafe = -e.strafe end
+			e.verse = -(e.verse or 1)
+			local a = angleTo(e.pos, tp)
+			for i = -2, 2 do
+				local curl = i == 0 and 0 or -math.sign(i) * (math.abs(i) == 2 and 0.8 or 0.4) * e.verse
+				enemyShot(x, z, a + i * 13, 17, curl)
+			end
+			fired(e)
+		end
+	elseif e.kind == "gargoyle" then
+		-- Prowls, crouches (a flash), dives at you, sprays stone shards where it lands (a + or an x, by turns),
+		-- then sits as stone for a moment: shots bounce off it then (see damageEnemy).
+		if e.mode == "walk" then
+			step(e, dist > 16 and toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
+			e.timer -= fire
+			if e.timer <= 0 and dist < 34 then
+				e.mode, e.modeT = "windup", 0.5
+				fx("windup", e.model)
+			end
+		elseif e.mode == "windup" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode, e.modeT = "dive", 0.42
+				e.chargeDir = toT.Magnitude > 0.1 and toT.Unit or e.face
+				e.hitList = {}
+			end
+		elseif e.mode == "dive" then
+			e.modeT -= dt
+			e.face = e.chargeDir
+			step(e, e.chargeDir, 38, dt)
+			contactDamage(e)
+			if e.modeT <= 0 then
+				e.cross = not e.cross
+				for i = 0, 7 do
+					enemyShot(e.pos.X, e.pos.Z, i * 45 + (e.cross and 22.5 or 0), 22)
+				end
+				fired(e)
+				e.mode, e.modeT, e.stone = "stone", 1.8, true
+				e.model:SetAttribute("Stone", true)
+			end
+		else
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode, e.stone = "walk", false
+				e.model:SetAttribute("Stone", nil)
+				e.timer = 1.6 + math.random() * 1.2
+			end
+		end
+	elseif e.kind == "bellringer" then
+		-- Plods into range and rings its handbell twice: rings of slow bullets, each with a gap somewhere near you.
+		if dist > 16 then step(e, toT, e.def.speed, dt) elseif dist < 9 then step(e, -toT, e.def.speed, dt) end
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 3 + math.random() * 0.6
+			local a = angleTo(e.pos, tp)
+			local myRun = G.runId
+			for k = 0, 1 do
+				task.delay(k * 0.55, function()
+					if myRun ~= G.runId or e.dead or os.clock() < e.dazedUntil then return end
+					local gap = a + (math.random() - 0.5) * 140
+					for i = 0, 17 do
+						if math.abs((i * 20 - gap + 180) % 360 - 180) > 26 then enemyShot(e.pos.X, e.pos.Z, i * 20, 13 + k * 3) end
+					end
+					fired(e)
+					fx("ding", e.pos)
+				end)
+			end
+		end
+	elseif e.kind == "bell" then
+		-- The Great Bell: drifts about the middle, then tolls (rings with two gaps), swings (two streams sweeping
+		-- back and forth like a pendulum) or slams down twice where you stand (a warning circle first).
+		local center = Vector3.new(e.room.x, Y, e.room.z)
+		if e.mode ~= "hop" then step(e, (dist > 20 and toT or -toT).Unit * 0.6 + (center - e.pos) * 0.025, e.def.speed, dt) end
+		e.modeT -= dt
+		if e.mode == "rest" or e.mode == "walk" then
+			if e.modeT <= 0 then
+				e.pattern = (e.pattern or 0) % 3 + 1
+				e.mode = ({ "toll", "swing", "slam" })[e.pattern]
+				e.modeT = e.mode == "swing" and 3 or 2.4
+				e.shotT, e.count, e.swingT, e.swingBase = 0, 0, 0, angleTo(e.pos, tp)
+			end
+		elseif e.mode == "toll" then
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				e.shotT = 0.75
+				e.count += 1
+				fired(e)
+				fx("bellring", e.pos)
+				local gapA = angleTo(e.pos, tp) + (math.random() - 0.5) * 100
+				for i = 0, 29 do
+					local ang = i * 12 + e.count * 6
+					local d1 = math.abs((ang - gapA + 180) % 360 - 180)
+					local d2 = math.abs((ang - gapA + 360) % 360 - 180)
+					if d1 > 18 and d2 > 18 then enemyShot(x, z, ang, 15) end
+				end
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.2 end
+		elseif e.mode == "swing" then
+			e.shotT -= dt
+			e.swingT += dt
+			if e.shotT <= 0 then
+				e.shotT = 0.09
+				local sway = math.sin(e.swingT * 2.6) * 55
+				enemyShot(x, z, e.swingBase + sway, 24)
+				enemyShot(x, z, e.swingBase + 180 - sway, 24)
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.2 end
+		elseif e.mode == "slam" then
+			e.count += 1
+			local land = clampToRoom(e, tp)
+			fx("slamwarn", land, 7, 0.9)
+			e.mode, e.modeT, e.hopFrom, e.hopTo = "hop", 0.9, e.pos, land
+			e.model:SetAttribute("Hop", workspace:GetServerTimeNow())
+		elseif e.mode == "hop" then
+			e.pos = e.hopFrom:Lerp(e.hopTo, math.clamp(1 - e.modeT / 0.9, 0, 1))
+			if e.modeT <= 0 then
+				fx("slam", e.pos, 8)
+				for i = 0, 23 do
+					enemyShot(e.pos.X, e.pos.Z, i * 15 + e.count * 7, 26)
+				end
+				for _, p in ipairs(alivePlayers()) do
+					if ((rootOf(p).Position - e.pos) * flat).Magnitude < 7 then G.hurtPlayer(p, 1) end
+				end
+				G.blastProps(e.pos, 8, 20)
+				if e.count < 2 then e.mode = "slam" else e.mode, e.modeT = "rest", 1.4 end
+			end
+		end
+		-- Wakes the gargoyles at 66% and 33% health.
+		for _, at in ipairs({ 0.66, 0.33 }) do
+			if not e["summoned" .. at] and e.hp < e.max * at then
+				e["summoned" .. at] = true
+				fx("banner", "The Bell wakes the gargoyles!", Color3.fromRGB(235, 185, 85), 1.6)
+				for _, side in ipairs({ -1, 1 }) do
+					spawnEnemy("gargoyle", e.room, clampToRoom(e, Vector3.new(e.room.x + side * 30, Y, e.room.z - 30)))
+				end
+			end
+		end
+		gameState:SetAttribute("BossHP", math.max(0, math.ceil(e.hp)))
+	elseif e.kind == "wisp" then
+		-- Darts to a spot near you, hangs there a moment glowing, then twinkles: a turning cross of stars and one
+		-- straight at you.
+		if e.mode == "walk" then
+			local a = math.random() * math.pi * 2
+			local d = 10 + math.random() * 7
+			e.dartTo = clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+			e.mode, e.modeT = "dart", 0.9
+		elseif e.mode == "dart" then
+			e.modeT -= dt
+			local to = (e.dartTo - e.pos) * flat
+			if to.Magnitude > 1 and e.modeT > 0 then
+				step(e, to, 26, dt)
+			else
+				e.mode, e.modeT = "hover", 0.55
+				fx("windup", e.model)
+			end
+		elseif e.mode == "hover" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.spin = (e.spin or 0) + 22.5
+				for i = 0, 3 do
+					enemyShot(x, z, e.spin + i * 90, 19)
+				end
+				enemyShot(x, z, angleTo(e.pos, tp), 24)
+				fired(e)
+				e.mode, e.modeT = "rest", 0.5 + math.random() * 0.5
+			end
+		else
+			e.modeT -= dt
+			if e.modeT <= 0 then e.mode = "walk" end
+		end
+	elseif e.kind == "golem" then
+		-- Plods into range and flings its three planets: the outer two start wide and curve back across your path.
+		-- Every third time it throws the whole system instead: two rings turning opposite ways.
+		if dist > 14 then step(e, toT, e.def.speed, dt) elseif dist < 8 then step(e, -toT, e.def.speed, dt) end
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 2.4 + math.random() * 0.6
+			e.count = (e.count or 0) + 1
+			if e.count % 3 == 0 then
+				for i = 0, 9 do
+					enemyShot(x, z, i * 36, 13, 0.9)
+					enemyShot(x, z, i * 36 + 18, 13, -0.9)
+				end
+			else
+				local a = angleTo(e.pos, tp)
+				for _, w in ipairs({ -0.9, 0, 0.9 }) do
+					enemyShot(x, z, a - w * 33, 20, w)
+				end
+			end
+			fired(e)
+		end
+	elseif e.kind == "seer" then
+		-- Keeps its distance, drifting sideways; then stares (a line shows where) and fires a beam of void-light
+		-- down that line: a dozen bullets flying out together, plus one either side.
+		if e.mode == "stare" then
+			e.modeT -= dt
+			local a = math.rad(e.beamA)
+			e.face = Vector3.new(math.sin(a), 0, -math.cos(a))
+			if e.modeT <= 0 then
+				for k = 0, 11 do
+					enemyShot(x, z, e.beamA, 26 + k * 4.5)
+				end
+				enemyShot(x, z, e.beamA - 24, 18)
+				enemyShot(x, z, e.beamA + 24, 18)
+				fired(e)
+				e.mode, e.timer = "walk", 2.6 + math.random() * 0.8
+			end
+		else
+			step(e, dist > 26 and toT or dist < 16 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
+			e.timer -= fire
+			if e.timer <= 0 then
+				if math.random() < 0.4 then e.strafe = -e.strafe end
+				e.mode, e.modeT = "stare", 0.75
+				e.beamA = angleTo(e.pos, tp)
+				fx("beamwarn", e.pos, e.beamA, 70, 0.75)
+			end
+		end
+	elseif e.kind == "eclipse" then
+		-- The Eclipse: drifts about the middle and rains falling stars around you (each lands in a warning circle
+		-- and bursts), spins its corona out in spirals, or throws crescents (fans that curve). Below half health it
+		-- gets faster, and its corona spins both ways. Calls down Star Wisps at 66% and 33%.
+		local center = Vector3.new(e.room.x, Y, e.room.z)
+		step(e, (dist > 22 and toT or -toT).Unit * 0.6 + (center - e.pos) * 0.025, e.def.speed, dt)
+		local rage = e.hp < e.max * 0.5
+		e.modeT -= dt
+		if e.mode == "rest" or e.mode == "walk" then
+			if e.modeT <= 0 then
+				e.pattern = (e.pattern or 0) % 3 + 1
+				e.mode = ({ "starfall", "corona", "crescent" })[e.pattern]
+				e.modeT = e.mode == "corona" and 3.4 or 2.3
+				e.shotT, e.count = 0, 0
+				e.model:SetAttribute("Flare", workspace:GetServerTimeNow())
+			end
+		elseif e.mode == "starfall" then
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				e.shotT = rage and 0.24 or 0.34
+				e.count += 1
+				local a = math.random() * math.pi * 2
+				local d = e.count == 1 and 0 or 4 + math.random() * 10
+				lobBomb(e.pos, clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)), 1.1, true)
+				fired(e)
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.3 end
+		elseif e.mode == "corona" then
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				e.shotT = rage and 0.11 or 0.15
+				e.spin = (e.spin or 0) + 11
+				for i = 0, 3 do
+					enemyShot(x, z, e.spin + i * 90, 19)
+					if rage then enemyShot(x, z, -e.spin + i * 90 + 45, 15) end
+				end
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.3 end
+		elseif e.mode == "crescent" then
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				e.shotT = rage and 0.5 or 0.65
+				e.count += 1
+				fired(e)
+				local a = angleTo(e.pos, tp)
+				local w = e.count % 2 == 0 and 0.7 or -0.7
+				for i = -4, 4 do
+					enemyShot(x, z, a + i * 9 - w * 25, 22, w)
+				end
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.3 end
+		end
+		for _, at in ipairs({ 0.66, 0.33 }) do
+			if not e["summoned" .. at] and e.hp < e.max * at then
+				e["summoned" .. at] = true
+				fx("banner", "The Eclipse calls down its stars!", Color3.fromRGB(255, 220, 140), 1.6)
+				for _, side in ipairs({ -1, 0, 1 }) do
+					spawnEnemy("wisp", e.room, clampToRoom(e, Vector3.new(e.room.x + side * 28, Y, e.room.z - 28)))
+				end
+			end
+		end
+		gameState:SetAttribute("BossHP", math.max(0, math.ceil(e.hp)))
+	elseif e.kind == "keeper" then
+		-- The boss: drifts around the middle and cycles spiral, fan and ring attacks.
+		local center = Vector3.new(e.room.x, Y, e.room.z)
+		local want = (dist > 18 and toT or -toT).Unit * 0.7 + (center - e.pos) * 0.02
+		step(e, want, e.def.speed, dt)
+		e.modeT -= dt
+		if e.mode == "rest" or e.mode == "walk" then
+			if e.modeT <= 0 then
+				e.pattern = (e.pattern or 0) % 3 + 1
+				e.mode = ({ "spiral", "fans", "rings" })[e.pattern]
+				e.modeT = e.mode == "spiral" and 3.2 or 2.4
+				e.shotT = 0
+				e.count = 0
+			end
+		else
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				if e.mode == "spiral" then
+					e.shotT = 0.13
+					e.spin = (e.spin or 0) + 13
+					for i = 0, 2 do
+						enemyShot(x, z, e.spin + i * 120, 20)
+					end
+				elseif e.mode == "fans" then
+					fired(e)
+					e.shotT = 0.8
+					local a = angleTo(e.pos, tp)
+					for i = -3, 3 do
+						enemyShot(x, z, a + i * 11, 26)
+					end
+				else
+					fired(e)
+					e.shotT = 0.75
+					e.count += 1
+					for i = 0, 17 do
+						enemyShot(x, z, i * 20 + e.count * 10, 16)
+					end
+				end
+			end
+			if e.modeT <= 0 then
+				e.mode = "rest"
+				e.modeT = 1.3
+			end
+		end
+		-- Calls in Boneheads at 60% and 30% health.
+		for _, at in ipairs({ 0.6, 0.3 }) do
+			if not e["summoned" .. at] and e.hp < e.max * at then
+				e["summoned" .. at] = true
+				fx("banner", "The Keeper calls for help!", Color3.fromRGB(120, 255, 150), 1.6)
+				for _, side in ipairs({ -1, 1 }) do
+					spawnEnemy("bonehead", e.room, clampToRoom(e, e.pos + Vector3.new(side * 10, 0, 6)))
+				end
+			end
+		end
+		gameState:SetAttribute("BossHP", math.max(0, math.ceil(e.hp)))
+	end
+	place(e, CFrame.lookAt(e.pos, e.pos + e.face))
+end
+
+-- (For the other parts.)
+G.addGoldGlow, G.clampToRoom, G.damageEnemy, G.lobBomb, G.retire, G.spawnEnemy = addGoldGlow, clampToRoom, damageEnemy, lobBomb, retire, spawnEnemy
+G.special, G.updateEnemy = special, updateEnemy
+return true

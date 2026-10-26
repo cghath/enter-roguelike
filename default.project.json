@@ -20,6 +20,42 @@
         "$ignoreUnknownInstances": true,
         "State": {
           "$path": "src/ServerScriptService/Server/State.lua"
+        },
+        "Saves": {
+          "$path": "src/ServerScriptService/Server/Saves.lua"
+        },
+        "Enemies": {
+          "$path": "src/ServerScriptService/Server/Enemies.lua"
+        },
+        "Hearts": {
+          "$path": "src/ServerScriptService/Server/Hearts.lua"
+        },
+        "Props": {
+          "$path": "src/ServerScriptService/Server/Props.lua"
+        },
+        "Cards": {
+          "$path": "src/ServerScriptService/Server/Cards.lua"
+        },
+        "Tower": {
+          "$path": "src/ServerScriptService/Server/Tower.lua"
+        },
+        "Secrets": {
+          "$path": "src/ServerScriptService/Server/Secrets.lua"
+        },
+        "Runs": {
+          "$path": "src/ServerScriptService/Server/Runs.lua"
+        },
+        "Party": {
+          "$path": "src/ServerScriptService/Server/Party.lua"
+        },
+        "Guns": {
+          "$path": "src/ServerScriptService/Server/Guns.lua"
+        },
+        "Cosmetics": {
+          "$path": "src/ServerScriptService/Server/Cosmetics.lua"
+        },
+        "Phantoms": {
+          "$path": "src/ServerScriptService/Server/Phantoms.lua"
         }
       }
     },

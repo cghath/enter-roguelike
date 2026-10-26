@@ -1,18 +1,12 @@
 # Type checker false alarms that tools/check.py lets through: count, file, message.
-2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'UserId' not found in external type 'Instance'
-1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'addDailyClear' not found in table 'party'
 1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'climbed' not found in table 'tower'
-1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'conquer' not found in table 'tower'
-1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'dead' not found in table '{...}'
-2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'lit' not found in table 'tower'
-4	src/ServerScriptService/GServer.server.lua	TypeError: Key 'opened' not found in table 'tower'
-4	src/ServerScriptService/GServer.server.lua	TypeError: Key 'refresh' not found in table 'shop'
-1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'reset' not found in table 'special'
-1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'showDailyClears' not found in table 'party'
-2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'shrineUsed' not found in table 'tower'
-1	src/ServerScriptService/GServer.server.lua	TypeError: Type "rest" | "walk" cannot be compared with "corona"
-1	src/ServerScriptService/GServer.server.lua	TypeError: Type "rest" | "walk" cannot be compared with "spiral"
-1	src/ServerScriptService/GServer.server.lua	TypeError: Type "rest" | "walk" cannot be compared with "swing"
+2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'hintAt' not found in table 'tower'
+1	src/ServerScriptService/GServer.server.lua	TypeError: Key 'landing' not found in table 'tower'
+2	src/ServerScriptService/GServer.server.lua	TypeError: Key 'refresh' not found in table 'shop'
+2	src/ServerScriptService/Server/Enemies.lua	TypeError: Type "rest" | "walk" cannot be compared with "corona"
+2	src/ServerScriptService/Server/Enemies.lua	TypeError: Type "rest" | "walk" cannot be compared with "spiral"
+2	src/ServerScriptService/Server/Enemies.lua	TypeError: Type "rest" | "walk" cannot be compared with "swing"
+4	src/ServerScriptService/Server/Guns.lua	TypeError: Key 'UserId' not found in external type 'Instance'
 1	src/ServerStorage/Builders/Cathedral.lua	TypeError: Value of type '(() -> any)?' could be nil
 1	src/ServerStorage/Builders/Observatory.lua	TypeError: Value of type '(() -> any)?' could be nil
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'bar' not found in table '{...}'

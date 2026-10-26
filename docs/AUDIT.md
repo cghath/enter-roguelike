@@ -15,7 +15,7 @@ Status: **Fixed** means it was fixed and smoke-tested in Studio the same day. **
 
 | # | Status | Severity | Area | Finding | Where |
 |---|---|---|---|---|---|
-| 5 | Open | medium | consistency | GServer has outgrown both hard limits (205,676 chars, 191/200 top-level locals): split it into ModuleScripts by area | `src/ServerScriptService/GServer.server.lua:681` |
+| 5 | Fixed | medium | consistency | GServer has outgrown both hard limits (205,676 chars, 191/200 top-level locals): split it into ModuleScripts by area | `src/ServerScriptService/GServer.server.lua:681` |
 | 17 | Open | low | consistency | The repo is a one-way export of scripts only: models and maps aren't versioned, deleted scripts linger, and GServer can't be restored from git | `tools/export.lua:13` |
 | 18 | Open | low (plausible) | consistency | No automated checks: add a GShared consistency test plus a Studio smoke run (it would have caught the orb, Bestiary, armory and Hall findings) | `src/ReplicatedStorage/GShared.lua:320` |
 | 1 | Fixed | medium | security | Concurrent saves can be lost or land out of order; leave-time save is skipped when another save is in flight | `src/ServerScriptService/GServer.server.lua:307` |

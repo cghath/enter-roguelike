@@ -1,0 +1,236 @@
+-- The server's part for saved progress: loading, saving and the session lock.
+-- GServer requires the parts in order. What one shares with the others goes through G (see State): what it
+-- uses comes in at the top, and what the others use from it goes out at the bottom.
+local G = require(script.Parent.State)
+local Players, RunService, Shared, FxRemote, flat, shop = G.Players, G.RunService, G.Shared, G.FxRemote, G.flat, G.shop
+local awardBadge = G.awardBadge
+
+-- Saved progress ----------------------------------------------------------------------------------
+-- Each player's souls, unlocked guns and Bestiary entries, kept in a DataStore. If saving isn't available
+-- (for example Studio without API access), the game still works and simply doesn't save.
+-- Studio tests save to a store of their own, so testing never changes anyone's real progress. The first time a
+-- Studio test loads you, it copies your real save in (only reading it), so tests start from where you really are.
+local saveStore, liveStore
+pcall(function()
+	local stores = game:GetService("DataStoreService")
+	liveStore = stores:GetDataStore("EnterSave_v1")
+	saveStore = RunService:IsStudio() and stores:GetDataStore("EnterSave_v1_studio") or liveStore
+end)
+G.savesInFlight = 0
+-- The session lock: a save holds the id of the server using it (refreshed with every write). A server that finds
+-- another one's lock waits for it to be let go, and takes it over once it's stale or after a short wait (Studio
+-- takes it at once). A server whose lock was taken stops writing, so two servers can never overwrite each other.
+local saveLock = { id = game:GetService("HttpService"):GenerateGUID(false), stale = 150, tries = RunService:IsStudio() and 1 or 6 }
+
+-- Tries a DataStore call a few times (they sometimes fail for a moment), waiting a little longer each time.
+local function withRetries(f)
+	local ok, result
+	for attempt = 1, 3 do
+		ok, result = pcall(f)
+		if ok then return true, result end
+		if attempt < 3 then task.wait(attempt * 2) end
+	end
+	return false, result
+end
+local profiles = {} -- player -> { souls, guns = {id = true}, seen = {key = true}, found = {id = true} (higher floors' guns
+-- they've come across, now for sale), start (starting gun), loaded, dirty }
+local runSouls = {} -- player -> souls picked up this run
+
+local function listOf(set)
+	local list = {}
+	for id in pairs(set) do table.insert(list, id) end
+	table.sort(list)
+	return list
+end
+
+-- Copies a profile onto the player's attributes so their screen can show it.
+local function syncProfile(player)
+	local p = profiles[player]
+	if not p then return end
+	player:SetAttribute("Souls", p.souls)
+	player:SetAttribute("Guns", table.concat(listOf(p.guns), ","))
+	player:SetAttribute("Collected", table.concat(listOf(p.seen), ","))
+	player:SetAttribute("StartGun", p.start or "pistol")
+	player:SetAttribute("Found", table.concat(listOf(p.found), ","))
+	-- A streak only counts if the last daily was beaten today or yesterday.
+	local today = Shared.today()
+	player:SetAttribute("DailyStreak", (p.dailyDay or 0) >= today - 1 and (p.streak or 0) or 0)
+	player:SetAttribute("DailyDone", p.dailyDay == today)
+	if shop.refresh then shop.refresh(player) end
+end
+
+-- The player's settings (the ⚙ panel): only these four, in range, are kept, and saved with their progress.
+function shop.cleanPrefs(t)
+	if type(t) ~= "table" then return nil end
+	local function unit(v, default)
+		v = tonumber(v)
+		return v and v == v and math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1) or default
+	end
+	local q = tonumber(t.quality)
+	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true }
+end
+local function loadProfile(player)
+	local p = { souls = 0, guns = {}, seen = {}, found = {}, loaded = false, dirty = false }
+	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
+	profiles[player] = p
+	if saveStore then
+		local key = "u" .. player.UserId
+		-- Read the save and claim its lock in one go (waiting 5 s between tries while another server holds it).
+		local ok, data, fresh
+		for attempt = 1, saveLock.tries do
+			local locked = false
+			ok, data = withRetries(function()
+				return saveStore:UpdateAsync(key, function(old)
+					local lock = type(old) == "table" and type(old.lock) == "table" and old.lock
+					locked = lock and lock.id ~= saveLock.id and os.time() - (tonumber(lock.t) or 0) < saveLock.stale and attempt < saveLock.tries or false
+					if locked then return nil end
+					fresh = type(old) ~= "table"
+					old = fresh and {} or old
+					old.lock = { id = saveLock.id, t = os.time() }
+					return old
+				end)
+			end)
+			if not ok or not locked then break end
+			task.wait(5)
+		end
+		p.lockT = os.time()
+		if ok and fresh and saveStore ~= liveStore then
+			ok, data = withRetries(function() return liveStore:GetAsync(key) end)
+		end
+		if ok then
+			p.loaded = true
+			if type(data) == "table" then
+				-- (Souls picked up while the save was loading are added on top, not lost.)
+				p.souls += tonumber(data.souls) or 0
+				for _, id in ipairs(data.guns or {}) do
+					if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then
+						p.guns[id] = true
+					elseif Shared.RETIRED_GUNS[id] then
+						-- A gun taken out of the game: its souls back (and the next save drops it, so only once).
+						p.souls += Shared.RETIRED_GUNS[id]
+						p.dirty = true
+					end
+				end
+				for _, id in ipairs(data.seen or {}) do p.seen[id] = true end
+				for _, id in ipairs(data.found or {}) do
+					if Shared.ATTACKS[id] then p.found[id] = true end
+				end
+				if type(data.start) == "string" and p.guns[data.start] and Shared.canStartWith(data.start) then p.start = data.start end
+				p.dailyDay = tonumber(data.dailyDay) or 0
+				p.streak = tonumber(data.streak) or 0
+				p.trail = type(data.trail) == "string" and data.trail or nil
+				p.possess = type(data.possess) == "string" and data.possess or nil
+				p.prefs = shop.cleanPrefs(data.prefs)
+			end
+		else
+			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
+		end
+	end
+	-- Only a save that loaded properly is ever written back, so a failed load can't wipe progress.
+	if p.prefs then player:SetAttribute("Prefs", game:GetService("HttpService"):JSONEncode(p.prefs)) end
+	p.ready = true -- (loaded, or given up on: a run server waits for this)
+	player:SetAttribute("SaveOff", not p.loaded)
+	syncProfile(player)
+	-- (Already in the lobby by now: in hand straight away.)
+	if p.start and not player:GetAttribute("InRun") and not player:GetAttribute("DevGun") then player:SetAttribute("Gun", p.start) end
+	-- Left while it was loading: let the lock go again straight away.
+	if player.Parent ~= Players and p.loaded then
+		profiles[player] = p
+		G.saveProfile(player, true)
+		profiles[player] = nil
+	end
+end
+
+-- Writes a player's save (when something changed, or to keep the lock fresh). final: they're leaving, so the
+-- lock is let go. One save at a time for each player: one asked for while another is being written makes that
+-- one go round again with the newest numbers, so saves never cross and the last one always lands.
+function G.saveProfile(player, final)
+	local p = profiles[player]
+	if not p or not saveStore or not p.loaded then return end
+	if final then p.final = true end
+	if p.saving then
+		p.again = true
+		return
+	end
+	p.saving = true
+	G.savesInFlight += 1
+	repeat
+		p.again = false
+		if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
+			p.dirty = false
+			local release = p.final
+			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
+				trail = p.trail, possess = p.possess, prefs = p.prefs }
+			local lost = false
+			local ok, err = withRetries(function()
+				saveStore:UpdateAsync("u" .. player.UserId, function(old)
+					lost = type(old) == "table" and type(old.lock) == "table" and old.lock.id ~= saveLock.id
+					if lost then return nil end
+					data.lock = not release and { id = saveLock.id, t = os.time() } or nil
+					return data
+				end)
+			end)
+			if lost then
+				-- Another server took this save over: stop writing it here.
+				p.loaded = false
+				warn("Enter: " .. player.Name .. "'s save was opened on another server; not saving it here any more")
+				if player.Parent == Players and not release then
+					player:SetAttribute("SaveOff", true)
+					player:Kick("Your save was opened on another server. Rejoin to keep playing.")
+				end
+				break
+			elseif ok then
+				p.lockT = os.time()
+			else
+				p.dirty = true
+				warn("Enter: save failed for " .. player.Name .. ": " .. tostring(err))
+			end
+		end
+	until not p.again
+	p.saving = false
+	G.savesInFlight -= 1
+end
+
+local function addSouls(player, n)
+	local p = profiles[player]
+	if not p then return end
+	p.souls += n
+	p.dirty = true
+	runSouls[player] = (runSouls[player] or 0) + n
+	player:SetAttribute("Souls", p.souls)
+end
+
+-- Adds an entry to a player's Bestiary (the first time only).
+local function markSeen(player, key, name)
+	local p = profiles[player]
+	if not p or p.seen[key] then return end
+	p.seen[key] = true
+	p.dirty = true
+	syncProfile(player)
+	FxRemote:FireClient(player, "collected", name)
+	for _, id in ipairs(Shared.COLLECTION) do
+		if not p.seen[id] then return end
+	end
+	awardBadge(player, "collector")
+end
+
+-- The angle (degrees, 0 = north) from one spot to another, and a direction from an angle.
+local function angleTo(from, to)
+	local d = to - from
+	return math.deg(math.atan2(d.X, -d.Z))
+end
+
+-- How close point p comes to the line from a to b, on the ground plane.
+local function segDist(p, a, b)
+	local ab = (b - a) * flat
+	local t = 0
+	if ab.Magnitude > 0.001 then
+		t = math.clamp(((p - a) * flat):Dot(ab) / ab:Dot(ab), 0, 1)
+	end
+	return ((a + ab * t - p) * flat).Magnitude
+end
+
+-- (For the other parts.)
+G.addSouls, G.angleTo, G.listOf, G.loadProfile, G.markSeen, G.profiles = addSouls, angleTo, listOf, loadProfile, markSeen, profiles
+G.runSouls, G.segDist, G.syncProfile, G.withRetries = runSouls, segDist, syncProfile, withRetries
+return true

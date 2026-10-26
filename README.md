@@ -41,7 +41,11 @@ the scripts). The models and maps live in the place on Roblox, with a backup cop
 ```
 src/
   ReplicatedStorage/GShared.lua                       shared settings: floors, rooms, enemies, guns, cards, props
-  ServerScriptService/GServer.server.lua              the whole server: runs, rooms, enemies, bullets, saves, shop
+  ServerScriptService/GServer.server.lua              the server's core (setup, rooms, players, every frame), and
+                                                      it requires the parts below in order
+  ServerScriptService/Server/State.lua                G, what the server's parts share (see Notes)
+  ServerScriptService/Server/*.lua                    the parts: Saves, Enemies, Hearts, Props, Cards, Tower,
+                                                      Secrets, Runs, Party, Guns, Cosmetics, Phantoms
   StarterPlayer/StarterPlayerScripts/GClient.client.lua  the player's screen: input, camera, HUD, effects, animation
   ServerStorage/Builders/Cathedral.lua                builds floor 2's map in Edit mode (not used in play)
   ServerStorage/Builders/Observatory.lua              builds floor 3's map in Edit mode (not used in play)
@@ -111,11 +115,14 @@ To restore, drag a `.rbxm` into Studio (or use Import) and move its contents bac
 
 ## Notes for working on it
 
-- `GServer` is over 200,000 characters, the most a script's `Source` can be set to directly. `tools/sync.lua` gets
-  around that with `ScriptEditorService:UpdateSourceAsync`. Whether Rojo's live sync copes with a script that size
-  hasn't been tested yet; splitting GServer into modules (audit #5) removes the problem.
-- `GServer` sits near Luau's limit of 200 local variables in one scope, so new server code goes inside the existing
-  tables (`tower`, `special`, `cards`) rather than new top-level locals.
+- The server is GServer plus its parts in `ServerScriptService/Server`, each a section of the game. They share
+  through `G` (`Server/State.lua`): the run's changing state lives there (`G.runActive`, `G.runMode`, `G.daily`,
+  `G.runId`...), and each part takes what it uses from G at its top and puts what others use into G at its bottom.
+  GServer hands each part what it needs from GServer just before requiring it. Reading a key of G that hasn't been
+  set is an error, so a part loaded too early fails when the server starts. Never keep a copy of a changing value
+  in a local (`local runActive = G.runActive`): read and write `G.runActive` itself.
+- New code can go in the part it belongs to. One that needs something from another part takes it from G at its
+  top (if that part loads earlier) or reads `G.name` when it runs (if it loads later).
 - To rebuild a floor's map after changing its rooms in `GShared`, run its builder in Edit mode:
   `loadstring(game.ServerStorage.Builders.Observatory.Source)().build()`
 - In Studio playtests, the red DEV button and the Dev remote help: `gun` (any gun), `god`, `boss` (to this floor's

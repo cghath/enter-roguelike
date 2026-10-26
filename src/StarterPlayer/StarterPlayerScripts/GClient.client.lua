@@ -134,7 +134,9 @@ local SOUNDS = {
 	reload = { id = 117963160131194, volume = 0.6 }, -- (1 second long; sped up or slowed to fit each gun's reload)
 	caw = { id = 9118066964, volume = 0.5 }, -- a crow joins your flock (Pro Sound Effects raven)
 	crowdive = { id = 9118066003, volume = 0.45 }, -- ...and dives, played sharper
-	toll = { id = 1835336539, volume = 0.6 }, -- a bell tolls (APM "Death Toll Church Bell")
+	-- A bell tolls (APM "Death Toll Church Bell", 6 s). solo: a new toll fades out the one still ringing; cut: seconds
+	-- before it fades away, so tolls in a row stay clean instead of piling up.
+	toll = { id = 1835336539, volume = 0.6, solo = true, cut = 2.5 },
 	ding = { id = 9120288772, volume = 0.45, speed = 0.55 }, -- a shot rings a bell (Pro Sound Effects tuning fork, pitched down)
 }
 task.spawn(function()
@@ -154,8 +156,19 @@ local function playSound(name, speed)
 	sound.Volume = s.volume
 	sound.PlaybackSpeed = speed or s.speed or 1
 	sound.Parent = SoundService
+	if s.solo and s.current and s.current.Parent then
+		local old = s.current
+		TweenService:Create(old, TweenInfo.new(0.15), { Volume = 0 }):Play()
+		task.delay(0.2, function() old:Destroy() end)
+	end
+	if s.solo then s.current = sound end
 	sound:Play()
 	sound.Ended:Connect(function() sound:Destroy() end)
+	if s.cut then
+		task.delay(s.cut, function()
+			if sound.Parent then TweenService:Create(sound, TweenInfo.new(0.8), { Volume = 0 }):Play() end
+		end)
+	end
 end
 
 -- GUI helpers ------------------------------------------------------------------------------
@@ -1347,7 +1360,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			hud.flash.BackgroundTransparency = 0.6
 			TweenService:Create(hud.flash, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
 		end
-		playSound("toll", 1.3)
+		playSound("toll", 1.1)
 	elseif kind == "ding" then
 		-- A shot rang a bell.
 		playSound("ding", 0.5 + math.random() * 0.15)
@@ -1452,11 +1465,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
 		hud.showBanner(string.upper(a), b == "bell" and GOLD or b == "eclipse" and Color3.fromRGB(255, 205, 130) or GHOST, 2.6, hint)
 		playSound("boss")
-		if b == "bell" then playSound("toll", 0.8) end
+		if b == "bell" then playSound("toll", 0.92) end
 	elseif kind == "bellring" then
 		-- The Great Bell tolls a ring of bullets.
 		ring(a, 12, GOLD, 0.5)
-		playSound("toll", 0.9 + math.random() * 0.1)
+		playSound("toll", 0.98 + math.random() * 0.04)
 		shakeUntil = math.max(shakeUntil, os.clock() + 0.15)
 	elseif kind == "slamwarn" then
 		-- Where the Great Bell is about to land: a red circle that fills in.
@@ -1472,7 +1485,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		ring(a, b, GOLD, 0.45)
 		ring(a, b * 1.8, Color3.fromRGB(255, 220, 150), 0.7)
 		debris.burst(a, Color3.fromRGB(120, 112, 128), "stone")
-		playSound("toll", 0.7)
+		playSound("toll", 0.88)
 		playSound("edie", 0.5)
 		shakeUntil = math.max(shakeUntil, os.clock() + 0.45)
 	elseif kind == "victory" then

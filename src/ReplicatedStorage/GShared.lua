@@ -515,6 +515,17 @@ function Shared.remix(rng)
 			r.waves[room.id] = { pool[a], pool[b] }
 		end
 	end
+	-- Which fight rooms deal a card when cleared: Shared.CARD_ROOMS of each floor's (the rest just open).
+	r.cardRooms = {}
+	for f = 1, #Shared.FLOORS do
+		local list = {}
+		for _, room in ipairs(Shared.ROOMS) do
+			if room.kind == "fight" and room.floor == f then table.insert(list, room.id) end
+		end
+		for _ = 1, math.min(Shared.CARD_ROOMS, #list) do
+			r.cardRooms[table.remove(list, rng:NextInteger(1, #list))] = true
+		end
+	end
 	return r
 end
 
@@ -724,6 +735,8 @@ end
 Shared.CARD_ODDS = { common = 62, rare = 32, legendary = 6 } -- how likely each card in a hand is to be each rarity
 Shared.CARD_ODDS_MASTER = { common = 40, rare = 42, legendary = 18 } -- ...after a room cleared without a hit
 Shared.CARD_TIME = 20 -- seconds to choose before a random card is picked for you
+Shared.CARD_ROOMS = 2 -- fight rooms on each floor that deal a card when cleared (picked each run, see Shared.remix); the
+-- landing between floors and the shrines always deal one
 -- What the cards change, as player attributes: each run starts with these.
 Shared.CARD_STATS = {
 	SpeedMult = 1, RollMult = 1, RollDelay = 0, ShotSize = 1, Pierce = false, Bounce = 0, ExtraShots = 0, ReloadMult = 1, ClipMult = 1,

@@ -4138,7 +4138,12 @@ RunService.RenderStepped:Connect(function(dt)
 		local room = Shared.roomAt(root.Position, 4)
 		if room and room ~= currentRoom then
 			currentRoom = room
-			if room.kind ~= "boss" then hud.showToast(gameState:GetAttribute("RoomName_" .. room.id) or room.name, Color3.fromRGB(200, 190, 220), 1.6) end
+			-- (A card room says so: clearing it deals everyone a card.)
+			local cardRoom = string.find("," .. (gameState:GetAttribute("CardRooms") or "") .. ",", "," .. room.id .. ",", 1, true)
+			if room.kind ~= "boss" then
+				hud.showToast((gameState:GetAttribute("RoomName_" .. room.id) or room.name) .. (cardRoom and "  ✦ clear it for a card" or ""),
+					cardRoom and GOLD or Color3.fromRGB(200, 190, 220), cardRoom and 2.4 or 1.6)
+			end
 		end
 	end
 

@@ -2355,6 +2355,11 @@ local function applyRemix()
 		end
 	end
 	buildProps(rng)
+	-- Which rooms deal a card, for the toasts as you walk in.
+	local cardRooms = {}
+	for id in pairs(remix.cardRooms) do table.insert(cardRooms, id) end
+	table.sort(cardRooms)
+	gameState:SetAttribute("CardRooms", table.concat(cardRooms, ","))
 	-- Room names follow the swap, so the toasts match what's inside.
 	for f = 1, #Shared.FLOORS do
 		local arm, rel = Shared.floorRoom(f, "armory"), Shared.floorRoom(f, "reliquary")
@@ -2442,7 +2447,8 @@ local function startFight(room, trigger)
 end
 
 -- Upgrade cards ---------------------------------------------------------------------------------
--- After each fight room, everyone in the run picks one of three cards (Shared.CARDS) while the doors stay shut.
+-- After a few fight rooms a floor (Shared.CARD_ROOMS, picked by the remix) and at each landing, everyone in the run
+-- picks one of three cards (Shared.CARDS) while the doors stay shut.
 -- A room cleared without a hit (unscathed) deals better odds. The cards' effects are player attributes
 -- (Shared.CARD_STATS) that the rest of this script reads; resetPlayer clears them for the next run.
 -- (All in one table, to keep the number of local names down.)
@@ -2612,7 +2618,17 @@ local function clearRoom(room)
 	if math.random() < 0.4 then
 		dropHeart(Vector3.new(room.x, 0, room.z))
 	end
-	task.spawn(cards.deal, room, lucky)
+	-- Only the floor's card rooms deal a hand; the rest open a moment after the "cleared" banner.
+	if remix and remix.cardRooms[room.id] then
+		task.spawn(cards.deal, room, lucky)
+	else
+		local myRun = runId
+		task.delay(1, function()
+			if myRun ~= runId then return end
+			setDoors(room, false)
+			fx("cardsdone")
+		end)
+	end
 end
 
 -- Tower ------------------------------------------------------------------------------------------

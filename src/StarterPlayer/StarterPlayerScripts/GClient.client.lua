@@ -870,6 +870,25 @@ local function addBullet(b)
 	end
 	p.Size = Vector3.one * b.radius * 2
 	p.Color = b.color
+	-- Enemy bullets have a look nothing else has, so they read at a glance on any floor (and to colourblind eyes): a
+	-- white-hot core, a pink glow round it, and a dark ring under it that outlines it from above. The glow and ring are
+	-- handle adornments, which draw cheaply and follow the part.
+	local glow, ring = p:FindFirstChild("Glow"), p:FindFirstChild("Ring")
+	if b.enemy then
+		if not glow then
+			glow = make("SphereHandleAdornment", { Name = "Glow", Adornee = p, Color3 = b.color, Transparency = 0.35, ZIndex = 1 }, p)
+			ring = make("CylinderHandleAdornment", { Name = "Ring", Adornee = p, Color3 = Color3.fromRGB(12, 6, 20), Transparency = 0.15, Height = 0.08, ZIndex = 0 }, p)
+		end
+		p.Size = Vector3.one * b.radius * 1.1
+		p.Color = Color3.fromRGB(255, 230, 240)
+		glow.Radius = b.radius
+		ring.Radius = b.radius * 1.5
+		ring.CFrame = CFrame.new(0, -b.radius * 0.9, 0) * CFrame.Angles(math.rad(90), 0, 0)
+	end
+	if glow then
+		glow.Visible = b.enemy == true
+		ring.Visible = b.enemy == true
+	end
 	p.CFrame = CFrame.new(b.x, Y, b.z)
 	b.part = p
 	b.lx, b.lz = b.x, b.z

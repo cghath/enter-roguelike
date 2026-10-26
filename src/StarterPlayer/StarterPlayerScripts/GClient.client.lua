@@ -154,6 +154,16 @@ local SOUNDS = {
 	-- still ringing; cut: seconds before it fades away, so tolls in a row stay clean instead of piling up.
 	toll = { id = 87058958593472, volume = 0.6, solo = true, cut = 2.5 },
 	ding = { id = 9120288772, volume = 0.45, speed = 0.55 }, -- a shot rings a bell (Pro Sound Effects tuning fork, pitched down)
+	-- Deaths, by what the enemy is made of (Shared.DEATH_SOUNDS; all Pro Sound Effects).
+	dieBone = { id = 9113542694, volume = 0.55, speed = 1.15 }, -- "Bone Cracks 16": dry, crackly
+	dieFire = { id = 9114463219, volume = 0.5, speed = 1.3, cut = 0.8 }, -- "Flame Licks 8": a flame whooshing out
+	dieGhoul = { id = 9114628321, volume = 0.45, speed = 1.25, cut = 0.9 }, -- "Goliath Vocal 17": a deep growl, cut short
+	dieGhost = { id = 9125442175, volume = 0.45, speed = 1.35, cut = 1 }, -- "Cloth Whooshes 9": a soft, whomping hiss
+	dieMetal = { id = 9116669163, volume = 0.45, speed = 1.1 }, -- "Metal Impact 6": a hard clang
+	dieStone = { id = 9118588165, volume = 0.55 }, -- "Rock Drop 10": a rock dropping and breaking
+	dieMagic = { id = 9120288772, volume = 0.4, speed = 1.5 }, -- the tuning fork, high: a bright chime
+	-- One beat of the low-health heartbeat (played twice, "lub-dub"): "Acoustic Whomps 6", a boomy thump.
+	thump = { id = 9113042060, volume = 0.55 },
 }
 task.spawn(function()
 	local list = {}
@@ -271,6 +281,45 @@ function hud.showBanner(words, color, seconds, sub)
 		if token == hud.bannerToken then hud.banner.Visible = false end
 	end)
 end
+-- Boss intros: black bars slide in at the top and bottom of the screen for a moment, like a film.
+hud.bars = {}
+for i, edge in ipairs({ 0, 1 }) do
+	hud.bars[i] = make("Frame", { AnchorPoint = Vector2.new(0, edge), Position = UDim2.fromScale(0, edge), Size = UDim2.new(1, 0, 0, 0), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 3 }, gui)
+end
+function hud.letterbox(seconds)
+	for _, bar in ipairs(hud.bars) do
+		TweenService:Create(bar, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { Size = UDim2.new(1, 0, 0.09, 0) }):Play()
+	end
+	task.delay(seconds, function()
+		for _, bar in ipairs(hud.bars) do
+			TweenService:Create(bar, TweenInfo.new(0.5, Enum.EasingStyle.Quad), { Size = UDim2.new(1, 0, 0, 0) }):Play()
+		end
+	end)
+end
+-- Down to your last heart: a heartbeat, and red at the edges of the screen pulsing with it (fainter with calmer
+-- effects). Four strips, each fading inward, make the red edge.
+hud.danger = {}
+for _, side in ipairs({ { 0, 0, 1, 0.16, 90 }, { 0, 0.84, 1, 0.16, -90 }, { 0, 0, 0.1, 1, 0 }, { 0.9, 0, 0.1, 1, 180 } }) do
+	local f = make("Frame", { Position = UDim2.fromScale(side[1], side[2]), Size = UDim2.fromScale(side[3], side[4]), BackgroundColor3 = RED, BorderSizePixel = 0, BackgroundTransparency = 1, ZIndex = 2 }, gui)
+	make("UIGradient", { Rotation = side[5], Transparency = NumberSequence.new(0, 1) }, f)
+	table.insert(hud.danger, f)
+end
+task.spawn(function()
+	while true do
+		local hp, max = player:GetAttribute("HP") or 0, player:GetAttribute("MaxHP") or 0
+		local low = player:GetAttribute("InRun") == true and not player:GetAttribute("Down") and hp > 0 and hp <= 2 and max > 2
+		if low then
+			playSound("thump", 0.85)
+			task.delay(0.16, function() playSound("thump", 1) end)
+			for _, f in ipairs(hud.danger) do
+				f.BackgroundTransparency = prefs.calm and 0.8 or 0.45
+				TweenService:Create(f, TweenInfo.new(0.7), { BackgroundTransparency = 1 }):Play()
+			end
+		end
+		task.wait(low and 0.95 or 0.3)
+	end
+end)
+
 -- What a teleport shows while the next server loads (Roblox carries it across).
 function hud.loadingScreen(words)
 	local screen = Instance.new("ScreenGui")
@@ -1408,8 +1457,17 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if anim[a] then anim[a].squash = 1 end
 		playSound("ehit")
 	elseif kind == "edie" then
+		-- (d: the enemy's kind, for a death that sounds like what it's made of; props and anything else get the old one.)
 		burst(a, b, c and 24 or 8, c and 1.2 or 0.6)
-		playSound("edie", c and 0.7 or nil)
+		local family = d and Shared.DEATH_SOUNDS[d]
+		if family == "Bell" then
+			playSound("toll", 0.9)
+		elseif family then
+			playSound("die" .. family, c and 0.8 or nil)
+		else
+			playSound("edie", c and 0.7 or nil)
+		end
+		if c then shakeUntil = math.max(shakeUntil, os.clock() + 0.6) end -- (a boss going down)
 	elseif kind == "weak" then
 		playSound("weak")
 	elseif kind == "windup" then
@@ -1481,6 +1539,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		}
 		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
 		hud.showBanner(string.upper(a), b == "bell" and GOLD or b == "eclipse" and Color3.fromRGB(255, 205, 130) or GHOST, 2.6, hint)
+		hud.letterbox(2.8)
 		playSound("boss")
 		if b == "bell" then playSound("toll", 0.92) end
 	elseif kind == "bellring" then

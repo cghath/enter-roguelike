@@ -687,6 +687,17 @@ Shared.COFFIN_DROPS = { bonehead = 0.25, heart = 0.2, blank = 0.15 } -- checked 
 Shared.PROP_ENEMY_HIT = 1 -- what one enemy bullet does to a crate or table (barrels only stop them; bombs set them off)
 Shared.CRATE_DROPS = { heart = 0.12, blank = 0.06, soul = 0.5 } -- chances, checked in that order
 -- Every kind shown in the Hall of Souls, in order.
+-- What each enemy sounds like as it dies, by what it's made of (the client's SOUNDS has a "die<family>" for each).
+Shared.DEATH_SOUNDS = {
+	bonehead = "Bone", digger = "Bone", keeper = "Bone",
+	wick = "Fire",
+	brute = "Ghoul",
+	banshee = "Ghost", chorister = "Ghost", bellringer = "Ghost", wisp = "Ghost",
+	knight = "Metal", bulwark = "Metal",
+	gargoyle = "Stone", golem = "Stone",
+	seer = "Magic", eclipse = "Magic",
+	bell = "Bell",
+}
 Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse" }
 
 -- What the chest can hold.

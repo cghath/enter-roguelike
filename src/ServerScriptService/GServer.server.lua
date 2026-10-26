@@ -3238,7 +3238,7 @@ function killEnemy(e, possessed)
 	if e.dead then return end
 	e.dead = true
 	if not possessed then
-		fx("edie", e.pos, e.def.color, e.def.boss)
+		fx("edie", e.pos, e.def.color, e.def.boss, e.kind)
 		if not e.def.boss and math.random() < 0.06 then dropHeart(e.pos) end
 		dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
 		retire(e.model)
@@ -3250,7 +3250,7 @@ function killEnemy(e, possessed)
 		for _, other in ipairs(enemies) do
 			if not other.dead then
 				other.dead = true
-				fx("edie", other.pos, other.def.color)
+				fx("edie", other.pos, other.def.color, nil, other.kind)
 				retire(other.model)
 			end
 		end

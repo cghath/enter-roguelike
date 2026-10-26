@@ -1324,7 +1324,7 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- watching; in the lobby only these personal ones get through.
 local lob = {
 	watch = { on = false, index = 1 },
-	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true },
+	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
 function lob.involved()
@@ -1686,6 +1686,14 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "partyhome" then
 		hud.loadingScreen("Back to the graveyard...")
 		hud.showToast("Back up to the lobby in a moment", GOLD, 4)
+	elseif kind == "watchsend" then
+		hud.loadingScreen("Off to watch their run...")
+		hud.showToast("Off to watch their run", GOLD, 4)
+	elseif kind == "watchfail" then
+		lob.watch.leaving = false
+		hud.showToast("Couldn't get to that run. Try again in a moment", Color3.fromRGB(255, 150, 120), 4)
+	elseif kind == "watcharrive" then
+		hud.showBanner("WATCHING THEIR RUN", GOLD, 3.5, "BACK takes you up to the lobby")
 	elseif kind == "partyfail" then
 		hud.showToast("The way down didn't open. Step into the portal again", Color3.fromRGB(255, 150, 120), 4)
 	elseif kind == "tierwin" then
@@ -4086,10 +4094,39 @@ end
 function lob.startWatch()
 	local list = lob.watchTargets()
 	if #list == 0 then
+		-- A run on another server: off there to watch the one the mirror is showing.
+		local runs = lob.remoteRuns()
+		local run = #runs > 0 and lob.shownRun(runs)
+		if run and run.watch and not player:GetAttribute("Watcher") then
+			remotes:WaitForChild("WatchFar"):FireServer(run.id)
+			return
+		end
 		hud.showToast("Nobody is down in the crypt right now", Color3.fromRGB(200, 180, 255), 2.5)
 		return
 	end
 	lob.watch.on, lob.watch.index = true, math.random(#list)
+end
+-- Stops watching. Someone sent here to watch (a Watcher) goes back to their lobby instead.
+function lob.stopWatch()
+	if player:GetAttribute("Watcher") then
+		if lob.watch.leaving then return end
+		lob.watch.leaving = true
+		hud.loadingScreen("Back to the graveyard...")
+		remotes:WaitForChild("WatchLeave"):FireServer()
+		task.delay(10, function() lob.watch.leaving = false end)
+		return
+	end
+	lob.watch.on = false
+end
+-- Runs on other servers, from their summaries (the GState attribute RemoteRuns), and which one the mirror shows.
+function lob.remoteRuns()
+	local remote = gameState:GetAttribute("RemoteRuns") or ""
+	if remote == "" then return {} end
+	local ok, runs = pcall(function() return game:GetService("HttpService"):JSONDecode(remote) end)
+	return ok and type(runs) == "table" and runs or {}
+end
+function lob.shownRun(runs)
+	return runs[math.floor(os.clock() / 8) % #runs + 1]
 end
 lob.watchBtn.Activated:Connect(lob.startWatch)
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt)
@@ -4155,7 +4192,7 @@ end
 -- A run on another server, from its last summary (the GState attribute RemoteRuns; see the server's party.cast).
 function lob.drawRemote(runs)
 	local g = lob.mirrorGui
-	local run = runs[math.floor(os.clock() / 8) % #runs + 1]
+	local run = lob.shownRun(runs)
 	local floor = math.clamp(tonumber(run.floor) or 1, 1, #Shared.FLOORS)
 	if floor ~= lob.mirrorFloor then lob.buildMirror(floor) end
 	local used = 0
@@ -4187,7 +4224,9 @@ function lob.drawRemote(runs)
 	for _, n in ipairs(type(run.names) == "table" and run.names or {}) do table.insert(names, tostring(n)) end
 	local extra = (run.boss or "") ~= "" and string.format("  ·  %s at %d%%", tostring(run.boss), tonumber(run.hp) or 0) or ((run.room or "") ~= "" and ("  ·  " .. tostring(run.room)) or "")
 	g.Status.Text = (#runs > 1 and (#runs .. " groups below  ·  ") or "") .. mode .. table.concat(names, ", ") .. extra
-	g.Hint.Text = "Step into a glowing circle to go down too"
+	g.Hint.Text = not run.watch and "Step into a glowing circle to go down too"
+		or pad.active and "Press X here, or D-pad up, to go and watch" or UserInputService.KeyboardEnabled and "Press F here, or WATCH A RUN, to go and watch"
+		or "Tap here, or WATCH A RUN, to go and watch"
 end
 
 -- Moves the mirror's dots: gold for runners, red for enemies (bigger for the Keeper).
@@ -4266,19 +4305,19 @@ task.spawn(function()
 end)
 lob.prevBtn.Activated:Connect(function() lob.watch.index -= 1 end)
 lob.nextBtn.Activated:Connect(function() lob.watch.index += 1 end)
-lob.backBtn.Activated:Connect(function() lob.watch.on = false end)
+lob.backBtn.Activated:Connect(lob.stopWatch)
 -- Controllers: D-pad up starts (or stops) watching, left and right switch who you follow, B stops.
 UserInputService.InputBegan:Connect(function(input)
 	if player:GetAttribute("InRun") then return end
 	local k = input.KeyCode
 	if k == Enum.KeyCode.DPadUp then
-		if lob.watch.on then lob.watch.on = false else lob.startWatch() end
+		if lob.watch.on then lob.stopWatch() else lob.startWatch() end
 	elseif lob.watch.on and k == Enum.KeyCode.DPadLeft then
 		lob.watch.index -= 1
 	elseif lob.watch.on and k == Enum.KeyCode.DPadRight then
 		lob.watch.index += 1
 	elseif lob.watch.on and k == Enum.KeyCode.ButtonB then
-		lob.watch.on = false
+		lob.stopWatch()
 	elseif k == Enum.KeyCode.DPadDown and lob.inviteBtn.Visible then
 		lob.invite()
 	end
@@ -4328,6 +4367,7 @@ function lob.refresh()
 	end
 	local inRun = player:GetAttribute("InRun") == true
 	if lob.watch.on and (inRun or #lob.watchTargets() == 0) then lob.watch.on = false end
+	if player:GetAttribute("Watcher") and not inRun and not lob.watch.on and #lob.watchTargets() > 0 then lob.watch.on = true end
 	-- The server only sends a run's bullets and effects to its players and its watchers, so tell it.
 	if lob.watch.on ~= lob.watch.sent then
 		lob.watch.sent = lob.watch.on
@@ -4350,7 +4390,7 @@ function lob.refresh()
 	lob.inviteBtn.Text = pad.active and "✉  INVITE (D-pad ▼)" or "✉  INVITE A FRIEND"
 	lob.watchBtn.Text = pad.active and "👁  WATCH (D-pad ▲)" or "👁  WATCH A RUN"
 	lob.backBtn.Text = pad.active and "B: BACK" or "BACK"
-	lob.watchBtn.BackgroundTransparency = #lob.watchTargets() > 0 and 0 or 0.45
+	lob.watchBtn.BackgroundTransparency = (#lob.watchTargets() > 0 or #lob.remoteRuns() > 0) and 0 or 0.45
 	lob.watchBar.Visible = lob.watch.on
 end
 task.spawn(function()

@@ -54,7 +54,7 @@ local START_SPOT = CFrame.new(0, 4, 6)
 -- (see the Tower section).
 local tower = { floor = 1, tier = 1 } -- (tier: the run's Shared.DIFFICULTY)
 local shop = { passes = {} } -- cosmetics: the Game Passes each player owns, and the rules (see Cosmetics)
-local party = { expected = false } -- runs on servers of their own: sending groups off, and (on a run server) starting theirs (see Runs on their own servers)
+local party = { expected = false, remoteRuns = {} } -- runs on servers of their own: sending groups off, and (on a run server) starting theirs (see Runs on their own servers)
 
 local rooms = {} -- room id -> { status = "idle" | "fighting" | "cleared", wave, spawning }
 local enemies = {} -- every live enemy
@@ -3556,9 +3556,17 @@ function party.go(mode, group)
 		FxRemote:FireClient(p, "partysend", mode)
 	end
 	task.spawn(function()
+		-- (The server is reserved first, so its code can go along: the run passes it on to the lobbies, which use
+		-- it to send watchers in. Without one the run just can't be watched from elsewhere.)
 		local options = Instance.new("TeleportOptions")
-		options.ShouldReserveServer = true
-		options:SetTeleportData({ enter = 1, mode = mode, tier = tier, ids = ids, from = game.JobId })
+		local reserved, code = pcall(function() return party.TS:ReserveServerAsync(game.PlaceId) end)
+		if reserved and type(code) == "string" then
+			options.ReservedServerAccessCode = code
+		else
+			code = nil
+			options.ShouldReserveServer = true
+		end
+		options:SetTeleportData({ enter = 1, mode = mode, tier = tier, ids = ids, from = game.JobId, code = code })
 		local ok, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, group, options) end)
 		if not ok then
 			warn("Enter: couldn't send a group to its own server, so it plays here: " .. tostring(err))
@@ -3573,15 +3581,17 @@ function party.go(mode, group)
 end
 -- One player's teleport didn't work out: they're back in the lobby, free to step in again.
 party.TS.TeleportInitFailed:Connect(function(player, _, message)
+	local watcher = party.sending[player] == "watch"
 	party.sending[player] = nil
 	warn("Enter: teleport failed for " .. player.Name .. ": " .. tostring(message))
-	FxRemote:FireClient(player, "partyfail")
+	FxRemote:FireClient(player, watcher and "watchfail" or "partyfail")
 end)
 -- (A run server) who it's waiting for, from the first arrival's teleport data.
 function party.arrive(player)
 	if not party.isRunServer then return end
 	local join = player:GetJoinData()
 	local data = type(join) == "table" and join.TeleportData
+	if type(data) == "table" and data.enter == 1 and data.watch == true then return party.watcher(player, data.from) end
 	if type(data) ~= "table" or data.enter ~= 1 then
 		-- (A Studio test standing in for a run server: everyone here is the party.)
 		local mode = testSwitch("EnterTestRunServer")
@@ -3596,6 +3606,7 @@ function party.arrive(player)
 		local tier = math.clamp(math.floor(tonumber(data.tier) or 1), 1, #Shared.DIFFICULTY)
 		party.expected = { mode = data.mode == "daily" and "daily" or "normal", tier = tier, ids = ids,
 			from = type(data.from) == "string" and data.from or nil, deadline = os.clock() + 25 }
+		party.code = type(data.code) == "string" and #data.code < 200 and data.code or nil
 	elseif data and party.expected and not party.started then
 		party.expected.ids[player.UserId] = true -- (a Studio test's second player)
 	end
@@ -3627,27 +3638,87 @@ end
 -- (A run server) the run is over: everyone back to their lobby (or any lobby, if theirs has gone or filled up).
 function party.home(group)
 	task.spawn(party.cast, { id = string.sub(game.JobId, 1, 12), over = true }) -- (off the lobbies' mirrors)
-	if #group == 0 then return end
 	for _, p in ipairs(group) do FxRemote:FireClient(p, "partyhome") end
+	for p in pairs(party.watchers) do FxRemote:FireClient(p, "partyhome") end
 	task.delay(4, function()
-		local stay = {}
-		for _, p in ipairs(group) do
-			if p.Parent then table.insert(stay, p) end
-		end
-		if #stay == 0 or RunService:IsStudio() then return end
-		local from = party.expected and party.expected.from
-		local ok = false
-		if from then
-			local options = Instance.new("TeleportOptions")
-			options.ServerInstanceId = from
-			ok = pcall(function() return party.TS:TeleportAsync(game.PlaceId, stay, options) end)
-		end
-		if not ok then
-			local sent, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, stay) end)
-			if not sent then warn("Enter: couldn't send players back to the lobby: " .. tostring(err)) end
-		end
+		party.sendBack(group, party.expected and party.expected.from)
+		for p, from in pairs(party.watchers) do party.sendBack({ p }, from or nil) end
 	end)
 end
+-- Players back to a lobby server: from (that server's JobId) if it's still there with room, or any lobby.
+function party.sendBack(players, from)
+	local stay = {}
+	for _, p in ipairs(players) do
+		if p.Parent then table.insert(stay, p) end
+	end
+	if #stay == 0 or RunService:IsStudio() then return end
+	local ok = false
+	if from then
+		local options = Instance.new("TeleportOptions")
+		options.ServerInstanceId = from
+		ok = pcall(function() return party.TS:TeleportAsync(game.PlaceId, stay, options) end)
+	end
+	if not ok then
+		local sent, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, stay) end)
+		if not sent then warn("Enter: couldn't send players back to the lobby: " .. tostring(err)) end
+	end
+end
+
+-- Watching a run on another server. A lobby hears each run's server code in its summaries (kept here, never sent
+-- to screens); WATCH A RUN or the mirror asks for the run the mirror is showing (the WatchFar remote), and the
+-- player is sent there with watch = true in their teleport data. A run server takes a watcher as just that: they
+-- stand in its lobby while their screen follows the runners (as watching does on any server), and BACK (the
+-- WatchLeave remote) or the run's end sends them home to the lobby they came from.
+party.watchers = {} -- (a run server) watcher -> the JobId of their lobby (or false)
+function party.watcher(player, from)
+	party.watchers[player] = type(from) == "string" and from or false
+	player:SetAttribute("Watcher", true)
+	if runActive and not runOver then
+		FxRemote:FireClient(player, "watcharrive")
+	else
+		-- (Came too late: it's over.)
+		FxRemote:FireClient(player, "partyhome")
+		task.delay(3, function() party.sendBack({ player }, party.watchers[player] or nil) end)
+	end
+end
+remote("WatchFar").OnServerEvent:Connect(function(player, id)
+	if party.isRunServer or player:GetAttribute("InRun") or party.sending[player] then return end
+	local run = type(id) == "string" and party.remoteRuns[id]
+	if not run or not run.code then
+		FxRemote:FireClient(player, "watchfail")
+		return
+	end
+	party.sending[player] = "watch"
+	FxRemote:FireClient(player, "watchsend")
+	task.spawn(function()
+		local options = Instance.new("TeleportOptions")
+		options.ReservedServerAccessCode = run.code
+		options:SetTeleportData({ enter = 1, watch = true, from = game.JobId })
+		local ok, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, { player }, options) end)
+		if not ok then
+			party.sending[player] = nil
+			warn("Enter: couldn't send a watcher: " .. tostring(err))
+			FxRemote:FireClient(player, "watchfail")
+			return
+		end
+		task.delay(30, function()
+			if party.sending[player] == "watch" then party.sending[player] = nil end
+		end)
+	end)
+end)
+remote("WatchLeave").OnServerEvent:Connect(function(player)
+	if not player:GetAttribute("Watcher") or party.sending[player] then return end
+	if RunService:IsStudio() then
+		player:SetAttribute("Watcher", nil) -- (Studio can't teleport: a test watcher just stops being one)
+		return
+	end
+	party.sending[player] = true
+	party.sendBack({ player }, party.watchers[player] or nil)
+	task.delay(30, function() party.sending[player] = nil end)
+end)
+Players.PlayerRemoving:Connect(function(player)
+	party.watchers[player] = nil
+end)
 task.spawn(function()
 	while party.isRunServer do
 		task.wait(0.5)
@@ -3664,7 +3735,7 @@ for _, p in ipairs(Players:GetPlayers()) do task.spawn(party.arrive, p) end
 -- keeps a game under Roblox's per-topic message limit however many runs there are.) If either service fails, the
 -- lobby just shows less.
 party.http = game:GetService("HttpService")
-party.remoteRuns = {} -- run id -> { data, t }
+-- (party.remoteRuns, up top: run id -> { data, t, code })
 function party.addDailyClear(day, player)
 	pcall(function()
 		game:GetService("MemoryStoreService"):GetSortedMap("EnterDaily_" .. day):SetAsync(tostring(player.UserId), player.DisplayName, 2 * 86400)
@@ -3709,7 +3780,7 @@ function party.summary()
 	local bossName = gameState:GetAttribute("BossName") or ""
 	return { id = string.sub(game.JobId, 1, 12), names = names, floor = tower.floor, room = where and where.name or "",
 		boss = bossName, hp = bossName ~= "" and math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1)) or nil,
-		mode = runMode, tier = tower.tier, r = r, e = e }
+		mode = runMode, tier = tower.tier, r = r, e = e, code = party.code }
 end
 function party.cast(data)
 	local text = party.http:JSONEncode(data)
@@ -3734,7 +3805,14 @@ if not party.isRunServer then
 			game:GetService("MessagingService"):SubscribeAsync("EnterRuns", function(message)
 				local ok, data = pcall(function() return party.http:JSONDecode(message.Data) end)
 				if not ok or type(data) ~= "table" or type(data.id) ~= "string" then return end
-				if data.over then party.remoteRuns[data.id] = nil else party.remoteRuns[data.id] = { data = data, t = os.clock() } end
+				if data.over then
+					party.remoteRuns[data.id] = nil
+				else
+					-- (The code stays here: screens only hear whether the run can be watched.)
+					local code = type(data.code) == "string" and data.code or nil
+					data.code, data.watch = nil, code ~= nil
+					party.remoteRuns[data.id] = { data = data, t = os.clock(), code = code }
+				end
 			end)
 		end)
 	end)

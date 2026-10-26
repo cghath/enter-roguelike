@@ -1,6 +1,7 @@
 # Launch kit, 2026-10-25
 
-Everything to paste into the Creator Hub before going public. "Enter" is a placeholder title: pick a name below first.
+Everything to paste into the Creator Hub before going public. **The name is Spire of Souls** (chosen 2026-10-26; see
+the end of section 1).
 Never use "Gungeon" anywhere (see `docs/BLIND-SPOTS-2026-10-25.md`). Not legal advice.
 
 ## 1. Name shortlist
@@ -30,6 +31,11 @@ None of these searches covered trademark databases. Before you settle on one, se
 
 **Top 3:** 1. **Spook Spire** 2. **Haunt Hop** 3. **Hauntower**. All three looked free.
 
+**Chosen: Spire of Souls** (2026-10-26). Nothing by that name on Roblox or elsewhere; the nearest are *Spire of
+Sorcery* (an unrelated RPG) and *Soul Spire* (a 2024 Apple Vision Pro puzzle game, which is why "Soul Spire" itself
+was passed over). "Tower of Souls" was also considered: Roblox's "Tower of…" names are nearly all obbies, and a 1995
+RPG had the name. Still to do: search [USPTO](https://tmsearch.uspto.gov/) for it before announcing.
+
 ## 2. Store description
 
 The 1,000-character limit came from the brief. Roblox's docs don't state it, so the Creator Hub box will show the real
@@ -39,7 +45,7 @@ limit. This text is about 920 characters. Roblox's advice is to sum up the game 
 ```
 Shoot a monster until it glows purple, then jump inside it and fight with its body!
 
-[NAME] is a spooky cartoon bullet-hell for 1-4 players. Climb a haunted tower, possess your enemies and take down a boss on every floor.
+Spire of Souls is a spooky cartoon bullet-hell for 1-4 players. Climb a haunted spire, possess your enemies and take down a boss on every floor.
 
 - Possess 13 kinds of monsters, each with its own attack
 - 3 floors: The Crypt, The Hollow Cathedral, The Starlit Observatory
@@ -57,7 +63,7 @@ Controller: left stick moves, right stick aims and shoots, LT roll, Y possess, L
 Cartoon fun, no blood. Monsters just pop!
 ```
 
-**Short version:** Shoot spooky monsters, possess their bodies, and climb a haunted tower with up to 3 friends.
+**Short version:** Shoot spooky monsters, possess their bodies, and climb the Spire of Souls with up to 3 friends.
 
 ## 3. Genre
 
@@ -80,7 +86,7 @@ Hub, then put their IDs in the table.
 | buddy | Buddy System | Defeat The Crypt Keeper with a Roblox friend in your run. | Made |
 | streak | Night Owl | Beat the daily challenge 7 days in a row. | Made |
 | collector | Hall of Souls | Fill the whole Hall of Souls: possess every enemy, beat every boss, find every golden enemy and earn the Unscathed trophy. | **ID 0, needs making** |
-| normal | Tower Conquered | Defeat The Eclipse at the top of the tower. | **ID 0, needs making** |
+| normal | Spire Conquered | Defeat The Eclipse at the top of the spire. | **ID 0, needs making** |
 | hard | Hard Conquered | Defeat The Eclipse on Hard. | **ID 0, needs making** |
 | nightmare | Nightmare Conquered | Defeat The Eclipse on Nightmare. | **ID 0, needs making** |
 
@@ -120,10 +126,11 @@ the label replaced or the game moderated.
 
 ## 6. Launch checklist
 
-1. **Rename the game** (Creator Dashboard → the game → Game details), and change "Enter" in the game's own text.
+1. **Rename the game to "Spire of Souls"** (Creator Dashboard → the game → Game details). A short subtitle is
+   optional, e.g. "Spire of Souls 👻 Possess & Shoot". The game's own text already says Spire of Souls.
 2. **Fill in the Maturity & Compliance questionnaire** (section 5).
 3. **Set the genre** to Shooter → PvE Shooter (section 3).
-4. **Paste the description** (section 2), with [NAME] replaced.
+4. **Paste the description** (section 2).
 5. **Upload the icon**: square, 512×512, and still clear at 150×150
    ([icons](https://create.roblox.com/docs/production/publishing/experience-icons)).
 6. **Upload 3 or more thumbnails**: real gameplay screenshots at 1920×1080 (16:9). Keep text away from the bottom

@@ -893,7 +893,7 @@ end
 -- the souls they drop.
 Shared.DIFFICULTY = {
 	{ id = "normal", name = "Normal", color = Color3.fromRGB(150, 220, 255), hp = 1, count = 1, speed = 1, fire = 1, souls = 1,
-		desc = "The tower as it was built", trophy = "Beat the Eclipse on Normal" },
+		desc = "The spire as it was built", trophy = "Beat the Eclipse on Normal" },
 	{ id = "hard", name = "Hard", color = Color3.fromRGB(255, 170, 80), unlock = "beat_normal", hp = 1.35, count = 1.25, speed = 1.15, fire = 1.15, souls = 1.5,
 		desc = "Tougher enemies, more of them, faster bullets. Souls x1.5", trophy = "Beat the Eclipse on Hard" },
 	{ id = "nightmare", name = "Nightmare", color = Color3.fromRGB(255, 70, 90), unlock = "beat_hard", hp = 1.75, count = 1.5, speed = 1.3, fire = 1.3, souls = 2,

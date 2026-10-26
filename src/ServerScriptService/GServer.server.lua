@@ -167,7 +167,7 @@ local BADGES = {
 	buddy = 4042679031578468, -- "Buddy System": beat the Keeper with a Roblox friend in your run
 	streak = 56789648254897, -- "Night Owl": beat the daily 7 days in a row
 	collector = 0, -- "Hall of Souls": fill the whole Bestiary
-	normal = 0, -- "Tower Conquered": beat the Eclipse
+	normal = 0, -- "Spire Conquered": beat the Eclipse
 	hard = 0, -- "Hard Conquered": beat the Eclipse on Hard
 	nightmare = 0, -- "Nightmare Conquered": beat the Eclipse on Nightmare
 }

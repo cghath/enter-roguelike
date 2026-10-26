@@ -1,10 +1,13 @@
-# Enter (working title)
+# Spire of Souls
 
-A co-op, top-down bullet-hell roguelike for Roblox, in the spirit of Enter the Gungeon, with one twist: shoot an
+(Called "Enter" while it was being built; the repo, the save store and some internal names still say so, and the
+save store must keep its name or everyone's progress is lost.)
+
+A co-op, top-down bullet-hell roguelike for Roblox, in the spirit of the classic twin-stick dungeon shooters, with one twist: shoot an
 enemy until it glows purple and you can **possess** it, firing its attack from inside its body until the body wears
 out.
 
-Runs climb a three-floor tower. Each floor ends in a boss; beating it raises stairs to the next floor's landing,
+Runs climb a three-floor spire. Each floor ends in a boss; beating it raises stairs to the next floor's landing,
 where everyone heals, picks an upgrade card and can shop at the ghost merchant. A team wipe keeps half the run's
 souls. Souls unlock guns at the Soul Forge in the lobby.
 

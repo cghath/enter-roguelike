@@ -1525,9 +1525,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if a == "daily" then
 			hud.showBanner("DAILY: " .. string.upper(b or ""), GOLD, 3.2, c)
 		elseif tier and tier.id ~= "normal" then
-			hud.showBanner("ENTER THE CRYPT  ·  " .. string.upper(tier.name), tier.color, 3, tier.desc)
+			hud.showBanner("INTO THE CRYPT  ·  " .. string.upper(tier.name), tier.color, 3, tier.desc)
 		else
-			hud.showBanner("ENTER THE CRYPT", GHOST, 2.4, "Clear the rooms and beat each floor's Keeper to climb the tower")
+			hud.showBanner("INTO THE CRYPT", GHOST, 2.4, "Clear the rooms and beat each floor's boss to climb the spire")
 		end
 	elseif kind == "lobby" then
 		cards.close()
@@ -1582,7 +1582,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		hud.showToast("The way down didn't open. Step into the portal again", Color3.fromRGB(255, 150, 120), 4)
 	elseif kind == "tierwin" then
 		-- (a: the tier just beaten; b: the tier it unlocked, if any)
-		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The tower is yours."), GOLD, 6)
+		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The spire is yours."), GOLD, 6)
 		playSound("victory", 1.3)
 	elseif kind == "tierlocked" then
 		hud.showToast("Beat the Eclipse on Normal to unlock " .. a, GHOST, 3)
@@ -1958,7 +1958,7 @@ local function refreshCollection()
 		-- Eclipse on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
 		local trophies = { { "Trophy_master", "keeper_master", "UNSCATHED", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
 		for _, t in ipairs(Shared.DIFFICULTY) do
-			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole tower, beaten on " .. t.name, t.trophy, t.color })
+			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole spire, beaten on " .. t.name, t.trophy, t.color })
 		end
 		for _, t in ipairs(trophies) do
 			local trophy = bestiary:FindFirstChild(t[1])
@@ -3618,7 +3618,7 @@ function tip.lobby(root)
 		tip.guide = g
 		if not tip.welcomed then
 			tip.welcomed = true
-			hud.showBanner("THE CRYPT AWAITS", GOLD, 5, "Follow the gold line into the portal to start your first run")
+			hud.showBanner("WELCOME TO THE SPIRE OF SOULS", GOLD, 5, "Follow the gold line into the portal to start your first run")
 		end
 	end
 	-- (It breathes, and the sign bobs.)
@@ -3908,7 +3908,7 @@ function lob.refresh()
 			local tier = Shared.DIFFICULTY[gameState:GetAttribute(active and "RunTier" or "Tier") or 1]
 			label.Title.RichText = true
 			label.Title.Text = isDaily and ("DAILY: " .. string.upper(d.twist.name))
-				or "ENTER THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
+				or "INTO THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
 			local cd = gameState:GetAttribute("Countdown" .. portal.Name) or 0
 			local waiting = gameState:GetAttribute("Waiting" .. portal.Name) or 0
 			if active then

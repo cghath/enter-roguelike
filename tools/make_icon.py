@@ -125,3 +125,25 @@ out = img.convert("RGB").resize((512, 512), Image.LANCZOS)
 out.save(os.path.join(OUT, "icon.png"))
 out.resize((150, 150), Image.LANCZOS).save(os.path.join(OUT, "icon_150.png"))
 print("wrote", os.path.join(OUT, "icon.png"))
+
+# With the title: one bold gold line across the bottom on a dark band (icon_title.png, and its 150 px check).
+from PIL import ImageFont  # noqa: E402
+
+TITLE = "SPIRE OF SOULS"
+band = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+ImageDraw.Draw(band).rectangle((0, S - 250, S, S), fill=(10, 5, 18, 255))
+img.alpha_composite(band.filter(ImageFilter.GaussianBlur(30)))
+d = ImageDraw.Draw(img)
+font = ImageFont.truetype("C:/Windows/Fonts/impact.ttf", 150)
+w = d.textlength(TITLE, font=font)
+size = 150 * min(1, (S - 90) / w)
+font = ImageFont.truetype("C:/Windows/Fonts/impact.ttf", int(size))
+w = d.textlength(TITLE, font=font)
+x, y = (S - w) / 2, S - 190
+glow(img, lambda g, c: g.text((x, y), TITLE, font=font, fill=c), PURPLE + (255,), 16)
+d = ImageDraw.Draw(img)
+d.text((x, y), TITLE, font=font, fill=GOLD + (255,), stroke_width=9, stroke_fill=INK + (255,))
+titled = img.convert("RGB").resize((512, 512), Image.LANCZOS)
+titled.save(os.path.join(OUT, "icon_title.png"))
+titled.resize((150, 150), Image.LANCZOS).save(os.path.join(OUT, "icon_title_150.png"))
+print("wrote", os.path.join(OUT, "icon_title.png"))

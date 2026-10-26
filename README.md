@@ -88,6 +88,16 @@ The files are the source, and Studio follows them.
 If you edit a script in Studio instead, copy it back to the files before anything else: run the bridge and paste
 `tools/export.lua` into the command bar.
 
+**Tests.** `check.py` also runs `tests/run.luau`, which tests `GShared.lua` outside Studio with the plain Luau
+interpreter (`tests/roblox_stub.luau` stands in for the Roblox types it uses). They check that the data hangs
+together (every Bestiary entry, card, attack, wave, room, corridor, door, secret, difficulty tier and cosmetic points
+at things that exist) and that the pure rules behave (the remix is the same for the same seed and deals the right
+number of card rooms, the daily's twist and gun, bullet paths, `roomAt`, `floorAt`, `doorSpot`, the daily reward,
+the Heartbeat Revolver's damage, the lantern fan, bullet steering and bounces). Each prints PASS or FAIL; `check.py`
+shows only the failures. A test marked `xfail` is a known bug: it doesn't fail the check until the bug is fixed,
+then asks for the mark to come off. GitHub runs the whole check on every push and pull request
+(`.github/workflows/check.yml`, with the same tool versions), and shows a red cross on the commit if it fails.
+
 ## Backing up the models and maps
 
 Scripts are only part of the place: the maps, enemy models, gun meshes, statues and trophies live in Studio. To copy

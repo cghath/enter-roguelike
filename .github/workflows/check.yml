@@ -1,0 +1,54 @@
+# Runs tools/check.py (compile, Selene, the type checker and the tests) on every push and pull request, with the
+# same tool versions as on the dev PC. The tools go in a folder laid out the way check.py expects (luau/, selene/,
+# rojo/, luau-lsp/), named by ROBLOX_TOOLS.
+name: Check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  LUAU_VERSION: "0.744"
+  SELENE_VERSION: "0.32.0"
+  ROJO_VERSION: "7.7.1"
+  LUAU_LSP_VERSION: "1.70.1"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Download the tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TOOLS="$RUNNER_TEMP/roblox-dev"
+          mkdir -p "$TOOLS"/{luau,selene,rojo,luau-lsp} "$RUNNER_TEMP/zips"
+          cd "$RUNNER_TEMP/zips"
+          gh release download "$LUAU_VERSION" -R luau-lang/luau -p luau-ubuntu.zip
+          gh release download "$SELENE_VERSION" -R Kampfkarren/selene -p "selene-$SELENE_VERSION-linux.zip"
+          gh release download "v$ROJO_VERSION" -R rojo-rbx/rojo -p "rojo-$ROJO_VERSION-linux-x86_64.zip"
+          gh release download "$LUAU_LSP_VERSION" -R JohnnyMorganz/luau-lsp -p luau-lsp-linux-x86_64.zip
+          unzip -q luau-ubuntu.zip -d "$TOOLS/luau"
+          unzip -q "selene-$SELENE_VERSION-linux.zip" -d "$TOOLS/selene"
+          unzip -q "rojo-$ROJO_VERSION-linux-x86_64.zip" -d "$TOOLS/rojo"
+          unzip -q luau-lsp-linux-x86_64.zip -d "$TOOLS/luau-lsp"
+          curl -fsSL -o "$TOOLS/luau-lsp/globalTypes.d.luau" \
+            "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/$LUAU_LSP_VERSION/scripts/globalTypes.d.luau"
+          chmod +x "$TOOLS"/luau/* "$TOOLS"/selene/selene "$TOOLS"/rojo/rojo "$TOOLS"/luau-lsp/luau-lsp
+          echo "ROBLOX_TOOLS=$TOOLS" >> "$GITHUB_ENV"
+          "$TOOLS/selene/selene" --version
+          "$TOOLS/rojo/rojo" --version
+          "$TOOLS/luau-lsp/luau-lsp" --version
+
+      - name: Check the scripts
+        run: python tools/check.py

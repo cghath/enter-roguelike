@@ -1,0 +1,2 @@
+# Written by tools/check.py before each test run (the scripts' source, for tests/run.luau to load).
+build/

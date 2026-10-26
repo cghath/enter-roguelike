@@ -892,13 +892,31 @@ function Shared.today()
 	return math.floor(os.time() / 86400)
 end
 
+-- A day's twist (its index in Shared.TWISTS), never the same two days running. They come in blocks of #TWISTS days,
+-- each block a shuffle of all of them, so inside a block they all differ; if a block would start with the twist the
+-- one before it ended on, its first two days swap. (A block's swap never moves its last day, so a day only ever needs
+-- the block before it.)
+function Shared.dailyTwist(day)
+	local n = #Shared.TWISTS
+	local function block(b)
+		local rng = Random.new(b * 7919 + 13)
+		local order = {}
+		for i = 1, n do order[i] = i end
+		for i = n, 2, -1 do
+			local j = rng:NextInteger(1, i)
+			order[i], order[j] = order[j], order[i]
+		end
+		return order
+	end
+	local b = day // n
+	local order = block(b)
+	if order[1] == block(b - 1)[n] then order[1], order[2] = order[2], order[1] end
+	return order[day % n + 1]
+end
+
 -- Today's (or any day's) daily: its twist and the gun everyone starts with.
 function Shared.daily(day)
-	local function pick(d)
-		return Random.new(d * 7919 + 13):NextInteger(1, #Shared.TWISTS)
-	end
-	local i = pick(day)
-	if i == pick(day - 1) then i = i % #Shared.TWISTS + 1 end -- never the same twist two days running
+	local i = Shared.dailyTwist(day)
 	local guns = {}
 	for id, a in pairs(Shared.ATTACKS) do
 		if a.gun and id ~= "pistol" and not a.found and not a.form and not a.floor then table.insert(guns, id) end -- (found and higher floors' guns stay a surprise)

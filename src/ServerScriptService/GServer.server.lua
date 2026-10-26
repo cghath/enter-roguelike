@@ -8,6 +8,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = require(ReplicatedStorage:WaitForChild("GShared"))
+-- What the server's parts share (this script and the modules in ServerScriptService.Server; see Server/State).
+local G = require(script.Parent:WaitForChild("Server"):WaitForChild("State"))
 local dungeon = workspace:WaitForChild("Dungeon")
 local doorFolder = dungeon:WaitForChild("Solid"):WaitForChild("Doors")
 
@@ -71,20 +73,20 @@ local function forgiveRecent(player)
 		if unreported[k].player == player and now - unreported[k].at < 0.6 then table.remove(unreported, k) end
 	end
 end
-local nextBulletId = 0
-local runId = 0 -- goes up each new run, so delayed actions from an old run do nothing
-local runOver = false
+G.nextBulletId = 0
+G.runId = 0 -- goes up each new run, so delayed actions from an old run do nothing
+G.runOver = false
 local info = {} -- player -> { lastShot, invulnUntil, rollUntil, rollHits, lastBlank }
 
 -- The lobby and runs. Players wait in the graveyard lobby; standing in a portal takes a group down into the
 -- dungeon (player attribute InRun). A published game plays each run on a server of its own (see "Runs on their
 -- own servers"), so a lobby server's dungeon only ever holds the phantom crew; in Studio, one run at a time here.
 local lobby = workspace:WaitForChild("Lobby")
-local runActive = false
-local remix = nil -- this run's room layouts, waves and side-room swap (Shared.remix)
-local runMode = "normal" -- "normal" or "daily"
-local daily = nil -- today's daily (Shared.daily), while a daily run is going
-local dailyClears = { day = 0, names = {} } -- who beat today's daily (on any server: see party.readDailyClears)
+G.runActive = false
+G.remix = nil -- this run's room layouts, waves and side-room swap (Shared.remix)
+G.runMode = "normal" -- "normal" or "daily"
+G.daily = nil -- today's daily (Shared.daily), while a daily run is going
+G.dailyClears = { day = 0, names = {} } -- who beat today's daily (on any server: see party.readDailyClears)
 
 -- The phantom crew: while nobody is in a run, three ghost bots play one, so the lobby always has something to
 -- watch (the scrying mirror and WATCH A RUN). runMode is "phantom" then, and a group stepping into a portal
@@ -95,13 +97,13 @@ phantomFolder.Name = "Phantoms"
 phantomFolder:ClearAllChildren()
 phantomFolder.Parent = workspace
 local function stopPhantoms()
-	phantoms = {}
+	table.clear(phantoms)
 	phantomFolder:ClearAllChildren()
 end
 
 -- Is today's daily twist this one (and are we in a daily run)?
 local function twistIs(id)
-	return runMode == "daily" and daily ~= nil and daily.twist.id == id
+	return G.runMode == "daily" and G.daily ~= nil and G.daily.twist.id == id
 end
 
 local rayParams = RaycastParams.new()
@@ -194,9 +196,9 @@ local function onboardingStep(player, step)
 	onboarded[player][step] = true
 	pcall(function() AnalyticsService:LogOnboardingFunnelStepEvent(player, step, ONBOARDING[step]) end)
 end
-local runFunnelId = "" -- a new id for each run
+G.runFunnelId = "" -- a new id for each run
 local function runStep(player, step, name)
-	pcall(function() AnalyticsService:LogFunnelStepEvent(player, "Run", runFunnelId .. player.UserId, step, name) end)
+	pcall(function() AnalyticsService:LogFunnelStepEvent(player, "Run", G.runFunnelId .. player.UserId, step, name) end)
 end
 
 -- More for the Creator Hub's Analytics: progression (each floor started, cleared or failed, by difficulty), the
@@ -220,7 +222,7 @@ function stats.custom(player, name, value, a, b, c)
 end
 -- The run's difficulty and mode, for the fields.
 function stats.runFields()
-	return Shared.DIFFICULTY[tower.tier] and Shared.DIFFICULTY[tower.tier].id or "normal", runMode
+	return Shared.DIFFICULTY[tower.tier] and Shared.DIFFICULTY[tower.tier].id or "normal", G.runMode
 end
 function stats.floor(player, status, floor)
 	local tier, mode = stats.runFields()
@@ -275,7 +277,7 @@ pcall(function()
 	liveStore = stores:GetDataStore("EnterSave_v1")
 	saveStore = RunService:IsStudio() and stores:GetDataStore("EnterSave_v1_studio") or liveStore
 end)
-local savesInFlight = 0
+G.savesInFlight = 0
 -- The session lock: a save holds the id of the server using it (refreshed with every write). A server that finds
 -- another one's lock waits for it to be let go, and takes it over once it's stale or after a short wait (Studio
 -- takes it at once). A server whose lock was taken stops writing, so two servers can never overwrite each other.
@@ -328,7 +330,6 @@ function shop.cleanPrefs(t)
 	local q = tonumber(t.quality)
 	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true }
 end
-local saveProfile -- (below)
 local function loadProfile(player)
 	local p = { souls = 0, guns = {}, seen = {}, found = {}, loaded = false, dirty = false }
 	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
@@ -396,7 +397,7 @@ local function loadProfile(player)
 	-- Left while it was loading: let the lock go again straight away.
 	if player.Parent ~= Players and p.loaded then
 		profiles[player] = p
-		saveProfile(player, true)
+		G.saveProfile(player, true)
 		profiles[player] = nil
 	end
 end
@@ -404,7 +405,7 @@ end
 -- Writes a player's save (when something changed, or to keep the lock fresh). final: they're leaving, so the
 -- lock is let go. One save at a time for each player: one asked for while another is being written makes that
 -- one go round again with the newest numbers, so saves never cross and the last one always lands.
-function saveProfile(player, final)
+function G.saveProfile(player, final)
 	local p = profiles[player]
 	if not p or not saveStore or not p.loaded then return end
 	if final then p.final = true end
@@ -413,7 +414,7 @@ function saveProfile(player, final)
 		return
 	end
 	p.saving = true
-	savesInFlight += 1
+	G.savesInFlight += 1
 	repeat
 		p.again = false
 		if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
@@ -448,7 +449,7 @@ function saveProfile(player, final)
 		end
 	until not p.again
 	p.saving = false
-	savesInFlight -= 1
+	G.savesInFlight -= 1
 end
 
 local function addSouls(player, n)
@@ -689,7 +690,7 @@ local function spawnEnemy(kind, room, pos, golden)
 	end
 	model.Parent = enemyFolder
 	-- Tougher with more players in the run (the phantom crew counts as its own players).
-	local crew = runMode == "phantom" and #phantoms or #runners()
+	local crew = G.runMode == "phantom" and #phantoms or #runners()
 	local scale = 1 + 0.35 * math.max(0, crew - 1)
 	local e = {
 		kind = kind, def = def, model = model, pos = pos, room = room, radius = def.radius,
@@ -784,9 +785,9 @@ end
 local function enemyShot(x, z, angle, speed, w)
 	if twistIs("storm") then speed *= 1.3 end
 	speed *= Shared.DIFFICULTY[tower.tier].speed
-	nextBulletId += 1
+	G.nextBulletId += 1
 	local a = math.rad(angle)
-	local b = { id = nextBulletId, x = x, z = z, vx = math.sin(a) * speed, vz = -math.cos(a) * speed, w = w, t0 = workspace:GetServerTimeNow() }
+	local b = { id = G.nextBulletId, x = x, z = z, vx = math.sin(a) * speed, vz = -math.cos(a) * speed, w = w, t0 = workspace:GetServerTimeNow() }
 	enemyBullets[b.id] = b
 	table.insert(outgoing, b)
 end
@@ -812,7 +813,6 @@ local function nearestPlayer(e)
 	return best, bestD
 end
 
-local hurtPlayer, killEnemy, eject, blastProps -- defined below
 local special = { crows = {} } -- the special guns' state and rules (see Special guns)
 -- How close a bullet came to pos over the last dt seconds of its flight (so a fast one can't skip past).
 function special.pathGap(b, age, dt, pos)
@@ -824,7 +824,7 @@ function special.pathGap(b, age, dt, pos)
 end
 
 local function damageEnemy(e, amount)
-	if e.dead or runOver then return end -- (nothing more to hurt once the run is lost or won)
+	if e.dead or G.runOver then return end -- (nothing more to hurt once the run is lost or won)
 	if e.stone then
 		-- A Gargoyle sitting as stone: everything bounces off.
 		if os.clock() - (e.lastBlockFx or 0) > 0.12 then
@@ -843,7 +843,7 @@ local function damageEnemy(e, amount)
 	end
 	updateBar(e)
 	if e.hp <= 0 then
-		killEnemy(e, false)
+		G.killEnemy(e, false)
 		return
 	end
 	if not e.def.boss and not e.weak and e.hp <= e.max * (twistIs("party") and 0.6 or Shared.WEAK_AT) then
@@ -875,7 +875,7 @@ local function contactDamage(e)
 		local root = rootOf(p)
 		if not e.hitList[p] and ((root.Position - e.pos) * flat).Magnitude < e.radius + 1.2 then
 			e.hitList[p] = true
-			hurtPlayer(p, 1)
+			G.hurtPlayer(p, 1)
 		end
 	end
 end
@@ -884,11 +884,11 @@ end
 -- When it lands, an enemy's bomb bursts into a ring of bullets; a player's bomb hurts enemies in the blast.
 local function lobBomb(from, to, flight, byEnemy, damage, blast)
 	fx("bomb", from, to, flight, byEnemy, blast)
-	local myRun = runId
+	local myRun = G.runId
 	task.delay(flight, function()
-		if myRun ~= runId then return end
+		if myRun ~= G.runId then return end
 		fx("blast", to, byEnemy, blast)
-		blastProps(to, blast or 3.5, 10) -- (an enemy's bomb has no blast size; screens draw it at 3.5)
+		G.blastProps(to, blast or 3.5, 10) -- (an enemy's bomb has no blast size; screens draw it at 3.5)
 		if byEnemy then
 			local spin = math.random() * 45
 			for i = 0, 7 do
@@ -1025,10 +1025,10 @@ local function updateEnemy(e, dt, now)
 				end
 			end
 			fx("blink", from, e.pos)
-			local myRun = runId
+			local myRun = G.runId
 			task.delay(0.45, function()
 				local t2 = nearestPlayer(e)
-				if myRun ~= runId or e.dead or os.clock() < e.dazedUntil or not t2 then return end
+				if myRun ~= G.runId or e.dead or os.clock() < e.dazedUntil or not t2 then return end
 				local a = angleTo(e.pos, t2.Position)
 				enemyShot(e.pos.X, e.pos.Z, a - 35, 14, 0.9)
 				enemyShot(e.pos.X, e.pos.Z, a, 14)
@@ -1048,10 +1048,10 @@ local function updateEnemy(e, dt, now)
 		e.timer -= fire
 		if e.timer <= 0 and dist < 32 then
 			e.timer = 2.4
-			local myRun = runId
+			local myRun = G.runId
 			for i = 0, 2 do
 				task.delay(i * 0.15, function()
-					if myRun ~= runId or e.dead or os.clock() < e.dazedUntil then return end
+					if myRun ~= G.runId or e.dead or os.clock() < e.dazedUntil then return end
 					enemyShot(e.pos.X, e.pos.Z, math.deg(math.atan2(e.shieldFace.X, -e.shieldFace.Z)), 32)
 				end)
 			end
@@ -1120,10 +1120,10 @@ local function updateEnemy(e, dt, now)
 		if e.timer <= 0 then
 			e.timer = 3 + math.random() * 0.6
 			local a = angleTo(e.pos, tp)
-			local myRun = runId
+			local myRun = G.runId
 			for k = 0, 1 do
 				task.delay(k * 0.55, function()
-					if myRun ~= runId or e.dead or os.clock() < e.dazedUntil then return end
+					if myRun ~= G.runId or e.dead or os.clock() < e.dazedUntil then return end
 					local gap = a + (math.random() - 0.5) * 140
 					for i = 0, 17 do
 						if math.abs((i * 20 - gap + 180) % 360 - 180) > 26 then enemyShot(e.pos.X, e.pos.Z, i * 20, 13 + k * 3) end
@@ -1186,9 +1186,9 @@ local function updateEnemy(e, dt, now)
 					enemyShot(e.pos.X, e.pos.Z, i * 15 + e.count * 7, 26)
 				end
 				for _, p in ipairs(alivePlayers()) do
-					if ((rootOf(p).Position - e.pos) * flat).Magnitude < 7 then hurtPlayer(p, 1) end
+					if ((rootOf(p).Position - e.pos) * flat).Magnitude < 7 then G.hurtPlayer(p, 1) end
 				end
-				blastProps(e.pos, 8, 20)
+				G.blastProps(e.pos, 8, 20)
 				if e.count < 2 then e.mode = "slam" else e.mode, e.modeT = "rest", 1.4 end
 			end
 		end
@@ -1462,7 +1462,7 @@ end
 
 local function buildChest(floor)
 	-- The chest and the Armory's gun swap side rooms in some runs. (One of each on every floor.)
-	local room = Shared.floorRoom(floor, remix and remix.swap and "armory" or "reliquary")
+	local room = Shared.floorRoom(floor, G.remix and G.remix.swap and "armory" or "reliquary")
 	local model = Instance.new("Model")
 	model.Name = "Chest"
 	local function piece(name, size, pos, color, material)
@@ -1527,7 +1527,7 @@ local function buildChest(floor)
 				prof.guns[id] = true
 				prof.dirty = true
 				syncProfile(p)
-				task.spawn(saveProfile, p)
+				task.spawn(G.saveProfile, p)
 				p:SetAttribute("Gun", id)
 				fx("loot", p.DisplayName, "the " .. attack.name, "a gun found only in the crypt")
 				fx("gunflourish", p.UserId)
@@ -1725,7 +1725,7 @@ end
 
 -- The Armory's gun: a gun on a pedestal that replaces your pistol for the rest of the run.
 local function buildGunPedestal(gunId, floor)
-	local room = Shared.floorRoom(floor, remix and remix.swap and "reliquary" or "armory")
+	local room = Shared.floorRoom(floor, G.remix and G.remix.swap and "reliquary" or "armory")
 	local model = Instance.new("Model")
 	model.Name = "GunPedestal"
 	local function piece(name, size, pos, color, material, parent, shape)
@@ -1799,7 +1799,7 @@ local function setWalk(player)
 	humanoid.WalkSpeed = player:GetAttribute("Down") and 10 or base * (player:GetAttribute("SpeedMult") or 1)
 end
 
-function eject(player)
+function G.eject(player)
 	local root = rootOf(player)
 	player:SetAttribute("Body", "")
 	player:SetAttribute("BodyHP", 0)
@@ -1831,7 +1831,7 @@ end
 
 -- Players ---------------------------------------------------------------------------
 local function goDown(player)
-	if player:GetAttribute("Body") ~= "" then eject(player) end
+	if player:GetAttribute("Body") ~= "" then G.eject(player) end
 	player:SetAttribute("Down", true)
 	setLook(player, "ghost")
 	local _, humanoid = rootOf(player)
@@ -1847,10 +1847,10 @@ local function revive(player)
 	fx("revive", player.UserId)
 end
 
-function hurtPlayer(player, amount)
+function G.hurtPlayer(player, amount)
 	local i = info[player]
 	local now = os.clock()
-	if runOver or not player:GetAttribute("InRun") or not i or player:GetAttribute("Down") or now < i.invulnUntil or now < i.rollUntil then
+	if G.runOver or not player:GetAttribute("InRun") or not i or player:GetAttribute("Down") or now < i.invulnUntil or now < i.rollUntil then
 		return
 	end
 	if testSwitch("EnterTestGod") or player:GetAttribute("DevGod") then return end -- test switch / dev mode: no damage
@@ -1865,7 +1865,7 @@ function hurtPlayer(player, amount)
 		local left = player:GetAttribute("BodyHP") - amount * 1.5
 		player:SetAttribute("BodyHP", math.max(0, left))
 		FxRemote:FireClient(player, "bodyhit")
-		if left <= 0 then eject(player) end
+		if left <= 0 then G.eject(player) end
 		return
 	end
 	i.invulnUntil = now + Shared.HIT_INVULN
@@ -1900,7 +1900,7 @@ local function resetPlayer(player, spot)
 	end
 	-- (The daily always hands out its own gun; otherwise the starting gun picked in the Hall of Arms.)
 	local prof = profiles[player]
-	player:SetAttribute("Gun", player:GetAttribute("DevGun") or runMode == "daily" and daily and daily.gun or prof and prof.start or "pistol")
+	player:SetAttribute("Gun", player:GetAttribute("DevGun") or G.runMode == "daily" and G.daily and G.daily.gun or prof and prof.start or "pistol")
 	-- A full clip to start (see Clips).
 	if info[player] then info[player].ammoGun, info[player].reloadEnd = nil, nil end
 	player:SetAttribute("ReloadEnd", nil)
@@ -1980,16 +1980,16 @@ local function breakProp(prop)
 		-- Boom: hurts every enemy and player close by (you too), and sets off whatever's next to it.
 		local def = Shared.PROPS.barrel
 		fx("boom", pos, def.blast)
-		local myRun = runId
+		local myRun = G.runId
 		task.delay(0.12, function()
-			if myRun ~= runId then return end
+			if myRun ~= G.runId then return end
 			for _, e in ipairs(enemies) do
 				if not e.dead and ((e.pos - pos) * flat).Magnitude < def.blast + e.radius then damageEnemy(e, def.damage) end
 			end
 			for _, p in ipairs(alivePlayers()) do
-				if ((rootOf(p).Position - pos) * flat).Magnitude < def.blast then hurtPlayer(p, 1) end
+				if ((rootOf(p).Position - pos) * flat).Magnitude < def.blast then G.hurtPlayer(p, 1) end
 			end
-			blastProps(pos, def.blast, 30)
+			G.blastProps(pos, def.blast, 30)
 		end)
 	elseif prop.kind == "crate" then
 		local roll, drops = math.random(), Shared.CRATE_DROPS
@@ -2063,7 +2063,7 @@ local function damageProp(prop, amount)
 end
 
 -- Damages the props in a blast (enemy bombs, your bombs, barrels).
-function blastProps(pos, radius, amount)
+function G.blastProps(pos, radius, amount)
 	tower.blastSecrets(pos, radius)
 	for _, q in ipairs(props) do
 		if not q.dead and q.solid and math.abs(q.x - pos.X) < radius + q.hx and math.abs(q.z - pos.Z) < radius + q.hz then
@@ -2323,7 +2323,8 @@ end
 local function buildProps(rng)
 	solidProps:ClearAllChildren()
 	openProps:ClearAllChildren()
-	props, partProp = {}, {}
+	table.clear(props)
+	table.clear(partProp)
 	for _, room in ipairs(Shared.ROOMS) do
 		room.props = {}
 		if room.kind == "fight" or room.kind == "boss" then
@@ -2384,20 +2385,20 @@ end
 
 -- This run's waves for a room.
 local function wavesOf(room)
-	return remix and remix.waves[room.id] or room.waves
+	return G.remix and G.remix.waves[room.id] or room.waves
 end
 
 -- Rolls this run's remix: new pillars in every fight room (built from ServerStorage.PillarTemplate, scaled
 -- by size), new waves, and maybe the chest and gun swapped. Dailies use the day as the seed.
 local pillarTemplate = game:GetService("ServerStorage"):WaitForChild("PillarTemplate")
 local function applyRemix()
-	local rng = (runMode == "daily" and daily) and Random.new(daily.day * 977 + 3) or Random.new()
-	remix = Shared.remix(rng)
+	local rng = (G.runMode == "daily" and G.daily) and Random.new(G.daily.day * 977 + 3) or Random.new()
+	G.remix = Shared.remix(rng)
 	dungeon.Solid.Cover:ClearAllChildren()
 	dungeon.Decor.Cover:ClearAllChildren()
 	for _, room in ipairs(Shared.ROOMS) do
 		if room.kind == "fight" then
-			local layout = Shared.LAYOUTS[room.base][remix.layouts[room.id]]
+			local layout = Shared.LAYOUTS[room.base][G.remix.layouts[room.id]]
 			room.pillars = table.clone(layout)
 			for _, p in ipairs(room.fixed or {}) do table.insert(room.pillars, p) end -- (already built: the font)
 			local template = game:GetService("ServerStorage"):FindFirstChild("PillarTemplate" .. room.floor) or pillarTemplate
@@ -2415,14 +2416,14 @@ local function applyRemix()
 	buildProps(rng)
 	-- Which rooms deal a card, for the toasts as you walk in.
 	local cardRooms = {}
-	for id in pairs(remix.cardRooms) do table.insert(cardRooms, id) end
+	for id in pairs(G.remix.cardRooms) do table.insert(cardRooms, id) end
 	table.sort(cardRooms)
 	gameState:SetAttribute("CardRooms", table.concat(cardRooms, ","))
 	-- Room names follow the swap, so the toasts match what's inside.
 	for f = 1, #Shared.FLOORS do
 		local arm, rel = Shared.floorRoom(f, "armory"), Shared.floorRoom(f, "reliquary")
-		gameState:SetAttribute("RoomName_" .. arm.id, remix.swap and "Sealed " .. rel.name or arm.name)
-		gameState:SetAttribute("RoomName_" .. rel.id, remix.swap and arm.name or rel.name)
+		gameState:SetAttribute("RoomName_" .. arm.id, G.remix.swap and "Sealed " .. rel.name or arm.name)
+		gameState:SetAttribute("RoomName_" .. rel.id, G.remix.swap and arm.name or rel.name)
 	end
 end
 
@@ -2443,9 +2444,9 @@ local function nextWave(room)
 	local spots = {}
 	for _, s in ipairs(list) do table.insert(spots, s.pos) end
 	fx("spawnmark", spots)
-	local myRun = runId
+	local myRun = G.runId
 	task.delay(0.9, function()
-		if myRun ~= runId or rs.status ~= "fighting" then return end
+		if myRun ~= G.runId or rs.status ~= "fighting" then return end
 		for _, s in ipairs(list) do
 			spawnEnemy(s.kind, room, s.pos)
 		end
@@ -2462,9 +2463,9 @@ local function startBoss(room)
 		onboardingStep(p, 5)
 		runStep(p, (room.floor - 1) * 10 + 8, "Reached " .. Shared.ENEMIES[kind].name)
 	end
-	local myRun = runId
+	local myRun = G.runId
 	task.delay(1.6, function()
-		if myRun ~= runId then return end
+		if myRun ~= G.runId then return end
 		local e = spawnEnemy(kind, room, Vector3.new(room.x, Y, room.z - 14))
 		e.mode = "rest"
 		e.modeT = 1.2
@@ -2582,7 +2583,7 @@ end
 
 function cards.take(player, index)
 	local hand = cards.hands[player]
-	local id = hand and hand.run == runId and hand.cards[index]
+	local id = hand and hand.run == G.runId and hand.cards[index]
 	if not id then return end
 	cards.hands[player] = nil
 	cards.effects[id](player)
@@ -2605,15 +2606,15 @@ function cards.deal(room, lucky)
 		setDoors(room, false)
 		return
 	end
-	local myRun = runId
+	local myRun = G.runId
 	task.wait(1) -- let the "cleared" and Unscathed banners show first
-	if myRun ~= runId then return end
+	if myRun ~= G.runId then return end
 	for _, p in ipairs(group) do
-		cards.hands[p] = { cards = cards.hand(p, lucky[p]), run = runId }
+		cards.hands[p] = { cards = cards.hand(p, lucky[p]), run = G.runId }
 		FxRemote:FireClient(p, "cards", cards.hands[p].cards, Shared.CARD_TIME, lucky[p] == true)
 	end
 	local start = os.clock()
-	while myRun == runId do
+	while myRun == G.runId do
 		local waiting = false
 		for _, p in ipairs(group) do
 			if cards.hands[p] and p.Parent and p:GetAttribute("InRun") then waiting = true end
@@ -2628,7 +2629,7 @@ function cards.deal(room, lucky)
 		task.wait(0.1)
 	end
 	for _, p in ipairs(group) do cards.hands[p] = nil end
-	if myRun ~= runId then return end
+	if myRun ~= G.runId then return end
 	setDoors(room, false)
 	fx("cardsdone")
 end
@@ -2690,12 +2691,12 @@ local function clearRoom(room)
 		dropHeart(Vector3.new(room.x, 0, room.z))
 	end
 	-- Only the floor's card rooms deal a hand; the rest open a moment after the "cleared" banner.
-	if remix and remix.cardRooms[room.id] then
+	if G.remix and G.remix.cardRooms[room.id] then
 		task.spawn(cards.deal, room, lucky)
 	else
-		local myRun = runId
+		local myRun = G.runId
 		task.delay(1, function()
-			if myRun ~= runId then return end
+			if myRun ~= G.runId then return end
 			setDoors(room, false)
 			fx("cardsdone")
 		end)
@@ -2797,9 +2798,9 @@ function tower.climb(player)
 	local n = 0
 	for _ in pairs(tower.climbed) do n += 1 end
 	FxRemote:FireClient(player, "climb", Shared.FLOORS[nextFloor].name)
-	local myRun = runId
+	local myRun = G.runId
 	task.delay(0.5, function()
-		local root = myRun == runId and rootOf(player)
+		local root = myRun == G.runId and rootOf(player)
 		if root then root.CFrame = Shared.floorStart(nextFloor) * CFrame.new((n - 2.5) * 3, 0, 0) end
 	end)
 	if not tower.deadline then
@@ -2830,9 +2831,9 @@ function tower.update()
 	end
 	if not waiting and #group > 0 then
 		tower.stairs = nil
-		local myRun = runId
+		local myRun = G.runId
 		task.delay(0.8, function()
-			if myRun == runId then tower.landing() end
+			if myRun == G.runId then tower.landing() end
 		end)
 	end
 end
@@ -2941,7 +2942,7 @@ function tower.buy(p, item)
 	stats.souls(p, false, item.cost, prof.souls, item.id, true)
 	prof.dirty = true
 	syncProfile(p)
-	task.spawn(saveProfile, p)
+	task.spawn(G.saveProfile, p)
 	tower.bought[key] = true
 	if item.id == "mend" then
 		p:SetAttribute("HP", math.min(p:GetAttribute("MaxHP"), p:GetAttribute("HP") + 2))
@@ -2962,7 +2963,7 @@ function tower.discover(player, id)
 	prof.found[id] = true
 	prof.dirty = true
 	syncProfile(player)
-	task.spawn(saveProfile, player)
+	task.spawn(G.saveProfile, player)
 	FxRemote:FireClient(player, "discovered", attack.name)
 end
 
@@ -3153,9 +3154,9 @@ function tower.openSecret(id)
 	if Shared.ROOM_BY_ID[s.to].base == "vault" then
 		-- The vault's hoard spills out.
 		local vault = Shared.ROOM_BY_ID[s.to] 
-		local myRun = runId
+		local myRun = G.runId
 		task.delay(1.2, function()
-			if myRun ~= runId then return end
+			if myRun ~= G.runId then return end
 			local c = Vector3.new(vault.x, Y, vault.z)
 			dropSouls(c, 12)
 			dropHeart(c + Vector3.new(-4, 0, 3))
@@ -3243,48 +3244,47 @@ function tower.pray(p)
 		table.insert(hand, table.remove(choices, math.random(#choices)))
 	end
 	if #hand == 0 then return end
-	cards.hands[p] = { cards = hand, run = runId, shrine = true }
+	cards.hands[p] = { cards = hand, run = G.runId, shrine = true }
 	FxRemote:FireClient(p, "cards", hand, Shared.CARD_TIME, "shrine")
 	fx("shrine", p.UserId)
-	local myRun = runId
+	local myRun = G.runId
 	task.delay(Shared.CARD_TIME + 1, function()
 		local h = cards.hands[p]
-		if myRun == runId and h and h.cards == hand then
+		if myRun == G.runId and h and h.cards == hand then
 			cards.take(p, math.random(#hand))
 			FxRemote:FireClient(p, "cardsdone")
 		end
 	end)
 end
 
-local resetRun, endRun -- defined below
 
 -- Beating the daily: bonus souls (more for a streak of days in a row), once per day.
 local function payDaily()
-	if dailyClears.day ~= daily.day then dailyClears = { day = daily.day, names = {} } end
+	if G.dailyClears.day ~= G.daily.day then G.dailyClears = { day = G.daily.day, names = {} } end
 	for _, p in ipairs(runners()) do
 		local prof = profiles[p]
 		if prof then
-			if prof.dailyDay == daily.day then
+			if prof.dailyDay == G.daily.day then
 				FxRemote:FireClient(p, "dailydone", 0, prof.streak or 0)
 			else
-				prof.streak = prof.dailyDay == daily.day - 1 and (prof.streak or 0) + 1 or 1
-				prof.dailyDay = daily.day
+				prof.streak = prof.dailyDay == G.daily.day - 1 and (prof.streak or 0) + 1 or 1
+				prof.dailyDay = G.daily.day
 				if prof.streak >= 7 then awardBadge(p, "streak") end
 				local bonus = Shared.dailyReward(prof.streak)
 				addSouls(p, bonus)
 				stats.souls(p, true, bonus, prof.souls, "Daily")
 				syncProfile(p)
 				FxRemote:FireClient(p, "dailydone", bonus, prof.streak)
-				task.spawn(saveProfile, p)
+				task.spawn(G.saveProfile, p)
 			end
 		end
-		if not table.find(dailyClears.names, p.DisplayName) then table.insert(dailyClears.names, p.DisplayName) end
-		task.spawn(party.addDailyClear, daily.day, p) -- (and on every lobby's board, see party.readDailyClears)
+		if not table.find(G.dailyClears.names, p.DisplayName) then table.insert(G.dailyClears.names, p.DisplayName) end
+		task.spawn(party.addDailyClear, G.daily.day, p) -- (and on every lobby's board, see party.readDailyClears)
 	end
 	party.showDailyClears()
 end
 
-function killEnemy(e, possessed)
+function G.killEnemy(e, possessed)
 	if e.dead then return end
 	e.dead = true
 	if not possessed then
@@ -3295,7 +3295,7 @@ function killEnemy(e, possessed)
 	else
 		e.model:Destroy()
 	end
-	if e.def.boss and not runOver then
+	if e.def.boss and not G.runOver then
 		-- The floor is beaten (unless the team already wiped: a late shot doesn't win it back).
 		for _, other in ipairs(enemies) do
 			if not other.dead then
@@ -3304,7 +3304,7 @@ function killEnemy(e, possessed)
 				retire(other.model)
 			end
 		end
-		enemyBullets = {}
+		table.clear(enemyBullets)
 		fx("clearbullets")
 		gameState:SetAttribute("BossName", "")
 		rooms[e.room.id].status = "cleared"
@@ -3313,25 +3313,25 @@ function killEnemy(e, possessed)
 		-- The top floor's boss wins the run; any other floor's raises stairs to the next (the phantom crew only
 		-- ever plays the Crypt).
 		local floor = e.room.floor
-		local top = runMode == "phantom" or floor >= #Shared.FLOORS
-		if top then runOver = true end
+		local top = G.runMode == "phantom" or floor >= #Shared.FLOORS
+		if top then G.runOver = true end
 		for _, p in ipairs(runners()) do
 			if p:GetAttribute("Down") then revive(p) end
 		end
 		if top then
-			fx("victory", runMode ~= "phantom")
+			fx("victory", G.runMode ~= "phantom")
 		else
 			fx("floorclear", Shared.FLOORS[floor].name, Shared.FLOORS[floor + 1].name)
 			tower.raiseStairs(e.room, e.pos)
 		end
-		if top and runMode == "daily" and daily then
-			task.delay(3, function() if daily then payDaily() end end)
+		if top and G.runMode == "daily" and G.daily then
+			task.delay(3, function() if G.daily then payDaily() end end)
 		end
 		local group = runners()
 		for _, p in ipairs(group) do
 			markSeen(p, e.kind, e.def.name)
 			if top then FxRemote:FireClient(p, "runsouls", runSouls[p] or 0) end
-			if top and runMode == "normal" then tower.conquer(p) end
+			if top and G.runMode == "normal" then tower.conquer(p) end
 			runStep(p, (floor - 1) * 10 + 9, "Beat " .. e.def.name)
 			stats.floor(p, "complete", floor)
 			if top then stats.result = "win" end
@@ -3356,7 +3356,7 @@ function killEnemy(e, possessed)
 			if p:GetAttribute("Flawless") then table.insert(masters, p) end
 			p:SetAttribute("Flawless", nil)
 		end
-		task.delay(top and runMode == "daily" and 7.5 or 3, function()
+		task.delay(top and G.runMode == "daily" and 7.5 or 3, function()
 			for _, p in ipairs(masters) do
 				if p.Parent then
 					addSouls(p, Shared.MASTER_SOULS)
@@ -3365,31 +3365,31 @@ function killEnemy(e, possessed)
 						markSeen(p, "keeper_master", "Unscathed trophy")
 						awardBadge(p, "master")
 					end
-					task.spawn(saveProfile, p)
+					task.spawn(G.saveProfile, p)
 				end
 			end
 		end)
-		local myRun = runId
+		local myRun = G.runId
 		if top then
 			task.delay(12, function()
-				if myRun == runId then endRun() end
+				if myRun == G.runId then G.endRun() end
 			end)
 		end
 	end
 end
 
-function resetRun()
-	runId += 1
-	runOver = false
+function G.resetRun()
+	G.runId += 1
+	G.runOver = false
 	applyRemix()
 	for _, e in ipairs(enemies) do
 		e.dead = true
 		e.model:Destroy()
 	end
-	enemies = {}
-	enemyBullets = {}
-	playerBullets = {}
-	outgoing = {}
+	table.clear(enemies)
+	table.clear(enemyBullets)
+	table.clear(playerBullets)
+	table.clear(outgoing)
 	lootFolder:ClearAllChildren()
 	dyingFolder:ClearAllChildren()
 	gameState:SetAttribute("BossName", "")
@@ -3427,7 +3427,7 @@ function resetRun()
 	for _, p in ipairs(runners()) do
 		fresh[profiles[p] and profiles[p].start or ""] = nil
 	end
-	if daily then fresh[daily.gun or ""] = nil end
+	if G.daily then fresh[G.daily.gun or ""] = nil end
 	local choices = listOf(next(fresh) and fresh or pool)
 	for f = 1, #Shared.FLOORS do
 		buildChest(f)
@@ -3444,20 +3444,20 @@ function resetRun()
 		end
 	end
 	for _, s in ipairs(souls) do s.part:Destroy() end
-	souls = {}
-	runSouls = {}
+	table.clear(souls)
+	table.clear(runSouls)
 end
 
 -- Takes a group from a portal down into a freshly reset dungeon.
 local function startRun(mode, group, tier)
-	if runMode == "phantom" then stopPhantoms() end -- real players take over from the phantom crew
-	runMode = mode
-	daily = mode == "daily" and Shared.daily(Shared.today()) or nil
+	if G.runMode == "phantom" then stopPhantoms() end -- real players take over from the phantom crew
+	G.runMode = mode
+	G.daily = mode == "daily" and Shared.daily(Shared.today()) or nil
 	for _, p in ipairs(group) do p:SetAttribute("InRun", true) end
-	resetRun()
+	G.resetRun()
 	tower.tier = mode == "normal" and (tier or gameState:GetAttribute("Tier") or 1) or 1
 	gameState:SetAttribute("RunTier", tower.tier)
-	runFunnelId = game:GetService("HttpService"):GenerateGUID(false)
+	G.runFunnelId = game:GetService("HttpService"):GenerateGUID(false)
 	stats.result = "left" -- (until it's won or wiped)
 	for _, p in ipairs(group) do
 		onboardingStep(p, 2)
@@ -3476,34 +3476,34 @@ local function startRun(mode, group, tier)
 	for i, p in ipairs(group) do
 		resetPlayer(p, START_SPOT * CFrame.new((i - (#group + 1) / 2) * 3, 0, 0))
 	end
-	runActive = true
+	G.runActive = true
 	gameState:SetAttribute("RunActive", true)
 	gameState:SetAttribute("RunMode", mode)
 	for _, p in ipairs(group) do
-		FxRemote:FireClient(p, "runstart", mode, daily and daily.twist.name, daily and daily.twist.desc, tower.tier)
+		FxRemote:FireClient(p, "runstart", mode, G.daily and G.daily.twist.name, G.daily and G.daily.twist.desc, tower.tier)
 	end
 end
 
 -- The run is over (won, lost, or everyone left): back up to the lobby, and the dungeon resets for the next.
-function endRun()
-	if not runActive then return end
-	runActive = false
+function G.endRun()
+	if not G.runActive then return end
+	G.runActive = false
 	stopPhantoms()
 	local group = runners()
-	if runMode ~= "phantom" then
+	if G.runMode ~= "phantom" then
 		for _, p in ipairs(group) do
 			stats.custom(p, "RunEnd", math.floor(os.clock() - (stats.started[p] or os.clock())), stats.result, tower.floor, (stats.runFields()))
 			stats.souls(p, true, runSouls[p], profiles[p] and profiles[p].souls, "Run")
 			stats.started[p] = nil
 		end
 	end
-	runMode, daily = "normal", nil
+	G.runMode, G.daily = "normal", nil
 	for _, p in ipairs(group) do
 		p:SetAttribute("InRun", false)
 		resetPlayer(p, Shared.LOBBY_SPOT * CFrame.new(math.random(-4, 4), 0, math.random(-3, 3)))
 		FxRemote:FireClient(p, "lobby")
 	end
-	resetRun()
+	G.resetRun()
 	tower.tier = 1
 	gameState:SetAttribute("RunTier", 1)
 	gameState:SetAttribute("RunActive", false)
@@ -3542,7 +3542,7 @@ function party.go(mode, group)
 			if p.Parent and not p:GetAttribute("InRun") then table.insert(left, p) end
 		end
 		if #left == 0 then return end
-		if not runActive or runMode == "phantom" then
+		if not G.runActive or G.runMode == "phantom" then
 			startRun(mode, left, tier)
 		else
 			for _, p in ipairs(left) do FxRemote:FireClient(p, "partyfail") end
@@ -3612,7 +3612,7 @@ function party.arrive(player)
 	end
 	if party.started then
 		-- Came after the run began (a slow load): straight down to the others.
-		if runActive and not runOver then
+		if G.runActive and not G.runOver then
 			player:SetAttribute("InRun", true)
 			player:LoadCharacter()
 		end
@@ -3673,7 +3673,7 @@ party.watchers = {} -- (a run server) watcher -> the JobId of their lobby (or fa
 function party.watcher(player, from)
 	party.watchers[player] = type(from) == "string" and from or false
 	player:SetAttribute("Watcher", true)
-	if runActive and not runOver then
+	if G.runActive and not G.runOver then
 		FxRemote:FireClient(player, "watcharrive")
 	else
 		-- (Came too late: it's over.)
@@ -3747,18 +3747,18 @@ function party.readDailyClears()
 		return game:GetService("MemoryStoreService"):GetSortedMap("EnterDaily_" .. day):GetRangeAsync(Enum.SortDirection.Ascending, 100)
 	end)
 	if not ok then return end
-	if dailyClears.day ~= day then dailyClears = { day = day, names = {} } end
+	if G.dailyClears.day ~= day then G.dailyClears = { day = day, names = {} } end
 	for _, item in ipairs(items) do
-		if type(item.value) == "string" and not table.find(dailyClears.names, item.value) then table.insert(dailyClears.names, item.value) end
+		if type(item.value) == "string" and not table.find(G.dailyClears.names, item.value) then table.insert(G.dailyClears.names, item.value) end
 	end
 	party.showDailyClears()
 end
 -- Today's names for the board: the first dozen, and how many more.
 function party.showDailyClears()
-	local names = dailyClears.names
+	local names = G.dailyClears.names
 	local shown = table.concat(names, ", ", 1, math.min(#names, 12))
 	if #names > 12 then shown ..= " and " .. (#names - 12) .. " more" end
-	gameState:SetAttribute("DailyClearsDay", dailyClears.day)
+	gameState:SetAttribute("DailyClearsDay", G.dailyClears.day)
 	gameState:SetAttribute("DailyClears", shown)
 end
 -- (A run server) this run, in a few hundred characters.
@@ -3780,7 +3780,7 @@ function party.summary()
 	local bossName = gameState:GetAttribute("BossName") or ""
 	return { id = string.sub(game.JobId, 1, 12), names = names, floor = tower.floor, room = where and where.name or "",
 		boss = bossName, hp = bossName ~= "" and math.floor(100 * (gameState:GetAttribute("BossHP") or 0) / math.max(1, gameState:GetAttribute("BossMax") or 1)) or nil,
-		mode = runMode, tier = tower.tier, r = r, e = e, code = party.code }
+		mode = G.runMode, tier = tower.tier, r = r, e = e, code = party.code }
 end
 function party.cast(data)
 	local text = party.http:JSONEncode(data)
@@ -3832,7 +3832,7 @@ else
 	task.spawn(function()
 		while true do
 			task.wait(4)
-			if runActive and not runOver and runMode ~= "phantom" then party.cast(party.summary()) end
+			if G.runActive and not G.runOver and G.runMode ~= "phantom" then party.cast(party.summary()) end
 		end
 	end)
 end
@@ -3847,7 +3847,7 @@ local function updatePortals(step)
 			local group = {}
 			-- (A lobby server sends groups to servers of their own, so its portals are always open; a run server's
 			-- never are.)
-			if not party.isRunServer and (party.teleports() or not runActive or runMode == "phantom") then
+			if not party.isRunServer and (party.teleports() or not G.runActive or G.runMode == "phantom") then
 				for _, p in ipairs(Players:GetPlayers()) do
 					local root = rootOf(p)
 					if root and not p:GetAttribute("InRun") and not party.sending[p] and #group < Shared.PARTY_SIZE
@@ -3922,9 +3922,9 @@ function tower.conquer(player)
 end
 
 local function checkRooms()
-	if not runActive or runOver then return end
-	if #runners() == 0 and runMode ~= "phantom" then
-		endRun() -- everyone left
+	if not G.runActive or G.runOver then return end
+	if #runners() == 0 and G.runMode ~= "phantom" then
+		G.endRun() -- everyone left
 		return
 	end
 	tower.update()
@@ -3958,17 +3958,17 @@ local function checkRooms()
 		end
 	end
 	-- The whole phantom crew down: their run is over too.
-	if runMode == "phantom" and #phantoms > 0 then
+	if G.runMode == "phantom" and #phantoms > 0 then
 		local up = false
 		for _, ph in ipairs(phantoms) do
 			if not ph.down then up = true end
 		end
 		if not up then
-			runOver = true
+			G.runOver = true
 			fx("runover")
-			local myRun = runId
+			local myRun = G.runId
 			task.delay(6, function()
-				if myRun == runId then endRun() end
+				if myRun == G.runId then G.endRun() end
 			end)
 			return
 		end
@@ -3981,7 +3981,7 @@ local function checkRooms()
 			if p:GetAttribute("Down") then anyDown = true end
 		end
 		if anyDown then
-			runOver = true
+			G.runOver = true
 			fx("runover")
 			-- A wipe costs half the souls picked up this run (beating the top floor keeps them all).
 			stats.result = "wipe"
@@ -3994,13 +3994,13 @@ local function checkRooms()
 					prof.souls = math.max(0, prof.souls - lost)
 					prof.dirty = true
 					syncProfile(p)
-					task.spawn(saveProfile, p)
+					task.spawn(G.saveProfile, p)
 				end
 				FxRemote:FireClient(p, "runsouls", (runSouls[p] or 0) - lost, lost)
 			end
-			local myRun = runId
+			local myRun = G.runId
 			task.delay(6, function()
-				if myRun == runId then endRun() end
+				if myRun == G.runId then G.endRun() end
 			end)
 		end
 	end
@@ -4112,9 +4112,9 @@ end
 -- A Crow Caller shot that missed everything: a crow rises from where it landed and joins the flock.
 function special.missCrow(player, pos)
 	fx("crowrise", player.UserId, pos, Shared.CROWS.rise)
-	local myRun = runId
+	local myRun = G.runId
 	task.delay(Shared.CROWS.rise, function()
-		if myRun == runId and player.Parent and player:GetAttribute("InRun") and not player:GetAttribute("Down") then special.addCrow(player) end
+		if myRun == G.runId and player.Parent and player:GetAttribute("InRun") and not player:GetAttribute("Down") then special.addCrow(player) end
 	end)
 end
 -- Every frame: old crows fly off, and a crow dives (and is spent) every so often.
@@ -4136,9 +4136,9 @@ function special.updateCrows(now)
 				table.remove(flock.list, 1)
 				player:SetAttribute("Crows", #flock.list > 0 and #flock.list or nil)
 				fx("crowdive", player.UserId, target.model, C.out)
-				local myRun, damage = runId, C.damage * (player:GetAttribute("DmgMult") or 1)
+				local myRun, damage = G.runId, C.damage * (player:GetAttribute("DmgMult") or 1)
 				task.delay(C.out, function()
-					if myRun == runId and not target.dead then damageEnemy(target, damage) end
+					if myRun == G.runId and not target.dead then damageEnemy(target, damage) end
 				end)
 			end
 		end
@@ -4419,12 +4419,12 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 	volley(origin, dir)
 	if attack.lantern then player:SetAttribute("Lantern", nil) end -- (everything it swallowed just went out)
 	-- Coffin Nailer: the rest of the burst follows from wherever you are by then (from the same spot by your hand).
-	local myRun = runId
+	local myRun = G.runId
 	local off = (origin - root.Position) * flat
 	for k = 1, (attack.burst or 1) - 1 do
 		task.delay(k * attack.burstGap, function()
 			local r = rootOf(player)
-			if myRun == runId and r and player:GetAttribute("InRun") and not player:GetAttribute("Down") then volley(r.Position + off, dir) end
+			if myRun == G.runId and r and player:GetAttribute("InRun") and not player:GetAttribute("Down") then volley(r.Position + off, dir) end
 		end)
 	end
 	local look = body ~= "" and player.Character and player.Character:FindFirstChild("BodyLook")
@@ -4439,7 +4439,7 @@ HitRemote.OnServerEvent:Connect(function(player, id)
 	if ((pos - root.Position) * flat).Magnitude > 12 then return end -- a loose check: dodging is judged on the player's screen
 	enemyBullets[id] = nil
 	toAudience(GoneRemote, id)
-	hurtPlayer(player, 1)
+	G.hurtPlayer(player, 1)
 	forgiveRecent(player)
 end)
 
@@ -4460,10 +4460,10 @@ BlankRemote.OnServerEvent:Connect(function(player)
 	local i = info[player]
 	local root = rootOf(player)
 	local blanks = player:GetAttribute("Blanks") or 0
-	if not i or not root or runOver or player:GetAttribute("Down") or blanks <= 0 or os.clock() - i.lastBlank < 1 then return end
+	if not i or not root or G.runOver or player:GetAttribute("Down") or blanks <= 0 or os.clock() - i.lastBlank < 1 then return end
 	i.lastBlank = os.clock()
 	player:SetAttribute("Blanks", blanks - 1)
-	enemyBullets = {}
+	table.clear(enemyBullets)
 	tower.blastSecrets(root.Position, 26) -- (a ward breaks a cracked wall close by)
 	-- Pushes nearby enemies back.
 	for _, e in ipairs(enemies) do
@@ -4478,9 +4478,9 @@ end)
 PossessRemote.OnServerEvent:Connect(function(player)
 	if not player:GetAttribute("InRun") then return end
 	local root = rootOf(player)
-	if not root or runOver or player:GetAttribute("Down") then return end
+	if not root or G.runOver or player:GetAttribute("Down") then return end
 	if player:GetAttribute("Body") ~= "" then
-		eject(player)
+		G.eject(player)
 		return
 	end
 	local best, bestD
@@ -4495,7 +4495,7 @@ PossessRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 	local def = best.def
-	killEnemy(best, true)
+	G.killEnemy(best, true)
 	fx("possess", best.pos, player.UserId, def.name)
 	player:SetAttribute("Body", best.kind)
 	local bodyHP = def.bodyHP * (player:GetAttribute("BodyMult") or 1) -- Sturdy Hosts cards
@@ -4556,14 +4556,14 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 		end
 	elseif action == "god" then
 		player:SetAttribute("DevGod", value == true or nil)
-	elseif action == "boss" and player:GetAttribute("InRun") and runActive and not runOver then
+	elseif action == "boss" and player:GetAttribute("InRun") and G.runActive and not G.runOver then
 		-- Everyone to the door of this floor's boss room (walking in starts the fight).
 		local room = Shared.floorRoom(tower.floor, "crypt")
 		for i, p in ipairs(runners()) do
 			local root = rootOf(p)
 			if root then root.CFrame = CFrame.new(room.x + (i - 1) * 3, 4, room.z + room.d / 2 - 8) end
 		end
-	elseif action == "floor" and player:GetAttribute("InRun") and runActive and not runOver and runMode ~= "phantom" then
+	elseif action == "floor" and player:GetAttribute("InRun") and G.runActive and not G.runOver and G.runMode ~= "phantom" then
 		-- Everyone up to floor value's landing, as if they'd just climbed the stairs.
 		local f = math.clamp(tonumber(value) or 2, 2, #Shared.FLOORS)
 		tower.floor, tower.stairs, tower.deadline, tower.climbed = f - 1, nil, nil, {}
@@ -4586,10 +4586,10 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 		local boss
 		for _, e in ipairs(enemies) do
 			if not e.dead then
-				if e.def.boss then boss = e else killEnemy(e) end
+				if e.def.boss then boss = e else G.killEnemy(e) end
 			end
 		end
-		if boss then killEnemy(boss) end
+		if boss then G.killEnemy(boss) end
 	end
 end)
 
@@ -4769,14 +4769,14 @@ Players.PlayerRemoving:Connect(function(player)
 	cards.hands[player] = nil
 	-- Leaving in the middle of a run costs the same as a wipe (half of this run's souls), so leaving can't dodge it.
 	local prof = profiles[player]
-	if prof and player:GetAttribute("InRun") and runActive and not runOver and runMode ~= "phantom" then
+	if prof and player:GetAttribute("InRun") and G.runActive and not G.runOver and G.runMode ~= "phantom" then
 		local lost = math.floor((runSouls[player] or 0) / 2)
 		if lost > 0 then
 			prof.souls = math.max(0, prof.souls - lost)
 			prof.dirty = true
 		end
 	end
-	saveProfile(player, true) -- (lets the lock go; retries if it fails, and finishes even after the profile is let go)
+	G.saveProfile(player, true) -- (lets the lock go; retries if it fails, and finishes even after the profile is let go)
 	profiles[player] = nil
 	runSouls[player] = nil
 end)
@@ -4786,18 +4786,18 @@ task.spawn(function()
 	while true do
 		task.wait(60)
 		for _, p in ipairs(Players:GetPlayers()) do
-			saveProfile(p)
+			G.saveProfile(p)
 		end
 	end
 end)
 game:BindToClose(function()
 	-- Save everyone at once, then wait (up to 25 s) for every save still going, including ones from players leaving.
 	for _, p in ipairs(Players:GetPlayers()) do
-		task.spawn(saveProfile, p, true)
+		task.spawn(G.saveProfile, p, true)
 	end
 	task.wait(0.1)
 	local start = os.clock()
-	while savesInFlight > 0 and os.clock() - start < 25 do
+	while G.savesInFlight > 0 and os.clock() - start < 25 do
 		task.wait(0.2)
 	end
 end)
@@ -4868,7 +4868,7 @@ local function buildForge()
 				p.dirty = true
 				syncProfile(player)
 				FxRemote:FireClient(player, "unlocked", attack.name, attack.desc, true) -- (true: say it can be equipped)
-				task.spawn(saveProfile, player)
+				task.spawn(G.saveProfile, player)
 			end
 		end)
 	end
@@ -4967,7 +4967,7 @@ local function buildGunHall()
 				prof.start = id ~= "pistol" and id or nil
 				prof.dirty = true
 				syncProfile(p)
-				task.spawn(saveProfile, p)
+				task.spawn(G.saveProfile, p)
 				if not p:GetAttribute("DevGun") and p:GetAttribute("Gun") ~= id then p:SetAttribute("Gun", id) end
 				fx("gunflourish", p.UserId)
 				FxRemote:FireClient(p, "equipped", attack.name)
@@ -5160,7 +5160,7 @@ end
 
 local function phantomPossess(ph, e)
 	local def = e.def
-	killEnemy(e, true)
+	G.killEnemy(e, true)
 	fx("possess", e.pos, 0, def.name)
 	ph.body, ph.bodyHP = e.kind, def.bodyHP
 	ph.invulnUntil = os.clock() + 0.6
@@ -5247,8 +5247,8 @@ local function phantomMove(ph, dir, speed, dt, room)
 end
 
 local function startPhantomRun()
-	runMode, daily = "phantom", nil
-	resetRun()
+	G.runMode, G.daily = "phantom", nil
+	G.resetRun()
 	stopPhantoms()
 	local names = table.clone(PHANTOM_NAMES)
 	for i = 1, 3 do
@@ -5257,7 +5257,7 @@ local function startPhantomRun()
 	end
 	crew.stage = 1
 	crew.path = phantomPath(1)
-	runActive = true
+	G.runActive = true
 	gameState:SetAttribute("RunMode", "phantom") -- (RunActive stays false, so the portals stay open)
 end
 
@@ -5277,11 +5277,11 @@ end
 -- down in a portal); ends it a while after nobody is looking any more, so it isn't running for no one.
 -- selene: allow(shadowing)
 local function updatePhantomStarter(step)
-	if runMode == "phantom" and runActive and not runOver then
+	if G.runMode == "phantom" and G.runActive and not G.runOver then
 		phantomAlone = phantomViewers() and 0 or phantomAlone + step
 		if phantomAlone >= PHANTOM_ALONE then
 			phantomAlone = 0
-			endRun()
+			G.endRun()
 		end
 		return
 	end
@@ -5289,7 +5289,7 @@ local function updatePhantomStarter(step)
 	for _, t in pairs(portalTimers) do
 		if t then counting = true end
 	end
-	if runActive or counting or party.isRunServer or not phantomViewers() or testSwitch("EnterNoPhantoms") then
+	if G.runActive or counting or party.isRunServer or not phantomViewers() or testSwitch("EnterNoPhantoms") then
 		phantomIdle = 0
 		return
 	end
@@ -5301,7 +5301,7 @@ local function updatePhantomStarter(step)
 end
 
 local function updatePhantoms(dt, now)
-	if runMode ~= "phantom" or #phantoms == 0 then return end
+	if G.runMode ~= "phantom" or #phantoms == 0 then return end
 	-- The crew moves on once its room is cleared.
 	local goal = Shared.ROOM_BY_ID[PHANTOM_ROUTE[crew.stage]]
 	if rooms[goal.id].status == "cleared" and crew.stage < #PHANTOM_ROUTE then
@@ -5310,7 +5310,7 @@ local function updatePhantoms(dt, now)
 		goal = Shared.ROOM_BY_ID[PHANTOM_ROUTE[crew.stage]]
 		for _, ph in ipairs(phantoms) do ph.wp = 1 end
 	end
-	local fighting = rooms[goal.id].status == "fighting" and not runOver
+	local fighting = rooms[goal.id].status == "fighting" and not G.runOver
 	-- Where every enemy bullet is now, for dodging and hits.
 	local near = {}
 	if fighting then
@@ -5565,7 +5565,7 @@ RunService.Heartbeat:Connect(function(dt)
 	-- can't see exactly what they saw. But a bullet that goes right through the middle of a player, with no hit
 	-- reported soon after, is suspicious. A player who keeps doing that is treated as cheating, and from then on
 	-- the server counts their hits itself. (Rolling, just-hit and shield-blocked bullets never count.)
-	if runActive and runMode ~= "phantom" and next(enemyBullets) then
+	if G.runActive and G.runMode ~= "phantom" and next(enemyBullets) then
 		for _, p in ipairs(alivePlayers()) do
 			local i, root = info[p], rootOf(p)
 			-- (Not in dev god mode: hits there never start the server's invulnerability, so it would misfire.)
@@ -5582,7 +5582,7 @@ RunService.Heartbeat:Connect(function(dt)
 						elseif i.suspect then
 							enemyBullets[id] = nil
 							toAudience(GoneRemote, id)
-							hurtPlayer(p, 1)
+							G.hurtPlayer(p, 1)
 						else
 							b.near = b.near or {}
 							b.near[p] = true
@@ -5637,13 +5637,13 @@ RunService.Heartbeat:Connect(function(dt)
 		for _, b in ipairs(outgoing) do
 			table.insert(list, { b.id, b.x, b.z, b.vx, b.vz, b.t0, b.w or 0 })
 		end
-		outgoing = {}
+		table.clear(outgoing)
 		toAudience(BulletRemote, "e", list)
 	end
 	-- Players' shots from this frame, in one message to each player who needs them (minus their own).
 	if #outgoingShots > 0 then
-		local shots = outgoingShots
-		outgoingShots = {}
+		local shots = table.clone(outgoingShots)
+		table.clear(outgoingShots)
 		for _, p in ipairs(audience()) do
 			local list = {}
 			for _, s in ipairs(shots) do
@@ -5695,7 +5695,7 @@ RunService.Heartbeat:Connect(function(dt)
 			for _, e in ipairs(enemies) do
 				if not e.dead and e.def.boss then
 					workspace:SetAttribute("EnterTestWin", nil)
-					killEnemy(e, false)
+					G.killEnemy(e, false)
 				end
 			end
 		end
@@ -5705,7 +5705,7 @@ RunService.Heartbeat:Connect(function(dt)
 			if body and body ~= "" then
 				local left = p:GetAttribute("BodyHP") - Shared.ENEMIES[body].decay * step * (twistIs("party") and 0.5 or 1) * (p:GetAttribute("DecayMult") or 1)
 				p:SetAttribute("BodyHP", math.max(0, left))
-				if left <= 0 then eject(p) end
+				if left <= 0 then G.eject(p) end
 			end
 		end
 		for id, b in pairs(enemyBullets) do
@@ -5714,6 +5714,6 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
-resetRun()
+G.resetRun()
 gameState:SetAttribute("RunActive", false)
 gameState:SetAttribute("RunMode", "")

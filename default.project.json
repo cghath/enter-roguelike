@@ -5,12 +5,23 @@
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "$ignoreUnknownInstances": true,
-      "GShared": { "$path": "src/ReplicatedStorage/GShared.lua" }
+      "GShared": {
+        "$path": "src/ReplicatedStorage/GShared.lua"
+      }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "$ignoreUnknownInstances": true,
-      "GServer": { "$path": "src/ServerScriptService/GServer.server.lua" }
+      "GServer": {
+        "$path": "src/ServerScriptService/GServer.server.lua"
+      },
+      "Server": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true,
+        "State": {
+          "$path": "src/ServerScriptService/Server/State.lua"
+        }
+      }
     },
     "ServerStorage": {
       "$className": "ServerStorage",
@@ -18,8 +29,12 @@
       "Builders": {
         "$className": "Folder",
         "$ignoreUnknownInstances": true,
-        "Cathedral": { "$path": "src/ServerStorage/Builders/Cathedral.lua" },
-        "Observatory": { "$path": "src/ServerStorage/Builders/Observatory.lua" }
+        "Cathedral": {
+          "$path": "src/ServerStorage/Builders/Cathedral.lua"
+        },
+        "Observatory": {
+          "$path": "src/ServerStorage/Builders/Observatory.lua"
+        }
       }
     },
     "StarterPlayer": {
@@ -28,7 +43,9 @@
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
         "$ignoreUnknownInstances": true,
-        "GClient": { "$path": "src/StarterPlayer/StarterPlayerScripts/GClient.client.lua" }
+        "GClient": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts/GClient.client.lua"
+        }
       }
     }
   }

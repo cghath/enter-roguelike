@@ -134,9 +134,9 @@ local SOUNDS = {
 	reload = { id = 117963160131194, volume = 0.6 }, -- (1 second long; sped up or slowed to fit each gun's reload)
 	caw = { id = 9118066964, volume = 0.5 }, -- a crow joins your flock (Pro Sound Effects raven)
 	crowdive = { id = 9118066003, volume = 0.45 }, -- ...and dives, played sharper
-	-- A bell tolls (APM "Death Toll Church Bell", 6 s). solo: a new toll fades out the one still ringing; cut: seconds
-	-- before it fades away, so tolls in a row stay clean instead of piling up.
-	toll = { id = 1835336539, volume = 0.6, solo = true, cut = 2.5 },
+	-- A bell tolls ("Church Bell Toll" by Daily Sounds, 6 s, a clean single toll). solo: a new toll fades out the one
+	-- still ringing; cut: seconds before it fades away, so tolls in a row stay clean instead of piling up.
+	toll = { id = 87058958593472, volume = 0.6, solo = true, cut = 2.5 },
 	ding = { id = 9120288772, volume = 0.45, speed = 0.55 }, -- a shot rings a bell (Pro Sound Effects tuning fork, pitched down)
 }
 task.spawn(function()

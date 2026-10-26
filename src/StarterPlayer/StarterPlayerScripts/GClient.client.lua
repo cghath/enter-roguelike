@@ -2963,7 +2963,7 @@ function cards.show(hand, seconds, lucky)
 	cards.hand, cards.picked, cards.open = hand, nil, true
 	cards.choice = pad.active and 2 or nil
 	cards.deadline, cards.seconds = os.clock() + seconds, seconds
-	cards.sub.Text = lucky == "shrine" and "✦ The shrine answers: rare cards" or lucky and "◆ Unscathed: better cards!" or "It lasts for the rest of this run"
+	cards.sub.Text = lucky == "shrine" and "★ The shrine answers: rare cards" or lucky and "◆ Unscathed: better cards!" or "It lasts for the rest of this run"
 	cards.sub.TextColor3 = lucky and GOLD or Color3.fromRGB(200, 190, 220)
 	local view = camera.ViewportSize
 	cards.scale.Scale = math.min(1, view.X / 820, view.Y / 480)
@@ -3627,6 +3627,203 @@ function tip.lobby(root)
 	g.sign.StudsOffset = Vector3.new(0, 9 + math.abs(math.sin(os.clock() * 3)) * 1.2, 0)
 end
 
+-- Finding your way --------------------------------------------------------------------------------
+-- The higher floors are big, so a run shows a small map of the floor in the top-right corner (click or tap it for
+-- a big one, and again to shrink it): cleared rooms filled in, rooms you've been in a little lighter, the rest dim,
+-- your room outlined in gold, ★ on card rooms still to clear and ☠ on the boss room, and a dot for each of you.
+-- Between fights, an arrow by your feet points along the corridors to the nearest room still to clear (the boss's,
+-- once the rest are done). Cleared rooms come from the server (GState Cleared); the rooms you've been in are this
+-- screen's own.
+local nav = { floor = 0, visited = {}, boxes = {}, dots = {}, big = false, wasInRun = false, nextPaint = 0, bounds = { minX = 0, maxX = 1, minZ = 0, maxZ = 1 } }
+nav.frame = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 64), Size = UDim2.fromOffset(190, 190),
+	BackgroundColor3 = Color3.fromRGB(14, 10, 22), BackgroundTransparency = 0.1, AutoButtonColor = false, Text = "", Visible = false, ZIndex = 3 }, gui)
+round(nav.frame, 10)
+make("UIStroke", { Color = Color3.fromRGB(150, 110, 220), Transparency = 0.3, Thickness = 2 }, nav.frame)
+nav.map = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -6), Size = UDim2.fromScale(0.9, 0.82), BackgroundTransparency = 1, ZIndex = 3 }, nav.frame)
+nav.title = text(nav.frame, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.new(1, -10, 0, 14), Text = "", TextColor3 = Color3.fromRGB(200, 180, 240), ZIndex = 4 })
+nav.frame.Activated:Connect(function()
+	nav.big = not nav.big
+	playSound("pickup", 1.6)
+end)
+nav.arrow = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(120, 56), BackgroundTransparency = 1, Visible = false, ZIndex = 4 }, gui)
+nav.arrowHead = text(nav.arrow, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.35), Size = UDim2.fromOffset(34, 34), Text = "▲",
+	Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextStrokeTransparency = 0, ZIndex = 4 })
+nav.arrowName = text(nav.arrow, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.62, 0), Size = UDim2.new(1, 0, 0, 16), Text = "",
+	TextColor3 = GOLD, TextStrokeTransparency = 0.2, ZIndex = 4 })
+
+-- Draws the floor's rooms and corridors (the secret ones stay off it).
+function nav.build(floor)
+	nav.map:ClearAllChildren()
+	nav.boxes, nav.dots, nav.floor = {}, {}, floor
+	local b = { minX = math.huge, maxX = -math.huge, minZ = math.huge, maxZ = -math.huge }
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.floor == floor and r.kind ~= "secret" then
+			b.minX, b.maxX = math.min(b.minX, r.x - r.w / 2 - 3), math.max(b.maxX, r.x + r.w / 2 + 3)
+			b.minZ, b.maxZ = math.min(b.minZ, r.z - r.d / 2 - 3), math.max(b.maxZ, r.z + r.d / 2 + 3)
+		end
+	end
+	nav.bounds = b
+	make("UIAspectRatioConstraint", { AspectRatio = (b.maxX - b.minX) / (b.maxZ - b.minZ) }, nav.map)
+	local function box(x1, z1, x2, z2)
+		return make("Frame", { Position = nav.pos(math.min(x1, x2), math.min(z1, z2)), BorderSizePixel = 0, ZIndex = 3,
+			Size = UDim2.fromScale(math.abs(x2 - x1) / (b.maxX - b.minX), math.abs(z2 - z1) / (b.maxZ - b.minZ)) }, nav.map)
+	end
+	for _, c in ipairs(Shared.CORRIDORS) do
+		local r1, r2 = Shared.ROOM_BY_ID[c[1]], Shared.ROOM_BY_ID[c[3]]
+		if r1.floor == floor and r1.kind ~= "secret" and r2.kind ~= "secret" then
+			local a, d = Shared.doorSpot(r1, c[2]), Shared.doorSpot(r2, c[4])
+			local wide = math.abs(a.X - d.X) > math.abs(a.Z - d.Z)
+			local f = box(a.X - (wide and 0 or 2), a.Z - (wide and 2 or 0), d.X + (wide and 0 or 2), d.Z + (wide and 2 or 0))
+			f.BackgroundColor3, f.BackgroundTransparency = Color3.fromRGB(90, 70, 130), 0.3
+		end
+	end
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.floor == floor and r.kind ~= "secret" then
+			local f = box(r.x - r.w / 2, r.z - r.d / 2, r.x + r.w / 2, r.z + r.d / 2)
+			local stroke = make("UIStroke", { Thickness = 1.5 }, f)
+			local mark = text(f, { Size = UDim2.fromScale(1, 1), Text = "", TextColor3 = GOLD, TextStrokeTransparency = 0.3, ZIndex = 4 })
+			nav.boxes[r.id] = { room = r, frame = f, stroke = stroke, mark = mark }
+		end
+	end
+end
+function nav.pos(x, z)
+	local b = nav.bounds
+	return UDim2.fromScale((x - b.minX) / (b.maxX - b.minX), (z - b.minZ) / (b.maxZ - b.minZ))
+end
+function nav.isIn(list, id)
+	return string.find("," .. list .. ",", "," .. id .. ",", 1, true) ~= nil
+end
+
+-- The way to the nearest room still to clear on this floor (the boss's once the rest are done), along the corridors
+-- from the room you're in: the doorway to head for, and that room.
+function nav.next(fromRoom, cleared)
+	if not fromRoom then return nil end
+	local links = {}
+	for _, c in ipairs(Shared.CORRIDORS) do
+		local r1, r2 = Shared.ROOM_BY_ID[c[1]], Shared.ROOM_BY_ID[c[3]]
+		if r1.floor == fromRoom.floor and r1.kind ~= "secret" and r2.kind ~= "secret" then
+			links[r1.id] = links[r1.id] or {}
+			links[r2.id] = links[r2.id] or {}
+			table.insert(links[r1.id], { to = r2, side = c[2], otherSide = c[4] })
+			table.insert(links[r2.id], { to = r1, side = c[4], otherSide = c[2] })
+		end
+	end
+	local function wanted(r, bossToo)
+		if nav.isIn(cleared, r.id) or r == fromRoom then return false end
+		return r.kind == "fight" or (bossToo and r.kind == "boss")
+	end
+	for _, bossToo in ipairs({ false, true }) do
+		-- (Breadth first: the first wanted room found is the nearest by rooms passed through.)
+		local first, queue, seen = {}, { fromRoom }, { [fromRoom.id] = true }
+		while #queue > 0 do
+			local r = table.remove(queue, 1)
+			for _, link in ipairs(links[r.id] or {}) do
+				if not seen[link.to.id] then
+					seen[link.to.id] = true
+					first[link.to.id] = first[r.id] or link
+					if wanted(link.to, bossToo) then return first[link.to.id], link.to end
+					table.insert(queue, link.to)
+				end
+			end
+		end
+	end
+	return nil
+end
+
+function nav.update(root)
+	local inRun = root ~= nil and player:GetAttribute("InRun") == true
+	if inRun ~= nav.wasInRun then
+		nav.wasInRun = inRun
+		if inRun then nav.visited = {} end -- (a new run: nowhere visited yet)
+		-- Roblox's player list sits in the same corner; it's back in the lobby.
+		pcall(function() game:GetService("StarterGui"):SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, not inRun) end)
+	end
+	nav.frame.Visible = inRun
+	if not inRun then
+		nav.arrow.Visible = false
+		return
+	end
+	local floor = gameState:GetAttribute("Floor") or 1
+	if floor ~= nav.floor then nav.build(floor) end
+	local here = Shared.roomAt(root.Position, 2)
+	if here then nav.visited[here.id] = true end
+	local cleared = gameState:GetAttribute("Cleared") or ""
+	-- The map: its size, and the rooms' colours a few times a second.
+	local small = touch.active and 120 or 190
+	local side = nav.big and math.floor(math.min(camera.ViewportSize.X, camera.ViewportSize.Y) * 0.7) or small
+	nav.frame.Size = UDim2.fromOffset(side, side)
+	nav.frame.AnchorPoint = nav.big and Vector2.new(0.5, 0.5) or Vector2.new(1, 0)
+	nav.frame.Position = nav.big and UDim2.fromScale(0.5, 0.5) or UDim2.new(1, -16, 0, 64)
+	local now = os.clock()
+	if now >= nav.nextPaint then
+		nav.nextPaint = now + 0.25
+		nav.title.Text = Shared.FLOORS[floor] and Shared.FLOORS[floor].name or ""
+		local cardRooms = gameState:GetAttribute("CardRooms") or ""
+		for id, bx in pairs(nav.boxes) do
+			local done = nav.isIn(cleared, id) and (bx.room.kind == "fight" or bx.room.kind == "boss")
+			local been = nav.visited[id]
+			-- (Cleared: bright and filled. Been in: mid. Not yet: dark, but its outline still shows the way.)
+			bx.frame.BackgroundColor3 = done and Color3.fromRGB(150, 120, 215) or been and Color3.fromRGB(95, 72, 150) or Color3.fromRGB(52, 40, 82)
+			bx.frame.BackgroundTransparency = done and 0 or been and 0.1 or 0.15
+			bx.stroke.Color = bx.room == here and GOLD or Color3.fromRGB(175, 140, 240)
+			bx.stroke.Transparency = bx.room == here and 0 or (been or done) and 0.15 or 0.35
+			bx.stroke.Thickness = bx.room == here and 2.5 or 1.5
+			if bx.room.kind == "boss" then
+				bx.mark.Text, bx.mark.TextColor3 = "☠", done and Color3.fromRGB(150, 140, 170) or RED
+			elseif nav.isIn(cardRooms, id) and not done then
+				bx.mark.Text, bx.mark.TextColor3 = "★", GOLD
+			else
+				bx.mark.Text = ""
+			end
+			bx.mark.TextSize = nav.big and 28 or 14
+		end
+	end
+	-- Dots for everyone in the run: you in gold and bigger.
+	local used = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		local r = p:GetAttribute("InRun") and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if r and Shared.floorAt(r.Position) == floor then
+			used += 1
+			local d = nav.dots[used]
+			if not d then
+				d = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, ZIndex = 5 }, nav.map)
+				round(d, 20)
+				nav.dots[used] = d
+			end
+			d.Visible = true
+			d.Position = nav.pos(r.Position.X, r.Position.Z)
+			local size = (p == player and 9 or 7) * (nav.big and 2 or 1)
+			d.Size = UDim2.fromOffset(size, size)
+			d.BackgroundColor3 = p == player and GOLD or p:GetAttribute("Down") and GHOST or WHITE
+		end
+	end
+	for i = used + 1, #nav.dots do nav.dots[i].Visible = false end
+	-- The arrow: only between fights (no enemies about, no cards to pick), from the room you're in or last were in.
+	local from = here or currentRoom
+	local link, target
+	if #enemyFolder:GetChildren() == 0 and not cards.open then link, target = nav.next(from, cleared) end
+	if not link then
+		nav.arrow.Visible = false
+		return
+	end
+	-- Head for this room's doorway into the corridor, then (once there) the far end of it.
+	local door = Shared.doorSpot(from, link.side)
+	if ((door - root.Position) * flat).Magnitude < 7 then door = Shared.doorSpot(link.to, link.otherSide) end
+	local me = camera:WorldToViewportPoint(root.Position)
+	local there = camera:WorldToViewportPoint(Vector3.new(door.X, root.Position.Y, door.Z))
+	local dir = Vector2.new(there.X - me.X, there.Y - me.Y)
+	if dir.Magnitude < 1 then
+		nav.arrow.Visible = false
+		return
+	end
+	dir = dir.Unit
+	local reach = 78 + math.sin(now * 5) * 6
+	nav.arrow.Visible = true
+	nav.arrow.Position = UDim2.fromOffset(me.X + dir.X * reach, me.Y + dir.Y * reach)
+	nav.arrowHead.Rotation = math.deg(math.atan2(dir.Y, dir.X)) + 90
+	nav.arrowName.Text = (gameState:GetAttribute("RoomName_" .. target.id) or target.name) .. (target.kind == "boss" and "  ☠" or "")
+end
+
 -- Lobby: portal labels, the daily board, moonlight, and watching a run ------------------------------
 lob.model = workspace:WaitForChild("Lobby")
 lob.hintRun = hud.hint.Text
@@ -4141,7 +4338,7 @@ RunService.RenderStepped:Connect(function(dt)
 			-- (A card room says so: clearing it deals everyone a card.)
 			local cardRoom = string.find("," .. (gameState:GetAttribute("CardRooms") or "") .. ",", "," .. room.id .. ",", 1, true)
 			if room.kind ~= "boss" then
-				hud.showToast((gameState:GetAttribute("RoomName_" .. room.id) or room.name) .. (cardRoom and "  ✦ clear it for a card" or ""),
+				hud.showToast((gameState:GetAttribute("RoomName_" .. room.id) or room.name) .. (cardRoom and "  ★ clear it for a card" or ""),
 					cardRoom and GOLD or Color3.fromRGB(200, 190, 220), cardRoom and 2.4 or 1.6)
 			end
 		end
@@ -4331,6 +4528,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	tip.update(inRun and root or nil)
 	tip.lobby(not inRun and root or nil)
+	nav.update(inRun and root or nil)
 
 	-- Torches and candles flicker.
 	local t = os.clock()

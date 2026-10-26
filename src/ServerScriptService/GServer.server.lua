@@ -2574,8 +2574,20 @@ function cards.deal(room, lucky)
 	fx("cardsdone")
 end
 
+-- Which fight and boss rooms are cleared, for the players' maps (GState Cleared).
+function tower.publishCleared()
+	local list = {}
+	for id, rs in pairs(rooms) do
+		local r = Shared.ROOM_BY_ID[id]
+		if rs.status == "cleared" and r and (r.kind == "fight" or r.kind == "boss") then table.insert(list, id) end
+	end
+	table.sort(list)
+	gameState:SetAttribute("Cleared", table.concat(list, ","))
+end
+
 local function clearRoom(room)
 	rooms[room.id].status = "cleared"
+	tower.publishCleared()
 	fx("clear", room.name)
 	-- Funnel steps go by floor: floor N's rooms are (N-1)*10 + 2 and up, its boss +8 and +9.
 	local cleared = 0
@@ -3234,6 +3246,7 @@ function killEnemy(e, possessed)
 		fx("clearbullets")
 		gameState:SetAttribute("BossName", "")
 		rooms[e.room.id].status = "cleared"
+		tower.publishCleared()
 		setDoors(e.room, false)
 		-- The top floor's boss wins the run; any other floor's raises stairs to the next (the phantom crew only
 		-- ever plays the Crypt).
@@ -3321,6 +3334,7 @@ function resetRun()
 		rooms[room.id] = { status = fights and "idle" or "cleared", wave = 0, spawning = false }
 		setDoors(room, false)
 	end
+	gameState:SetAttribute("Cleared", "")
 	-- Sealed rooms start shut, along with the doorway into them.
 	for _, room in ipairs(Shared.ROOMS) do
 		if room.lockedBy then

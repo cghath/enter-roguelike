@@ -85,7 +85,7 @@ Hub, then put their IDs in the table.
 | master | Untouchable | Defeat The Crypt Keeper unscathed, without taking a single hit in the fight. | Made |
 | buddy | Buddy System | Defeat The Crypt Keeper with a Roblox friend in your run. | Made |
 | streak | Night Owl | Beat the daily challenge 7 days in a row. | Made |
-| collector | Hall of Souls | Fill the whole Hall of Souls: possess every enemy, beat every boss, find every golden enemy and earn the Unscathed trophy. | **ID 0, needs making** |
+| collector | Hall of Souls | Fill the whole Hall of Souls: possess every enemy, beat every boss, find every golden enemy and earn the Unscathed trophy. | Made (1226372222953346) |
 | normal | Spire Conquered | Defeat The Eclipse at the top of the spire. | **ID 0, needs making** |
 | hard | Hard Conquered | Defeat The Eclipse on Hard. | **ID 0, needs making** |
 | nightmare | Nightmare Conquered | Defeat The Eclipse on Nightmare. | **ID 0, needs making** |

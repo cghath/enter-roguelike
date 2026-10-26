@@ -272,6 +272,16 @@ local function syncProfile(player)
 	if shop.refresh then shop.refresh(player) end
 end
 
+-- The player's settings (the ⚙ panel): only these four, in range, are kept, and saved with their progress.
+function shop.cleanPrefs(t)
+	if type(t) ~= "table" then return nil end
+	local function unit(v, default)
+		v = tonumber(v)
+		return v and v == v and math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1) or default
+	end
+	local q = tonumber(t.quality)
+	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true }
+end
 local saveProfile -- (below)
 local function loadProfile(player)
 	local p = { souls = 0, guns = {}, seen = {}, found = {}, loaded = false, dirty = false }
@@ -324,12 +334,14 @@ local function loadProfile(player)
 				p.streak = tonumber(data.streak) or 0
 				p.trail = type(data.trail) == "string" and data.trail or nil
 				p.possess = type(data.possess) == "string" and data.possess or nil
+				p.prefs = shop.cleanPrefs(data.prefs)
 			end
 		else
 			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
 		end
 	end
 	-- Only a save that loaded properly is ever written back, so a failed load can't wipe progress.
+	if p.prefs then player:SetAttribute("Prefs", game:GetService("HttpService"):JSONEncode(p.prefs)) end
 	p.ready = true -- (loaded, or given up on: a run server waits for this)
 	player:SetAttribute("SaveOff", not p.loaded)
 	syncProfile(player)
@@ -362,7 +374,7 @@ function saveProfile(player, final)
 			p.dirty = false
 			local release = p.final
 			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
-				trail = p.trail, possess = p.possess }
+				trail = p.trail, possess = p.possess, prefs = p.prefs }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)
@@ -4526,6 +4538,14 @@ function shop.checkPasses(player)
 		end)
 	end
 end
+remote("Prefs").OnServerEvent:Connect(function(player, t)
+	local p = profiles[player]
+	local clean = shop.cleanPrefs(t)
+	if not p or not clean then return end
+	p.prefs = clean
+	p.dirty = true
+	player:SetAttribute("Prefs", game:GetService("HttpService"):JSONEncode(clean))
+end)
 -- Equip one you own (or nil to take it off).
 shop.remote.OnServerEvent:Connect(function(player, slot, id)
 	local p = profiles[player]

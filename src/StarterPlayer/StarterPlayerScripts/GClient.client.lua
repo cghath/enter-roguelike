@@ -36,6 +36,22 @@ local function testSwitch(name)
 	return RunService:IsStudio() and workspace:GetAttribute(name) or nil
 end
 
+-- The player's own settings (the ⚙ panel, under Settings): music and sound-effect volume (0 to 1), effects quality
+-- (0 automatic, or 1 low, 2 medium, 3 high, held there) and calm (fewer screen flashes and less shaking). Every sound
+-- plays in one of two SoundGroups, so the volumes reach all of them.
+local prefs = { music = 1, sfx = 1, quality = 0, calm = false }
+prefs.effectsGroup = Instance.new("SoundGroup")
+prefs.effectsGroup.Name = "Effects"
+prefs.effectsGroup.Parent = game:GetService("SoundService")
+prefs.musicGroup = Instance.new("SoundGroup")
+prefs.musicGroup.Name = "Music"
+prefs.musicGroup.Parent = game:GetService("SoundService")
+function prefs.apply()
+	prefs.effectsGroup.Volume = prefs.sfx
+	prefs.musicGroup.Volume = prefs.music
+end
+prefs.apply() -- (a new SoundGroup starts at half volume)
+
 -- Effects on weaker devices. Most players are on phones, many of them cheap, so the game watches its own frame rate
 -- and picks an effects level: 3 is everything; 2 is lighter (fewer sparkles, casings and flying chunks, no halos round
 -- trail shots); 1 is lightest (no sparkles or flash lights, short trails, few casings and chunks). It drops a level
@@ -62,7 +78,7 @@ RunService.RenderStepped:Connect(function()
 	if now - perf.t < 1 then return end
 	local fps = perf.frames / (now - perf.t)
 	perf.frames, perf.t = 0, now
-	local held = tonumber(testSwitch("EnterTestPerf"))
+	local held = tonumber(testSwitch("EnterTestPerf")) or (prefs.quality > 0 and prefs.quality or nil)
 	if held then
 		perf.level = math.clamp(math.floor(held), 1, 3)
 		return
@@ -155,6 +171,7 @@ local function playSound(name, speed)
 	sound.SoundId = "rbxassetid://" .. s.id
 	sound.Volume = s.volume
 	sound.PlaybackSpeed = speed or s.speed or 1
+	sound.SoundGroup = prefs.effectsGroup
 	sound.Parent = SoundService
 	if s.solo and s.current and s.current.Parent then
 		local old = s.current
@@ -947,7 +964,7 @@ function cosmetic.possess(id, pos)
 			prev = nxt
 		end
 		local flash = cosmetic.bit(Vector3.one * 2, CFrame.new(base), WHITE, Enum.PartType.Ball)
-		if perf.level >= 2 then make("PointLight", { Color = Color3.fromRGB(190, 220, 255), Brightness = 6, Range = 30 }, flash) end
+		if perf.level >= 2 and not prefs.calm then make("PointLight", { Color = Color3.fromRGB(190, 220, 255), Brightness = 6, Range = 30 }, flash) end
 		cosmetic.fade(flash, 0.3, { Size = Vector3.one * 9 })
 		ring(base, 12, Color3.fromRGB(170, 210, 255), 0.4)
 		playSound("blank", 0.45)
@@ -1040,7 +1057,7 @@ function debris.puff(pos, p)
 			Lifetime = NumberRange.new(0.3, 0.75), Speed = NumberRange.new(18, 36), SpreadAngle = Vector2.new(180, 180), Acceleration = Vector3.new(0, -45, 0), Drag = 1.5,
 		}, holder):Emit(perf.n(p.sparks))
 	end
-	if p.flash and perf.level >= 2 then
+	if p.flash and perf.level >= 2 and not prefs.calm then
 		local light = make("PointLight", { Color = p.flash, Range = 20, Brightness = 4 }, holder)
 		TweenService:Create(light, TweenInfo.new(0.35), { Brightness = 0 }):Play()
 	end
@@ -1357,7 +1374,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		local who = Players:GetPlayerByUserId(a)
 		if who == player then
 			hud.showBanner("THE SHRINE ANSWERS", GOLD, 2.6, "A heart given up. Choose a blessing")
-			hud.flash.BackgroundTransparency = 0.6
+			hud.flash.BackgroundTransparency = prefs.calm and 0.92 or 0.6
 			TweenService:Create(hud.flash, TweenInfo.new(0.5), { BackgroundTransparency = 1 }):Play()
 		end
 		playSound("toll", 1.1)
@@ -1562,7 +1579,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		hud.showToast(a, b or RED, 1.4)
 		playSound("pickup")
 	elseif kind == "hurt" or kind == "bodyhit" then
-		hud.flash.BackgroundTransparency = kind == "hurt" and 0.55 or 0.8
+		hud.flash.BackgroundTransparency = prefs.calm and 0.9 or kind == "hurt" and 0.55 or 0.8
 		TweenService:Create(hud.flash, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
 		playSound("hurt", kind == "hurt" and 1.8 or 2.4)
 		shakeUntil = os.clock() + 0.2
@@ -3293,7 +3310,7 @@ function music.update()
 		TweenService:Create(old, TweenInfo.new(1.2), { Volume = 0 }):Play()
 		task.delay(1.3, function() old:Destroy() end)
 	end
-	music.sound = want and make("Sound", { Name = "Music", SoundId = "rbxassetid://" .. want.id, Volume = 0, Looped = true }, SoundService)
+	music.sound = want and make("Sound", { Name = "Music", SoundId = "rbxassetid://" .. want.id, Volume = 0, Looped = true, SoundGroup = prefs.musicGroup }, SoundService)
 	if music.sound then
 		music.sound:Play()
 		TweenService:Create(music.sound, TweenInfo.new(1.5), { Volume = want.volume }):Play()
@@ -3533,6 +3550,89 @@ function book.update()
 		book.refreshHall()
 	end
 end
+
+-- Settings ------------------------------------------------------------------------------------------------------
+-- The ⚙ button (above ♪): music and sound-effect volume, effects quality and calmer effects. Changes are sent to
+-- the server a moment after the last click, and saved with your progress (they come back in the Prefs attribute).
+prefs.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -124), Size = UDim2.new(0, 32, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "⚙", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
+round(prefs.button, 8)
+prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 300), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+round(prefs.panel, 14)
+make("UIStroke", { Color = GOLD, Thickness = 2 }, prefs.panel)
+make("UISizeConstraint", { MaxSize = Vector2.new(460, 300) }, prefs.panel)
+text(prefs.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.6, 0, 0, 30), Text = "SETTINGS", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+prefs.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, prefs.panel)
+round(prefs.close, 8)
+prefs.rows = {}
+-- One row: its name (and a note under it), what it's set to, and its buttons (each { label, function }).
+function prefs.row(order, name, note, buttons)
+	local y = 52 + (order - 1) * 60
+	text(prefs.panel, { Position = UDim2.new(0, 18, 0, y), Size = UDim2.new(0.5, -18, 0, 24), Text = name, Font = Enum.Font.GothamBlack, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+	if note then
+		text(prefs.panel, { Position = UDim2.new(0, 18, 0, y + 24), Size = UDim2.new(0.55, -18, 0, 16), Text = note, TextColor3 = Color3.fromRGB(170, 160, 190), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+	end
+	local value = text(prefs.panel, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18 - #buttons * 46, 0, y + 4), Size = UDim2.new(0, 110, 0, 26), Text = "", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, ZIndex = 41 })
+	for i, b in ipairs(buttons) do
+		local btn = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -18 - (#buttons - i) * 46, 0, y), Size = UDim2.new(0, 40, 0, 34), BackgroundColor3 = Color3.fromRGB(90, 70, 150), Text = b[1], Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, prefs.panel)
+		round(btn, 8)
+		btn.Activated:Connect(function()
+			b[2]()
+			prefs.apply()
+			prefs.refresh()
+			prefs.send()
+			playSound("pickup", 1.8)
+		end)
+	end
+	table.insert(prefs.rows, value)
+	return value
+end
+local function prefStep(key, by)
+	return function() prefs[key] = math.clamp(math.floor((prefs[key] + by) * 10 + 0.5) / 10, 0, 1) end
+end
+prefs.musicValue = prefs.row(1, "Music", nil, { { "−", prefStep("music", -0.1) }, { "+", prefStep("music", 0.1) } })
+prefs.sfxValue = prefs.row(2, "Sound effects", nil, { { "−", prefStep("sfx", -0.1) }, { "+", prefStep("sfx", 0.1) } })
+prefs.qualityValue = prefs.row(3, "Effects", "Auto lightens them when frames drop", { { ">", function() prefs.quality = (prefs.quality + 1) % 4 end } })
+prefs.calmValue = prefs.row(4, "Calmer effects", "Fewer screen flashes, less shaking", { { ">", function() prefs.calm = not prefs.calm end } })
+function prefs.refresh()
+	prefs.musicValue.Text = math.floor(prefs.music * 100 + 0.5) .. "%"
+	prefs.sfxValue.Text = math.floor(prefs.sfx * 100 + 0.5) .. "%"
+	prefs.qualityValue.Text = ({ [0] = "AUTO", "LOW", "MEDIUM", "HIGH" })[prefs.quality]
+	prefs.calmValue.Text = prefs.calm and "ON" or "OFF"
+end
+-- Off to the server once the clicking stops.
+function prefs.send()
+	prefs.sendAt = os.clock()
+	task.delay(0.8, function()
+		if os.clock() - prefs.sendAt < 0.75 then return end
+		remotes:WaitForChild("Prefs"):FireServer({ music = prefs.music, sfx = prefs.sfx, quality = prefs.quality, calm = prefs.calm })
+	end)
+end
+-- The saved settings, when your progress loads.
+function prefs.load()
+	local ok, saved = pcall(function() return game:GetService("HttpService"):JSONDecode(player:GetAttribute("Prefs") or "") end)
+	if not ok or type(saved) ~= "table" then return end
+	prefs.music = tonumber(saved.music) or prefs.music
+	prefs.sfx = tonumber(saved.sfx) or prefs.sfx
+	prefs.quality = tonumber(saved.quality) or prefs.quality
+	prefs.calm = saved.calm == true
+	prefs.apply()
+	prefs.refresh()
+end
+player:GetAttributeChangedSignal("Prefs"):Connect(function()
+	if not prefs.panel.Visible then prefs.load() end -- (not while you're changing them)
+end)
+prefs.load()
+prefs.refresh()
+function prefs.toggle(on)
+	prefs.panel.Visible = on
+	if on then
+		book.toggle(false)
+		wardrobe.toggle(false)
+		prefs.refresh()
+	end
+end
+prefs.button.Activated:Connect(function() prefs.toggle(not prefs.panel.Visible) playSound("pickup", 1.8) end)
+prefs.close.Activated:Connect(function() prefs.toggle(false) end)
 
 -- Possession tip ----------------------------------------------------------------------------------
 -- Until you've possessed something, a tip explains it at the first fight, then an arrow points at the first
@@ -4298,7 +4398,7 @@ RunService.RenderStepped:Connect(function(dt)
 		-- Jump straight there after a big move (lobby to dungeon, or starting to watch).
 		if camFocus and (camFocus - target).Magnitude > 60 then camFocus = target end
 		camFocus = camFocus and camFocus:Lerp(target, math.min(1, dt * 8)) or target
-		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 1.2 or Vector3.zero
+		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * (prefs.calm and 0.4 or 1.2) or Vector3.zero
 		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
 		lob.setLighting(Shared.inLobby(camFocus))
 

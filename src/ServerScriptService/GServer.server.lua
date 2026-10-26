@@ -199,6 +199,52 @@ local function runStep(player, step, name)
 	pcall(function() AnalyticsService:LogFunnelStepEvent(player, "Run", runFunnelId .. player.UserId, step, name) end)
 end
 
+-- More for the Creator Hub's Analytics: progression (each floor started, cleared or failed, by difficulty), the
+-- souls economy (each run's souls in, a wipe's half out, the daily's reward, and what's bought at the Forge and the
+-- merchant), and custom events: how each run ends and how long it took, how long a new player takes to start their
+-- first run, and which cards and starting guns get picked. Up to three custom fields go with each (Roblox's
+-- CustomField01 to 03). All of it is best effort: a failed call is ignored.
+local stats = { joined = {}, started = {}, result = "left" }
+function stats.fields(a, b, c)
+	local f = {}
+	pcall(function()
+		local keys = Enum.AnalyticsCustomFieldKeys
+		if a ~= nil then f[keys.CustomField01.Name] = tostring(a) end
+		if b ~= nil then f[keys.CustomField02.Name] = tostring(b) end
+		if c ~= nil then f[keys.CustomField03.Name] = tostring(c) end
+	end)
+	return f
+end
+function stats.custom(player, name, value, a, b, c)
+	pcall(function() AnalyticsService:LogCustomEvent(player, name, value or 1, stats.fields(a, b, c)) end)
+end
+-- The run's difficulty and mode, for the fields.
+function stats.runFields()
+	return Shared.DIFFICULTY[tower.tier] and Shared.DIFFICULTY[tower.tier].id or "normal", runMode
+end
+function stats.floor(player, status, floor)
+	local tier, mode = stats.runFields()
+	local name = Shared.FLOORS[floor] and Shared.FLOORS[floor].name or ("Floor " .. floor)
+	pcall(function()
+		local fields = stats.fields(tier, mode)
+		if status == "start" then
+			AnalyticsService:LogProgressionStartEvent(player, "Spire", floor, name, fields)
+		elseif status == "complete" then
+			AnalyticsService:LogProgressionCompleteEvent(player, "Spire", floor, name, fields)
+		else
+			AnalyticsService:LogProgressionFailEvent(player, "Spire", floor, name, fields)
+		end
+	end)
+end
+-- Souls in (source) or out (sink); what is a short name for where they came from or went.
+function stats.souls(player, source, amount, balance, what, inShop)
+	if not amount or amount <= 0 then return end
+	pcall(function()
+		AnalyticsService:LogEconomyEvent(player, source and Enum.AnalyticsEconomyFlowType.Source or Enum.AnalyticsEconomyFlowType.Sink, "Souls",
+			amount, balance or 0, (inShop and Enum.AnalyticsEconomyTransactionType.Shop or Enum.AnalyticsEconomyTransactionType.Gameplay).Name, what)
+	end)
+end
+
 -- Where a bullet is age seconds after it was fired (curving bullets have a turn rate w).
 local function bulletAt(b, age)
 	local x, z = Shared.bulletPos(b.x, b.z, b.vx, b.vz, b.w, age)
@@ -2540,6 +2586,7 @@ function cards.take(player, index)
 	if not id then return end
 	cards.hands[player] = nil
 	cards.effects[id](player)
+	stats.custom(player, "CardPick", 1, id, Shared.CARD_BY_ID[id] and Shared.CARD_BY_ID[id].rarity, tower.floor)
 	local list = player:GetAttribute("Cards") or ""
 	player:SetAttribute("Cards", list == "" and id or list .. "," .. id)
 	setWalk(player)
@@ -2795,6 +2842,7 @@ function tower.landing()
 	tower.floor, tower.deadline, tower.climbed = f, nil, {}
 	gameState:SetAttribute("Floor", f)
 	local room = Shared.floorRoom(f, "start")
+	for _, p in ipairs(runners()) do stats.floor(p, "start", f) end
 	for _, p in ipairs(runners()) do
 		if p:GetAttribute("Down") then revive(p) end
 		p:SetAttribute("HP", math.min(p:GetAttribute("MaxHP"), p:GetAttribute("HP") + Shared.LANDING_HEAL))
@@ -2890,6 +2938,7 @@ function tower.buy(p, item)
 		return
 	end
 	prof.souls -= item.cost
+	stats.souls(p, false, item.cost, prof.souls, item.id, true)
 	prof.dirty = true
 	syncProfile(p)
 	task.spawn(saveProfile, p)
@@ -3223,6 +3272,7 @@ local function payDaily()
 				if prof.streak >= 7 then awardBadge(p, "streak") end
 				local bonus = Shared.dailyReward(prof.streak)
 				addSouls(p, bonus)
+				stats.souls(p, true, bonus, prof.souls, "Daily")
 				syncProfile(p)
 				FxRemote:FireClient(p, "dailydone", bonus, prof.streak)
 				task.spawn(saveProfile, p)
@@ -3283,6 +3333,8 @@ function killEnemy(e, possessed)
 			if top then FxRemote:FireClient(p, "runsouls", runSouls[p] or 0) end
 			if top and runMode == "normal" then tower.conquer(p) end
 			runStep(p, (floor - 1) * 10 + 9, "Beat " .. e.def.name)
+			stats.floor(p, "complete", floor)
+			if top then stats.result = "win" end
 			if floor > 1 then continue end -- (the badges below are for the Crypt's Keeper)
 			awardBadge(p, "keeper")
 			onboardingStep(p, 6)
@@ -3406,9 +3458,13 @@ local function startRun(mode, group, tier)
 	tower.tier = mode == "normal" and (tier or gameState:GetAttribute("Tier") or 1) or 1
 	gameState:SetAttribute("RunTier", tower.tier)
 	runFunnelId = game:GetService("HttpService"):GenerateGUID(false)
+	stats.result = "left" -- (until it's won or wiped)
 	for _, p in ipairs(group) do
 		onboardingStep(p, 2)
 		runStep(p, 1, "Run started")
+		stats.started[p] = os.clock()
+		stats.floor(p, "start", 1)
+		stats.custom(p, "RunGun", 1, p:GetAttribute("Gun") or "pistol", stats.runFields())
 		-- (Been down at least once: the lobby's start-here guide is done for them. No Bestiary entry, no toast.)
 		local prof = profiles[p]
 		if prof and not prof.seen.ran then
@@ -3434,6 +3490,13 @@ function endRun()
 	runActive = false
 	stopPhantoms()
 	local group = runners()
+	if runMode ~= "phantom" then
+		for _, p in ipairs(group) do
+			stats.custom(p, "RunEnd", math.floor(os.clock() - (stats.started[p] or os.clock())), stats.result, tower.floor, (stats.runFields()))
+			stats.souls(p, true, runSouls[p], profiles[p] and profiles[p].souls, "Run")
+			stats.started[p] = nil
+		end
+	end
 	runMode, daily = "normal", nil
 	for _, p in ipairs(group) do
 		p:SetAttribute("InRun", false)
@@ -3465,6 +3528,12 @@ function party.teleports()
 end
 -- A portal's group: off to a run server of their own, or, if that can't be done, down into this one's dungeon.
 function party.go(mode, group)
+	for _, p in ipairs(group) do
+		local prof = profiles[p]
+		if prof and prof.loaded and not prof.seen.ran and stats.joined[p] then
+			stats.custom(p, "FirstRunSeconds", math.floor(os.clock() - stats.joined[p]))
+		end
+	end
 	local tier = mode == "normal" and (gameState:GetAttribute("Tier") or 1) or 1
 	local function here()
 		local left = {}
@@ -3837,9 +3906,12 @@ local function checkRooms()
 			runOver = true
 			fx("runover")
 			-- A wipe costs half the souls picked up this run (beating the top floor keeps them all).
+			stats.result = "wipe"
 			for _, p in ipairs(players) do
 				local lost = math.floor((runSouls[p] or 0) / 2)
 				local prof = profiles[p]
+				stats.floor(p, "fail", tower.floor)
+				stats.souls(p, false, lost, prof and math.max(0, prof.souls - lost), "Wipe")
 				if prof and lost > 0 then
 					prof.souls = math.max(0, prof.souls - lost)
 					prof.dirty = true
@@ -4591,6 +4663,7 @@ Players.PlayerAdded:Connect(function(player)
 	if RunService:IsStudio() or DEV_USERS[player.UserId] or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then player:SetAttribute("Dev", true) end
 	info[player] = { lastShot = 0, invulnUntil = 0, rollUntil = 0, rollHits = {}, lastBlank = 0 }
 	onboardingStep(player, 1)
+	stats.joined[player] = os.clock()
 	player:GetAttributeChangedSignal("Gun"):Connect(function()
 		-- A new gun starts fresh: the Two-Faced Revolver weeping, the Heartbeat Revolver's count at nothing.
 		player:SetAttribute("TrickForm", nil)
@@ -4611,6 +4684,7 @@ Players.PlayerAdded:Connect(function(player)
 end)
 
 Players.PlayerRemoving:Connect(function(player)
+	stats.joined[player], stats.started[player] = nil, nil
 	info[player] = nil
 	watching[player] = nil
 	onboarded[player] = nil
@@ -4711,6 +4785,7 @@ local function buildForge()
 				FxRemote:FireClient(player, "notenough", item.cost - p.souls)
 			else
 				p.souls -= item.cost
+				stats.souls(player, false, item.cost, p.souls, item.id, true)
 				p.guns[item.id] = true
 				p.dirty = true
 				syncProfile(player)

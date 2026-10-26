@@ -75,8 +75,7 @@ once every 3 months**, and Roblox may change a genre it thinks is wrong.
 
 ## 4. Badges
 
-From `BADGES` and `awardBadge(` in `GServer.server.lua`. Badges with ID 0 don't exist yet. Create them in the Creator
-Hub, then put their IDs in the table.
+From `BADGES` and `awardBadge(` in `GServer.server.lua`. All nine badges exist and are hooked up (2026-10-26).
 
 | Key | Name | Description (paste this) | Status |
 | --- | --- | --- | --- |
@@ -86,9 +85,9 @@ Hub, then put their IDs in the table.
 | buddy | Buddy System | Defeat The Crypt Keeper with a Roblox friend in your run. | Made |
 | streak | Night Owl | Beat the daily challenge 7 days in a row. | Made |
 | collector | Hall of Souls | Fill the whole Hall of Souls: possess every enemy, beat every boss, find every golden enemy and earn the Unscathed trophy. | Made (1226372222953346) |
-| normal | Spire Conquered | Defeat The Eclipse at the top of the spire. | **ID 0, needs making** |
-| hard | Hard Conquered | Defeat The Eclipse on Hard. | **ID 0, needs making** |
-| nightmare | Nightmare Conquered | Defeat The Eclipse on Nightmare. | **ID 0, needs making** |
+| normal | Spire Conquered | Defeat The Eclipse at the top of the spire. | Made (2717658315279017) |
+| hard | Hard Conquered | Defeat The Eclipse on Hard. | Made (422135488993286) |
+| nightmare | Nightmare Conquered | Defeat The Eclipse on Nightmare. | Made (3894415564082485) |
 
 "Untouchable" is about beating the Keeper unscathed. Never use the old "Master Round" wording (a Gungeon term). The
 `master` key in the code is fine, since players never see it.

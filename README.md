@@ -52,6 +52,7 @@ src/
   ServerStorage/Builders/Observatory.lua              builds floor 3's map in Edit mode (not used in play)
   ServerStorage/Builders/Rock.lua                     fills the space round floors 1 and 2 with rock (Edit mode)
   ServerStorage/Builders/CryptDressing.lua            dresses floor 1: candles, tiles, moss, rugs, cobwebs (Edit mode)
+  ServerStorage/Builders/Candles.lua                  gives every other candle and flame the same look (Edit mode)
   ServerStorage/Builders/Doors.lua                    turns every door into a portcullis (Edit mode)
   ServerStorage/Builders/Atmosphere.lua               light pools on floors 2 and 3, the colour grade (Edit mode)
   ServerStorage/Builders/Lobby.lua                    the lobby's forest, hills, moon, portal and mausoleum dressing
@@ -131,8 +132,8 @@ To restore, drag a `.rbxm` into Studio (or use Import) and move its contents bac
   top (if that part loads earlier) or reads `G.name` when it runs (if it loads later).
 - To rebuild a floor's map after changing its rooms in `GShared`, run its builder in Edit mode:
   `loadstring(game.ServerStorage.Builders.Observatory.Source)().build()`. Then run the ones that dress the maps,
-  in this order, since a floor builder makes its doors and rooms afresh: Rock, CryptDressing (floor 1), Doors,
-  Atmosphere. Each deletes what it built before, so any of them can be run again. Then save the place.
+  in this order, since a floor builder makes its doors and rooms afresh: Rock, CryptDressing (floor 1), Candles,
+  Doors, Atmosphere. Each deletes what it built before, so any of them can be run again. Then save the place.
 - In Studio playtests, the red DEV button and the Dev remote help: `gun` (any gun), `god`, `boss` (to this floor's
   boss door), `floor` (jump the run to floor N's landing) and `killall`.
 

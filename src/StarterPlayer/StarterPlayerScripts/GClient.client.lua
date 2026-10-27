@@ -438,8 +438,9 @@ do
 			{ "block", V(0.45, 0.25, 0.45), C(225, 255, 245), 0, A(0, 45, 0) },
 			{ "block", V(0.8, 0.12, 0.8), C(90, 255, 215), 0.4, A(0, 45, 0) },
 		}, trail = { w = 0.4, life = 0.1, C(150, 255, 230), C(40, 200, 170) } },
-		-- Heartbeat Revolver: drops of blood, until four beats in a row turn them into hearts (below).
-		rad = { r = 0.4, bits = {
+		-- Heartbeat Revolver: drops of blood, wobbling as they fly, until four beats in a row turn them into hearts
+		-- (below). Each one splats where it ends (bulletLook.splat).
+		rad = { r = 0.4, sway = 0.04, bits = {
 			{ "ball", V(0.5, 0.5, 0.5), C(255, 50, 80), 0, N(0, 0, -0.05) },
 			{ "egg", V(0.32, 0.32, 0.75), C(255, 50, 80), 0, N(0, 0, 0.32) },
 			{ "ball", V(0.14, 0.14, 0.14), C(255, 230, 235), 0, N(-0.1, 0.18, -0.12) },
@@ -585,6 +586,14 @@ do
 		{ "ball", V(0.16, 0.16, 0.1), C(255, 235, 240), 0, N(-0.24, 0.2, -0.26) },
 		{ "ball", V(1.5, 1.5, 0.4), C(255, 90, 120), 0.75 },
 	}, trail = { w = 0.6, life = 0.14, C(255, 60, 90), C(120, 0, 30) } }
+	-- Eight beats in a row: a bigger, white-hot heart that throws off sparks and leaves a long streak.
+	bulletLook.styles.rad.cool.hot = { r = 0.56, show = 2.6, faceCam = true, bits = {
+		{ "ball", V(0.62, 0.62, 0.5), C(255, 70, 110), 0, N(-0.2, 0.13, 0) },
+		{ "ball", V(0.62, 0.62, 0.5), C(255, 70, 110), 0, N(0.2, 0.13, 0) },
+		{ "block", V(0.58, 0.58, 0.45), C(255, 70, 110), 0, N(0, -0.1, 0) * A(0, 0, 45) },
+		{ "ball", V(0.34, 0.34, 0.2), C(255, 225, 235), 0, N(0, 0.04, -0.2) },
+		{ "ball", V(1.8, 1.8, 0.4), C(255, 120, 170), 0.7 },
+	}, sparkle = { color = C(255, 150, 190), rate = 16 }, trail = { w = 0.8, life = 0.24, C(255, 120, 160), C(150, 0, 40) } }
 	-- The Crow Caller's crow: two-part wings with fanned feathers that flap from the shoulder (wing = side, hinge =
 	-- the shoulder; the outer half and feathers also bend at the elbow by amp - 1 times as much), a tail fan, a crest
 	-- and glowing eyes.
@@ -776,6 +785,43 @@ function bulletLook.drop(b)
 	table.insert(pool, b.part)
 end
 
+-- A Heartbeat Revolver shot splats where it ends: a dark red pool on the floor with a few drops round it, bigger for a
+-- heart, fading away (30 at most at once, fewer on a lower effects level).
+bulletLook.splats = {}
+function bulletLook.splat(pos, big)
+	local most = perf.n(30, 0.5, 0.2)
+	if most < 1 then return end
+	while #bulletLook.splats >= most do
+		local old = table.remove(bulletLook.splats, 1)
+		old:Destroy()
+	end
+	local model = Instance.new("Model")
+	local size = (big and 1.6 or 1) * (0.8 + math.random() * 0.4)
+	local function drop(x, z, d, color)
+		make("Part", {
+			Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.06, d, d), CFrame = CFrame.new(x, 0.23, z) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = color, Material = Enum.Material.SmoothPlastic, Transparency = 0.1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+		}, model)
+	end
+	drop(pos.X, pos.Z, size, Color3.fromRGB(120, 6, 28))
+	drop(pos.X, pos.Z, size * 0.55, Color3.fromRGB(165, 14, 40))
+	for _ = 1, perf.level >= 2 and 3 or 0 do
+		local a, r = math.random() * math.pi * 2, size * (0.55 + math.random() * 0.4)
+		drop(pos.X + math.cos(a) * r, pos.Z + math.sin(a) * r, size * (0.15 + math.random() * 0.15), Color3.fromRGB(130, 8, 30))
+	end
+	model.Parent = bulletFolder
+	table.insert(bulletLook.splats, model)
+	task.delay(1.2, function()
+		if not model.Parent then return end
+		for _, p in ipairs(model:GetChildren()) do TweenService:Create(p, TweenInfo.new(0.8), { Transparency = 1 }):Play() end
+		task.delay(0.85, function()
+			local k = table.find(bulletLook.splats, model)
+			if k then table.remove(bulletLook.splats, k) end
+			model:Destroy()
+		end)
+	end)
+end
+
 -- Where a bullet's look goes this frame: pointing where it's heading, spinning or tumbling if it does.
 function bulletLook.place(b, x, z, now)
 	local style = b.style
@@ -861,7 +907,8 @@ local function addBullet(b)
 	local style = b.kind and bulletLook.styles[b.kind]
 	if style then
 		if style.charged and b.radius >= style.r * 1.8 then style = style.charged end
-		if style.cool and b.owner and (b.owner:GetAttribute("RadLevel") or 0) >= 4 then style = style.cool end
+		local level = style.cool and b.owner and b.owner:GetAttribute("RadLevel") or 0
+		if level >= 4 then style = level >= 8 and style.cool.hot or style.cool end
 		-- The shooter's trail, on gun shots (not a possessed body's, and never the Crow Caller's birds).
 		-- A gun shot starts level with the shooter's gun and drops to the bullets' height in its first moment.
 		local held = b.owner and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and b.owner.Character and b.owner.Character:FindFirstChild("HeldGun")
@@ -920,6 +967,7 @@ local function removeBullet(b)
 	if b.own then
 		b.part:Destroy()
 	elseif b.style then
+		if b.kind == "rad" then bulletLook.splat(b.part.Position, b.style.faceCam) end
 		bulletLook.drop(b)
 	else
 		b.part.CFrame = CFrame.new(0, -500, 0)
@@ -2418,6 +2466,7 @@ function gunFx.shot(p, attack, charge)
 	if not model or not attack.gun then return end
 	local s = gunFx.get(p)
 	s.kick = math.min(1.6, s.kick + (attack.kick or 0.5) * (1 + 2 * (charge or 0)))
+	if attack.active then s.squeeze = os.clock() end -- (the Heartbeat Revolver's heart squeezes out each shot)
 	local part, forward = gunFx.muzzle(model)
 	if not part then return end
 	local size = 0.7 + (charge or 0) * 1.2
@@ -2467,6 +2516,95 @@ function gunFx.flourish(p)
 	s.flourish, s.glow = os.clock(), true
 end
 
+-- The Heartbeat Revolver's heart (its gun mesh's Heart attribute says where it sits, as a share of the mesh's size
+-- from its middle). It beats lub-dub, faster with each beat in a row (60 a minute up to 140), squeezes with every
+-- shot and pumps hard on a beat hit (a pink ring and spray for everyone to see). A miss, or a reload left to finish
+-- by itself, flatlines it: it stops, goes grey and the gun droops for a moment. While it reloads, the gun tips over
+-- on its side to open, and the heart glows bright the whole time the bar is inside the beat (with a thump on your
+-- own screen as it gets there). Returns how far it's swelled (pulse, 0 to about 1.5), its roll and its droop.
+local HEART_RED, HEART_BRIGHT, HEART_GREY = Color3.fromRGB(255, 50, 90), Color3.fromRGB(255, 140, 210), Color3.fromRGB(130, 130, 140)
+function gunFx.beat(p, s, model, k, now, dt)
+	local level = p:GetAttribute("RadLevel") or 0
+	if s.beatModel ~= model then s.beatModel, s.radLevel = model, nil end -- (a new gun in hand: nothing to compare with yet)
+	if s.radLevel and level > s.radLevel then
+		s.beatHit, s.flat = now, nil
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if root then
+			ring(root.Position, 4.5, HEART_BRIGHT, 0.35)
+			burst(root.Position + Vector3.new(0, 1, 0), HEART_RED, perf.level >= 2 and 8 or 3, 0.3)
+		end
+	elseif s.radLevel and level == 0 and s.radLevel > 0 and s.radLevel < Shared.RAD.max then
+		s.flat = now -- (a run of max beats starting over isn't a flatline)
+	end
+	s.radLevel = level
+	s.beatPhase = ((s.beatPhase or 0) + dt * (60 + 10 * math.min(level, 8)) / 60) % 1
+	local function bump(at) return math.exp(-((s.beatPhase - at) / 0.045) ^ 2) end
+	local stopped = s.flat ~= nil and now - s.flat < 1.4
+	local pulse = stopped and 0 or math.max(bump(0.05), 0.6 * bump(0.24))
+	if s.squeeze then pulse = math.max(pulse, 0.7 * math.exp(-(now - s.squeeze) / 0.07)) end
+	if s.beatHit then pulse = math.max(pulse, 1.5 * math.exp(-(now - s.beatHit) / 0.18)) end
+	local tip, inMark = 0, false
+	if k then
+		local m = Shared.RAD.mark
+		local open = math.clamp(math.min(k, 1 - k) / 0.18, 0, 1)
+		tip = 1.1 * open * open * (3 - 2 * open)
+		inMark = k >= m[1] and k <= m[2] and not (p == player and ammo.markHit == false)
+		if inMark then
+			pulse = math.max(pulse, 0.9)
+			if p == player and not s.cued then
+				s.cued = true
+				playSound("thump", 1.25)
+			end
+		end
+	else
+		s.cued = nil
+	end
+	gunFx.heartGlow(s, model, pulse, stopped and HEART_GREY or inMark and HEART_BRIGHT or HEART_RED)
+	return { pulse = pulse, tip = tip, droop = s.flat and 0.5 * math.exp(-(now - s.flat) / 0.5) or 0 }
+end
+
+-- The glow over the heart: two lobes and a point lying flat, so from above it's a heart, swelling with pulse.
+function gunFx.heartGlow(s, model, pulse, color)
+	local body = model:FindFirstChild("Body")
+	local at = body and body:GetAttribute("Heart")
+	if typeof(at) ~= "Vector3" then return end
+	local h = s.heart
+	if not h or h.model ~= model or not h.parts[1].Parent then
+		if h then gunFx.dropHeart(s, true) end
+		h = { model = model, parts = {} }
+		for i = 1, 3 do
+			local part = make("Part", { Name = "HeartGlow", Material = Enum.Material.Neon, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, model)
+			if i < 3 then make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, part) end
+			h.parts[i] = part
+		end
+		s.heart = h
+	end
+	local w, tall = body.Size.X, body.Size.Y * 0.3
+	local grow = 1.06 + 0.2 * pulse
+	local cf = body.CFrame * CFrame.new(at * body.Size)
+	local seen = body.Transparency < 0.5 and body.LocalTransparencyModifier < 0.5
+	local fade = seen and math.clamp(0.9 - 0.45 * pulse, 0.25, 0.9) or 1
+	for i, part in ipairs(h.parts) do
+		if i < 3 then
+			part.Size = Vector3.new(w * 0.52, tall, w * 0.52) * grow
+			part.CFrame = cf * CFrame.new((i == 1 and -1 or 1) * w * 0.2 * grow, 0, w * 0.1 * grow)
+		else
+			part.Size = Vector3.new(w * 0.46, tall * 0.9, w * 0.46) * grow
+			part.CFrame = cf * CFrame.new(0, 0, -w * 0.12 * grow) * CFrame.Angles(0, math.rad(45), 0)
+		end
+		part.Color, part.Transparency = color, fade
+	end
+end
+
+-- Takes the heart's glow away (it's no longer in hand). keepCount: it's only being remade, so the beat count stays.
+function gunFx.dropHeart(s, keepCount)
+	if s.heart then
+		for _, part in ipairs(s.heart.parts) do part:Destroy() end
+		s.heart = nil
+	end
+	if not keepCount then s.radLevel, s.flat, s.beatHit = nil, nil, nil end
+end
+
 -- Every frame: bends each held gun's welds for its kick, reload flip and pickup twirl.
 function gunFx.update(dt)
 	local now, serverNow = os.clock(), workspace:GetServerTimeNow()
@@ -2484,7 +2622,15 @@ function gunFx.update(dt)
 				if e and len and serverNow < e then k = 1 - (e - serverNow) / len end
 			end
 			local spin = k and -2 * math.pi * (k * k * (3 - 2 * k)) or 0
-			local yaw, lift = 0, 0
+			local yaw, lift, tip, droop = 0, 0, 0, 0
+			local beat = p:GetAttribute("Gun") == "rad" and gunFx.beat(p, s, model, k, now, dt)
+			if beat then
+				-- (The Heartbeat Revolver doesn't flip: it tips over on its side to open, and back.)
+				spin, tip, droop = 0, beat.tip, beat.droop
+				lift += 0.03 * beat.pulse
+			elseif s.heart or s.radLevel then
+				gunFx.dropHeart(s)
+			end
 			if s.flourish then
 				local f = (now - s.flourish) / 0.8
 				if f >= 1 then
@@ -2501,13 +2647,13 @@ function gunFx.update(dt)
 				end
 			end
 			local hidden = gunFx.out[p] == true
-			local moving = s.kick > 0.01 or spin ~= 0 or yaw ~= 0
+			local moving = s.kick > 0.01 or spin ~= 0 or yaw ~= 0 or beat ~= false
 			if moving or s.moving or hidden ~= (s.hidden or false) or s.model ~= model then
 				s.moving, s.hidden, s.model = moving, hidden, model
 				local _, g = gunFx.frame(model)
 				if g then
 					-- (Once it's still again it goes exactly back to rest.)
-					local bend = moving and g * CFrame.new(0, lift + 0.05 * s.kick, 0.4 * s.kick) * CFrame.Angles(0.35 * s.kick + spin, yaw, 0) * g:Inverse() or CFrame.identity
+					local bend = moving and g * CFrame.new(0, lift + 0.05 * s.kick, 0.4 * s.kick) * CFrame.Angles(0.35 * s.kick + spin - droop, yaw, tip) * g:Inverse() or CFrame.identity
 					for _, part in ipairs(model:GetChildren()) do
 						local weld = part:FindFirstChildOfClass("Weld")
 						if weld then

@@ -58,8 +58,9 @@ def typecheck():
         m = re.match(r"^(.*?)(?: \[[^\]]*\])?\(\d+,\d+\): (.*)$", line.strip())
         if m:
             file = os.path.relpath(os.path.abspath(m.group(1)), ROOT).replace("\\", "/")
-            # A table's type lists all its fields, which changes whenever one is added, so it's shortened to {...}.
-            found[(file, re.sub(r"'\{\|.*?\|\}'", "'{...}'", m.group(2)))] += 1
+            # A table's type lists all its fields, which changes whenever one is added, so it's shortened to {...}
+            # (a long one comes cut off, ending in *TRUNCATED*).
+            found[(file, re.sub(r"'\{\|.*?(\|\}|\*TRUNCATED\*)'", "'{...}'", m.group(2)))] += 1
     return found
 
 if os.path.exists(LSP) and os.path.exists(ROJO):

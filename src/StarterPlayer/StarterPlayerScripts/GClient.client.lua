@@ -409,11 +409,12 @@ do
 			{ "ball", V(0.22, 0.22, 0.22), C(120, 255, 160), 0, N(0.22, 0, 0.6) },
 			{ "ball", V(0.15, 0.15, 0.15), C(120, 255, 160), 0, N(-0.18, 0, 0.85) },
 		}, trail = { w = 0.5, life = 0.1, z = 0.4, C(140, 255, 170), C(40, 200, 90) } },
-		-- Bone Buster: shards of bone, tumbling.
-		buster = { r = 0.45, tumble = 14, bits = {
-			{ "block", V(0.32, 0.22, 0.85), C(238, 228, 200) },
-			{ "block", V(0.26, 0.2, 0.4), C(222, 208, 172), 0, N(0.1, 0, -0.45) * A(0, 35, 0) },
-		}, trail = { w = 0.3, life = 0.07, C(240, 230, 205), C(200, 180, 140) } },
+		-- Bone Buster: shards of bone, tumbling slowly enough to make out. Solid bone, not glowing: a glow washed out
+		-- their shapes. (The room lights show them.)
+		buster = { r = 0.45, tumble = 7, bits = {
+			{ "block", V(0.32, 0.22, 0.85), C(252, 246, 226), 0, nil, plain },
+			{ "block", V(0.26, 0.2, 0.4), C(214, 198, 162), 0, N(0.1, 0, -0.45) * A(0, 35, 0), plain },
+		}, trail = { w = 0.25, life = 0.06, fade = 0.55, C(240, 230, 205), C(200, 180, 140) } },
 		-- Lance: a long purple ghost spear with a white point.
 		lance = { r = 0.6, show = 2, bits = {
 			{ "egg", V(0.3, 0.3, 3), C(215, 170, 255) },
@@ -591,17 +592,17 @@ do
 	-- (variants). They break into chips where they land (bulletLook.splat).
 	do
 		local buster = bulletLook.styles.buster
-		local ivory, old = C(238, 228, 200), C(222, 208, 172)
-		local tooth = { r = 0.45, tumble = 11, bits = {
-			{ "egg", V(0.32, 0.28, 0.5), ivory },
-			{ "block", V(0.1, 0.1, 0.32), old, 0, N(0.07, 0, 0.3) * A(0, 10, 0) },
-			{ "block", V(0.1, 0.1, 0.32), old, 0, N(-0.07, 0, 0.3) * A(0, -10, 0) },
+		local ivory, old = C(252, 246, 226), C(214, 198, 162)
+		local tooth = { r = 0.45, tumble = 6, bits = {
+			{ "egg", V(0.32, 0.28, 0.5), ivory, 0, nil, plain },
+			{ "block", V(0.1, 0.1, 0.32), old, 0, N(0.07, 0, 0.3) * A(0, 10, 0), plain },
+			{ "block", V(0.1, 0.1, 0.32), old, 0, N(-0.07, 0, 0.3) * A(0, -10, 0), plain },
 		}, trail = buster.trail }
-		local knuckle = { r = 0.45, tumble = 13, bits = {
-			{ "cyl", V(0.6, 0.14, 0.14), ivory, 0, along },
+		local knuckle = { r = 0.45, spin = 5, bits = {
+			{ "cyl", V(0.6, 0.14, 0.14), ivory, 0, along, plain },
 		}, trail = buster.trail }
 		for _, x in ipairs({ -0.06, 0.06 }) do
-			for _, z in ipairs({ -0.3, 0.3 }) do table.insert(knuckle.bits, { "ball", V(0.22, 0.22, 0.22), ivory, 0, N(x, 0, z) }) end
+			for _, z in ipairs({ -0.3, 0.3 }) do table.insert(knuckle.bits, { "ball", V(0.22, 0.22, 0.22), old, 0, N(x, 0, z), plain }) end
 		end
 		buster.variants = { buster, tooth, knuckle }
 	end

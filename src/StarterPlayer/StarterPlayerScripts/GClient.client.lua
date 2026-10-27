@@ -230,10 +230,11 @@ make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = 
 hud.blanks = text(gui, { Position = UDim2.new(0, 22, 0, 100), Size = UDim2.new(0, 300, 0, 22), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(150, 210, 255), TextStrokeTransparency = 0.3 })
 hud.gun = text(gui, { Position = UDim2.new(0, 22, 0, 126), Size = UDim2.new(0, 360, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0.3 })
 hud.souls = text(gui, { Position = UDim2.new(0, 22, 0, 150), Size = UDim2.new(0, 300, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 255, 220), TextStrokeTransparency = 0.3 })
--- Shown during a fight while you haven't been hit yet (still unscathed).
-hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 174), Size = UDim2.new(0, 300, 0, 20), Text = "◆ NO HITS YET: UNSCATHED", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
+-- Shown during a fight while you haven't been hit yet (still unscathed). (In a run, the gun belt's strip sits under
+-- your gun and these move down below it.)
+hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 220), Size = UDim2.new(0, 300, 0, 20), Text = "◆ NO HITS YET: UNSCATHED", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
 -- The upgrade cards you've picked this run.
-hud.cardList = text(gui, { Position = UDim2.new(0, 22, 0, 200), Size = UDim2.new(0, 330, 0, 80), TextScaled = false, TextSize = 15, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(205, 175, 255), TextStrokeTransparency = 0.4 })
+hud.cardList = text(gui, { Position = UDim2.new(0, 22, 0, 246), Size = UDim2.new(0, 330, 0, 80), TextScaled = false, TextSize = 15, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(205, 175, 255), TextStrokeTransparency = 0.4 })
 
 function hud.heart(i)
 	local back = text(hud.heartRow, { Size = UDim2.new(0, 34, 0, 34), Text = "♥", TextColor3 = Color3.fromRGB(70, 55, 80), LayoutOrder = i, TextStrokeTransparency = 0.4 })
@@ -353,7 +354,7 @@ function hud.showToast(words, color, seconds)
 end
 
 -- Controls, bottom left (the body panel sits above this line).
-hud.hint = text(gui, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -14), Size = UDim2.new(0, 560, 0, 18), Text = "WASD move  ·  Click shoot  ·  R reload  ·  Space roll  ·  Q ward  ·  E possess a purple enemy  ·  F flip a table", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(170, 160, 190), TextStrokeTransparency = 0.5 })
+hud.hint = text(gui, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -14), Size = UDim2.new(0, 660, 0, 18), Text = "WASD move  ·  Click shoot  ·  R reload  ·  Wheel or 1-4 switch gun  ·  Space roll  ·  Q ward  ·  E possess a purple enemy  ·  F flip a table", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(170, 160, 190), TextStrokeTransparency = 0.5 })
 
 -- A red flash when you're hurt, and the crosshair.
 hud.flash = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = RED, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4 }, gui)
@@ -1344,6 +1345,7 @@ local lob = {
 	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
+local belt: any = { panelOpen = false } -- your gun belt and the Gun Rack panel (see Gun belt, further down)
 function lob.involved()
 	return player:GetAttribute("InRun") == true or lob.watch.on
 end
@@ -1686,6 +1688,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "newgun" then
 		hud.showBanner(string.upper(a), Color3.fromRGB(120, 255, 170), 2.6, b)
 		playSound("victory", 1.3)
+	elseif kind == "rack" then
+		belt.openRack(a)
 	elseif kind == "soul" then
 		playSound("soul", 2 + math.random() * 0.8)
 	elseif kind == "bought" then
@@ -2284,12 +2288,22 @@ function ammo.gunAttack()
 	local id = player:GetAttribute("Gun") or "pistol"
 	return Shared.ATTACKS[id] or Shared.ATTACKS.pistol, id
 end
--- A full clip after changing guns, and the end of a reload once its time is up. Returns the gun and its clip
--- size (nil for a gun that never reloads).
+-- After changing guns, what's left in that gun's clip (full for a new one; the server keeps the same count), and the
+-- end of a reload once its time is up. Returns the gun and its clip size (nil for a gun that never reloads).
+ammo.held = {} -- gun id -> what was left in its clip when you put it away on your belt
 function ammo.check()
 	local attack, id = ammo.gunAttack()
 	local clip = Shared.clipOf(attack, player)
-	if ammo.gun ~= id then ammo.gun, ammo.count, ammo.reloadEnd = id, clip or 0, nil end
+	if ammo.gun ~= id then
+		-- (One put away mid-reload comes back empty, and starts reloading.)
+		if ammo.gun then ammo.held[ammo.gun] = ammo.reloadEnd and 0 or ammo.count end
+		ammo.gun, ammo.count, ammo.reloadEnd, ammo.chargeStart = id, ammo.held[id] or clip or 0, nil, nil
+		if clip and ammo.count <= 0 then
+			ammo.reloadLen = Shared.reloadTime(attack, player)
+			ammo.reloadEnd = os.clock() + ammo.reloadLen
+			ammo.pressed, ammo.markHit = false, nil
+		end
+	end
 	if ammo.reloadEnd and os.clock() >= ammo.reloadEnd then
 		ammo.count, ammo.reloadEnd = clip or 0, nil
 		playSound("ehit", 2.2)
@@ -2319,6 +2333,7 @@ function ammo.reload()
 end
 function ammo.reset()
 	ammo.gun, ammo.reloadEnd, ammo.chargeStart = nil, nil, nil
+	ammo.held = {}
 end
 -- Heartbeat Revolver: R again while it reloads. Inside the beat (Shared.RAD) it's done at once and hits harder (the server
 -- counts it); outside, the count starts over. One try a reload.
@@ -3394,6 +3409,199 @@ book.close.Activated:Connect(function() book.toggle(false) end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.G then book.toggle(not book.open) end
 end)
+
+-- Gun belt ------------------------------------------------------------------------------------------------------
+-- The guns you carry in a run (the Belt attribute; see the server's Belt part). Switch with the mouse wheel or 1-4,
+-- the D-pad's ◀ ▶, or the phones' GUN button; a strip of icons under your gun shows them (click or tap one too).
+-- Each floor's Gun Rack opens a panel (fx "rack") to hang guns up, take them down and change the belt's order.
+belt.remote = remotes:WaitForChild("Belt")
+belt.switchedAt = 0
+function belt.canSwitch()
+	return player:GetAttribute("InRun") == true and not cards.open and not belt.panelOpen and (player:GetAttribute("Body") or "") == ""
+end
+function belt.switchTo(slot)
+	local list = Shared.beltOf(player)
+	if not list[slot] or list[slot] == player:GetAttribute("Gun") or os.clock() - belt.switchedAt < 0.15 then return end
+	belt.switchedAt = os.clock()
+	belt.remote:FireServer("switch", slot)
+	playSound("reload", 2.4)
+end
+function belt.cycle(step)
+	local list = Shared.beltOf(player)
+	if #list < 2 then return end
+	local at = table.find(list, player:GetAttribute("Gun")) or 1
+	belt.switchTo((at - 1 + step) % #list + 1)
+end
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed or not belt.canSwitch() then return end
+	local k = input.KeyCode
+	local n = ({ [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4 })[k]
+	if n then
+		belt.switchTo(n)
+	elseif k == Enum.KeyCode.DPadLeft or k == Enum.KeyCode.DPadRight then
+		belt.cycle(k == Enum.KeyCode.DPadRight and 1 or -1)
+	end
+end)
+UserInputService.InputChanged:Connect(function(input, processed)
+	if input.UserInputType == Enum.UserInputType.MouseWheel and not processed and belt.canSwitch() then
+		belt.cycle(input.Position.Z > 0 and -1 or 1)
+	end
+end)
+
+-- A gun's icon in a tile (nil for an empty one).
+function belt.fill(t, id)
+	if t.id == id then return end
+	t.id = id
+	for _, c in ipairs(t.vf:GetChildren()) do
+		if not c:IsA("Camera") then c:Destroy() end
+	end
+	if id then
+		local mesh, dist = book.gunMesh(id)
+		if mesh then mesh.Parent = t.vf end
+		t.cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.2, dist), Vector3.zero)
+	end
+	if t.name then
+		t.name.Text = id and Shared.ATTACKS[id].name or ""
+		t.name.TextColor3 = id and Shared.ATTACKS[id].color or WHITE
+	end
+end
+
+-- The strip of icons, under the gun's name (top left). The one in your hand is outlined.
+belt.strip = make("Frame", { Position = UDim2.new(0, 20, 0, 150), Size = UDim2.new(0, 200, 0, 42), BackgroundTransparency = 1, Visible = false }, gui)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, belt.strip)
+belt.chips = {}
+for k = 1, Shared.BELT_SLOTS do
+	local b = make("TextButton", { LayoutOrder = k, Size = UDim2.new(0, 42, 0, 42), BackgroundColor3 = PANEL, BackgroundTransparency = 0.25, Text = "", AutoButtonColor = false, ZIndex = 6 }, belt.strip)
+	round(b, 8)
+	local stroke = make("UIStroke", { Color = GOLD, Thickness = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	local vf, cam = book.viewport(b, { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 7 })
+	local key = text(b, { Position = UDim2.new(0, 3, 0, 1), Size = UDim2.new(0, 12, 0, 13), Text = tostring(k), TextColor3 = Color3.fromRGB(200, 190, 220), ZIndex = 8 })
+	b.Activated:Connect(function()
+		if belt.canSwitch() then belt.switchTo(k) end
+	end)
+	belt.chips[k] = { button = b, stroke = stroke, vf = vf, cam = cam, key = key }
+end
+touch.gun = touch.button("Gun", "GUN", 60, UDim2.new(1, -178, 1, -58), Color3.fromRGB(150, 110, 60))
+touch.gun.Activated:Connect(function()
+	if belt.canSwitch() then belt.cycle(1) end
+end)
+
+-- The Gun Rack panel: your belt on top (click a gun to hang it up, ◀ ▶ to move it), the rack's guns below (click one
+-- to take it). It closes when you walk away.
+belt.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 700, 0, 370), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+round(belt.panel, 14)
+make("UIStroke", { Color = GOLD, Thickness = 2 }, belt.panel)
+belt.scale = make("UIScale", {}, belt.panel)
+text(belt.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.5, 0, 0, 30), Text = "GUN RACK", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+belt.help = text(belt.panel, { Position = UDim2.new(0, 18, 0, 44), Size = UDim2.new(1, -36, 0, 18), Text = "", TextColor3 = Color3.fromRGB(190, 180, 205), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+belt.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, belt.panel)
+round(belt.close, 8)
+text(belt.panel, { Position = UDim2.new(0, 18, 0, 72), Size = UDim2.new(0.5, 0, 0, 20), Text = "YOUR BELT", TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+text(belt.panel, { Position = UDim2.new(0, 18, 0, 228), Size = UDim2.new(0.5, 0, 0, 20), Text = "ON THE RACK", TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
+function belt.row(y, height)
+	local row = make("Frame", { Position = UDim2.new(0, 18, 0, y), Size = UDim2.new(1, -36, 0, height), BackgroundTransparency = 1, ZIndex = 41 }, belt.panel)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+	return row
+end
+function belt.tile(row, size, order)
+	local b = make("TextButton", { LayoutOrder = order, Size = size, BackgroundColor3 = Color3.fromRGB(46, 38, 62), Text = "", AutoButtonColor = true, Selectable = true, ZIndex = 42 }, row)
+	round(b, 10)
+	local stroke = make("UIStroke", { Color = GOLD, Thickness = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	local vf, cam = book.viewport(b, { Size = UDim2.new(1, 0, 1, -22), BackgroundTransparency = 1, ZIndex = 43 })
+	local name = text(b, { Position = UDim2.new(0, 4, 1, -21), Size = UDim2.new(1, -8, 0, 17), Text = "", ZIndex = 43 })
+	return { button = b, stroke = stroke, vf = vf, cam = cam, name = name }
+end
+belt.beltTiles, belt.rackTiles = {}, {}
+belt.beltRow, belt.rackRow = belt.row(96, 124), belt.row(252, 104)
+for k = 1, Shared.BELT_SLOTS do
+	local t = belt.tile(belt.beltRow, UDim2.new(0, 152, 0, 124), k)
+	t.button.Activated:Connect(function() belt.remote:FireServer("hang", belt.floor, k) end)
+	for _, dir in ipairs({ -1, 1 }) do
+		local arrow = make("TextButton", { Position = UDim2.new(dir < 0 and 0 or 1, dir < 0 and 4 or -30, 0, 4), Size = UDim2.new(0, 26, 0, 22), BackgroundColor3 = Color3.fromRGB(80, 66, 110), Text = dir < 0 and "◀" or "▶",
+			Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 45 }, t.button)
+		round(arrow, 6)
+		arrow.Activated:Connect(function() belt.remote:FireServer("move", k, dir) end)
+		t[dir < 0 and "left" or "right"] = arrow
+	end
+	belt.beltTiles[k] = t
+end
+for k = 1, Shared.RACK_SLOTS do
+	local t = belt.tile(belt.rackRow, UDim2.new(0, 101, 0, 104), k)
+	t.button.Activated:Connect(function() belt.remote:FireServer("take", belt.floor, k) end)
+	belt.rackTiles[k] = t
+end
+
+function belt.rackModel()
+	local loot = workspace:FindFirstChild("Loot")
+	return loot and belt.floor and loot:FindFirstChild("GunRack" .. belt.floor)
+end
+function belt.openRack(floor)
+	belt.floor, belt.panelOpen = floor, true
+	shooting = false
+	local view = camera.ViewportSize
+	belt.scale.Scale = math.min(1, view.X / 740, view.Y / 410)
+	belt.panel.Visible = true
+	belt.refresh()
+	if pad.active then GuiService.SelectedObject = belt.beltTiles[1].button end
+	playSound("pickup", 1.6)
+end
+function belt.closeRack()
+	if not belt.panelOpen then return end
+	belt.panelOpen = false
+	belt.panel.Visible = false
+	if GuiService.SelectedObject and GuiService.SelectedObject:IsDescendantOf(belt.panel) then GuiService.SelectedObject = nil end
+end
+belt.close.Activated:Connect(belt.closeRack)
+UserInputService.InputBegan:Connect(function(input)
+	if belt.panelOpen and (input.KeyCode == Enum.KeyCode.ButtonB or input.KeyCode == Enum.KeyCode.Escape) then belt.closeRack() end
+end)
+
+-- Fills the panel from your Belt attribute and the rack's Guns attribute.
+function belt.refresh()
+	local list = Shared.beltOf(player)
+	local rack = belt.rackModel()
+	local onRack = Shared.gunsIn(rack and rack:GetAttribute("Guns"))
+	belt.shown = (player:GetAttribute("Belt") or "") .. "|" .. (rack and rack:GetAttribute("Guns") or "") .. "|" .. (player:GetAttribute("Gun") or "")
+	for k, t in ipairs(belt.beltTiles) do
+		belt.fill(t, list[k])
+		t.button.Visible = list[k] ~= nil
+		t.stroke.Thickness = list[k] == player:GetAttribute("Gun") and 3 or 0
+		t.left.Visible = k > 1 and list[k] ~= nil
+		t.right.Visible = list[k + 1] ~= nil
+	end
+	for k, t in ipairs(belt.rackTiles) do
+		belt.fill(t, onRack[k])
+		t.button.Visible = onRack[k] ~= nil
+	end
+	local how = touch.active and "Tap" or pad.active and "A on" or "Click"
+	belt.help.Text = #onRack == 0 and #list <= 1 and "Find more guns, then leave some here for later or for your team"
+		or how .. " a gun on your belt to leave it here  ·  " .. how .. " a gun on the rack to take it  ·  ◀ ▶ change the order"
+end
+
+-- Every frame: the strip, the phone button, and the panel (closed once you walk away).
+function belt.update(inRun, root)
+	local list = Shared.beltOf(player)
+	local gun = player:GetAttribute("Gun")
+	belt.strip.Visible = inRun
+	if inRun then
+		for k, c in ipairs(belt.chips) do
+			belt.fill(c, list[k])
+			c.stroke.Thickness = list[k] and list[k] == gun and 2 or 0
+			c.button.BackgroundTransparency = list[k] and 0.25 or 0.7
+			c.key.Visible = list[k] ~= nil and not touch.active and not pad.active
+		end
+	end
+	touch.gun.Visible = inRun and #list > 1 and (player:GetAttribute("Body") or "") == ""
+	if belt.panelOpen then
+		local rack = belt.rackModel()
+		local board = rack and rack:FindFirstChild("Board")
+		if not inRun or not board or not root or ((root.Position - board.Position) * flat).Magnitude > 18 then
+			belt.closeRack()
+		elseif belt.shown ~= (player:GetAttribute("Belt") or "") .. "|" .. (rack:GetAttribute("Guns") or "") .. "|" .. (gun or "") then
+			belt.refresh()
+		end
+	end
+end
 
 -- Music ---------------------------------------------------------------------------------------------------------
 -- One track at a time, crossfading: the lobby's, then the floor's while you're in a run (or watching one), and the
@@ -4767,7 +4975,7 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.blanks.Visible = inRun
 	hud.gun.Visible = inRun
 	if pad.active then
-		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  X flip a table"
+		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  D-pad ◀ ▶ switch gun  ·  X flip a table"
 			or "Left stick move  ·  Right stick look  ·  A jump  ·  D-pad up: watch a run  ·  Stand in a glowing circle to start a run"
 	else
 		hud.hint.Text = inRun and lob.hintRun or "WASD move  ·  Shift sprint  ·  Space jump  ·  Right-drag to look  ·  Stand in a glowing circle to start a run"
@@ -4781,6 +4989,8 @@ RunService.RenderStepped:Connect(function(dt)
 		.. special.hudText(gunAttack or Shared.ATTACKS.pistol)
 	hud.gun.TextColor3 = gunAttack and gunAttack.color or GOLD
 	hud.souls.Text = "Souls: " .. (player:GetAttribute("Souls") or 0) .. (player:GetAttribute("SaveOff") and "  (not saving)" or "")
+	hud.souls.Position = UDim2.new(0, 22, 0, inRun and 196 or 150)
+	belt.update(inRun, root)
 
 	-- Phone buttons: POSSESS lights up when a weakened enemy is in reach (and becomes LEAVE inside a body).
 	touch.possess.Visible = inRun
@@ -4844,10 +5054,13 @@ RunService.RenderStepped:Connect(function(dt)
 		hud.bossFill.Size = UDim2.new(math.clamp((gameState:GetAttribute("BossHP") or 0) / (gameState:GetAttribute("BossMax") or 1), 0, 1), 0, 1, 0)
 	end
 
-	-- Hearts bob gently; the Armory's gun spins.
+	-- Hearts bob gently; the Armory's gun spins, and so do guns dropped from a full belt.
 	local loot = workspace:FindFirstChild("Loot")
 	local pedestal = loot and loot:FindFirstChild("GunPedestal")
 	local spinning = { pedestal and pedestal:FindFirstChild("GunPickup") }
+	for _, d in ipairs(loot and loot:GetChildren() or {}) do
+		if d.Name == "DroppedGun" then table.insert(spinning, d:FindFirstChild("GunPickup")) end
+	end
 	-- (The Forge's and the Hall of Arms' guns only spin while you can see the lobby.)
 	local forge = Shared.inLobby(camera.CFrame.Position) and workspace:FindFirstChild("Forge")
 	for _, stand in ipairs(forge and forge:GetChildren() or {}) do

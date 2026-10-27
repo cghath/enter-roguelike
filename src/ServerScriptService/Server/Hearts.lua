@@ -112,7 +112,7 @@ local function buildChest(floor)
 			local list = #fresh > 0 and fresh or floorGuns
 			local id = list[math.random(#list)]
 			local attack = Shared.ATTACKS[id]
-			p:SetAttribute("Gun", id)
+			G.belt.give(p, id)
 			tower.discover(p, id)
 			fx("loot", p.DisplayName, "the " .. attack.name, string.lower(attack.desc))
 			fx("gunflourish", p.UserId)
@@ -131,7 +131,7 @@ local function buildChest(floor)
 				prof.dirty = true
 				syncProfile(p)
 				task.spawn(G.saveProfile, p)
-				p:SetAttribute("Gun", id)
+				G.belt.give(p, id)
 				fx("loot", p.DisplayName, "the " .. attack.name, "a gun found only in the crypt")
 				fx("gunflourish", p.UserId)
 				FxRemote:FireClient(p, "unlocked", attack.name, attack.desc)
@@ -238,11 +238,12 @@ local function gunMesh(gunId, scale)
 	return p, CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
 end
 
--- Builds a floating gun model named "GunPickup" at cf (players' screens spin and bob it).
-local function gunLook(gunId, cf)
+-- Builds a floating gun model named "GunPickup" at cf (players' screens spin and bob it), scale times its held size
+-- (2 if not given).
+local function gunLook(gunId, cf, scale)
 	local gun = Instance.new("Model")
 	gun.Name = "GunPickup"
-	local mesh, fix = gunMesh(gunId, 2)
+	local mesh, fix = gunMesh(gunId, scale or 2)
 	if mesh then
 		mesh.CFrame = cf * fix
 		mesh.PivotOffset = fix:Inverse() -- (so spinning it on players' screens keeps it straight)
@@ -329,7 +330,7 @@ local function holdGun(player)
 	setLook(player, (player:GetAttribute("Body") or "") ~= "" and "hidden" or player:GetAttribute("Down") and "ghost" or "normal")
 end
 
--- The Armory's gun: a gun on a pedestal that replaces your pistol for the rest of the run.
+-- The Armory's gun: a gun on a pedestal that goes on your belt (see Belt).
 local function buildGunPedestal(gunId, floor)
 	local room = Shared.floorRoom(floor, G.remix and G.remix.swap and "reliquary" or "armory")
 	local model = Instance.new("Model")
@@ -364,7 +365,7 @@ local function buildGunPedestal(gunId, floor)
 		if not p:GetAttribute("InRun") or p:GetAttribute("Down") or not prompt.Enabled then return end
 		prompt.Enabled = false
 		gun:Destroy()
-		p:SetAttribute("Gun", gunId)
+		G.belt.give(p, gunId)
 		tower.discover(p, gunId)
 		local attack = Shared.ATTACKS[gunId]
 		fx("loot", p.DisplayName, "the " .. attack.name, string.lower(attack.desc))

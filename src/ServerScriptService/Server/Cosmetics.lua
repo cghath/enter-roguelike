@@ -412,7 +412,10 @@ local function buildGunHall()
 				prof.dirty = true
 				syncProfile(p)
 				task.spawn(G.saveProfile, p)
-				if not p:GetAttribute("DevGun") and p:GetAttribute("Gun") ~= id then p:SetAttribute("Gun", id) end
+				if not p:GetAttribute("DevGun") and p:GetAttribute("Gun") ~= id then
+					p:SetAttribute("Gun", id)
+					p:SetAttribute("Belt", id)
+				end
 				fx("gunflourish", p.UserId)
 				FxRemote:FireClient(p, "equipped", attack.name)
 			end)

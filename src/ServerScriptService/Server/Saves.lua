@@ -137,7 +137,10 @@ local function loadProfile(player)
 	player:SetAttribute("SaveOff", not p.loaded)
 	syncProfile(player)
 	-- (Already in the lobby by now: in hand straight away.)
-	if p.start and not player:GetAttribute("InRun") and not player:GetAttribute("DevGun") then player:SetAttribute("Gun", p.start) end
+	if p.start and not player:GetAttribute("InRun") and not player:GetAttribute("DevGun") then
+		player:SetAttribute("Gun", p.start)
+		player:SetAttribute("Belt", p.start)
+	end
 	-- Left while it was loading: let the lock go again straight away.
 	if player.Parent ~= Players and p.loaded then
 		profiles[player] = p

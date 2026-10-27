@@ -161,6 +161,24 @@ function Shared.gunAttack(player)
 	return attack, id
 end
 
+-- The gun belt: the guns a player carries through a run (their Belt attribute, ids joined by commas; Gun is the
+-- one in hand). A Gun Rack in each floor's first room holds up to RACK_SLOTS more.
+Shared.BELT_SLOTS = 4
+Shared.RACK_SLOTS = 6
+-- A list of gun ids from "a,b,c" (unknown ids are left out).
+function Shared.gunsIn(csv)
+	local list = {}
+	for id in string.gmatch(csv or "", "[^,]+") do
+		if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then table.insert(list, id) end
+	end
+	return list
+end
+function Shared.beltOf(player)
+	local list = Shared.gunsIn(player:GetAttribute("Belt"))
+	if #list == 0 then list = { player:GetAttribute("Gun") or "pistol" } end
+	return list
+end
+
 function Shared.attackAngles(attack)
 	if attack.ring then
 		local list = {}

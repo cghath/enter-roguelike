@@ -549,8 +549,9 @@ local function resetPlayer(player, spot)
 	-- (The daily always hands out its own gun; otherwise the starting gun picked in the Hall of Arms.)
 	local prof = profiles[player]
 	player:SetAttribute("Gun", player:GetAttribute("DevGun") or G.runMode == "daily" and G.daily and G.daily.gun or prof and prof.start or "pistol")
+	player:SetAttribute("Belt", player:GetAttribute("Gun")) -- (just that one on the belt, see Belt)
 	-- A full clip to start (see Clips).
-	if info[player] then info[player].ammoGun, info[player].reloadEnd = nil, nil end
+	if info[player] then info[player].ammoGun, info[player].reloadEnd, info[player].stash = nil, nil, nil end
 	player:SetAttribute("ReloadEnd", nil)
 	player:SetAttribute("TrickForm", nil)
 	player:SetAttribute("RadLevel", nil)
@@ -812,6 +813,7 @@ G.ShootRemote, G.HitRemote, G.RollRemote, G.BlankRemote, G.PossessRemote, G.Gone
 G.outgoingShots, G.forgiveRecent, G.info, G.rayParams, G.toAudience, G.wearBody = outgoingShots, forgiveRecent, info, rayParams, toAudience, wearBody
 G.clips = clips
 require(Parts.Guns) -- the special guns
+require(Parts.Belt) -- the gun belt and the Gun Racks
 
 -- Joining -------------------------------------------------------------------------------
 local function setupCharacter(player, character)
@@ -852,7 +854,7 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 		if not (attack and attack.gun) then return end
 		player:SetAttribute("DevGun", value ~= "pistol" and value or nil)
 		if player:GetAttribute("InRun") and player:GetAttribute("Gun") ~= value then
-			player:SetAttribute("Gun", value)
+			G.belt.give(player, value)
 			fx("gunflourish", player.UserId)
 		end
 	elseif action == "god" then

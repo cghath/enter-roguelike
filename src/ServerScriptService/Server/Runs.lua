@@ -181,6 +181,7 @@ function G.resetRun()
 	local choices = listOf(next(fresh) and fresh or pool)
 	for f = 1, #Shared.FLOORS do
 		buildChest(f)
+		G.belt.buildRack(f)
 		-- A floor with guns of its own (the cathedral) offers one of those in its Armory, found or not.
 		local own = {}
 		for id, a in pairs(Shared.ATTACKS) do

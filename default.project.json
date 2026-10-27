@@ -51,6 +51,9 @@
         "Guns": {
           "$path": "src/ServerScriptService/Server/Guns.lua"
         },
+        "Belt": {
+          "$path": "src/ServerScriptService/Server/Belt.lua"
+        },
         "Cosmetics": {
           "$path": "src/ServerScriptService/Server/Cosmetics.lua"
         },

@@ -113,8 +113,9 @@ end
 -- letting a reload finish by itself, starts the count over, and so does a reload after max beats in a row.
 Shared.RAD = {
 	damage = { 1, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4, 5.3, 6.3 },
-	reload = { 1, 0.8, 0.7, 0.6, 0.5, 0.45, 0.4 },
-	mark = { 0.45, 0.65 },
+	-- (The beat is 40% of the bar, and quicker reloads stop at 0.6 s, so even a long streak leaves a quarter second to hit it.)
+	reload = { 1, 0.9, 0.8, 0.75, 0.7, 0.65, 0.6 },
+	mark = { 0.35, 0.75 },
 	max = 10,
 	words = { "BEAT", "PULSE", "ALIVE!" },
 	miss = "FLATLINE",

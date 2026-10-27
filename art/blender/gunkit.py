@@ -140,7 +140,8 @@ def cone(name, r, depth, loc, mat, rot=(0, math.pi / 2, 0), r2=0.0, verts=16):
 
 def ball(name, size, loc, mat, rot=(0, 0, 0)):
     """A ball stretched to size (x, y, z)."""
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=loc, rotation=rot, segments=24, ring_count=14)
+    # (16 x 10 is round enough at a gun's size, and keeps a gun full of knuckles and skulls light for phones.)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=loc, rotation=rot, segments=16, ring_count=10)
     obj = bpy.context.object
     obj.name = name
     obj.scale = [s / 2 for s in size]
@@ -162,8 +163,9 @@ def torus(name, major, minor, loc, mat, rot=(math.pi / 2, 0, 0), keep=None):
     return finish(obj, mat)
 
 
-def tube(name, points, r, mat, taper=None):
-    """A smooth round tube through points (a vein, a hose), made into a mesh. taper: radius at the end, as a share."""
+def tube(name, points, r, mat, taper=None, radii=None):
+    """A smooth round tube through points (a vein, a hose, a bone), made into a mesh. taper: radius at the end, as a
+    share; radii: a share for each point instead."""
     curve = bpy.data.curves.new(name, "CURVE")
     curve.dimensions = "3D"
     curve.bevel_depth = r
@@ -174,7 +176,9 @@ def tube(name, points, r, mat, taper=None):
     spline.points.add(len(points) - 1)
     for k, p in enumerate(points):
         spline.points[k].co = (*p, 1)
-        if taper is not None:
+        if radii is not None:
+            spline.points[k].radius = radii[k]
+        elif taper is not None:
             spline.points[k].radius = 1 + (taper - 1) * k / (len(points) - 1)
     spline.use_endpoint_u = True
     spline.order_u = min(4, len(points))

@@ -587,6 +587,24 @@ do
 		{ "ball", V(1.5, 1.5, 0.4), C(255, 90, 120), 0.75 },
 	}, trail = { w = 0.6, life = 0.14, C(255, 60, 90), C(120, 0, 30) } }
 	-- Eight beats in a row: a bigger, white-hot heart that throws off sparks and leaves a long streak.
+	-- Bone Buster: each pellet of the spread is a shard (above), a tooth or a little knuckle bone, picked at random
+	-- (variants). They break into chips where they land (bulletLook.splat).
+	do
+		local buster = bulletLook.styles.buster
+		local ivory, old = C(238, 228, 200), C(222, 208, 172)
+		local tooth = { r = 0.45, tumble = 11, bits = {
+			{ "egg", V(0.32, 0.28, 0.5), ivory },
+			{ "block", V(0.1, 0.1, 0.32), old, 0, N(0.07, 0, 0.3) * A(0, 10, 0) },
+			{ "block", V(0.1, 0.1, 0.32), old, 0, N(-0.07, 0, 0.3) * A(0, -10, 0) },
+		}, trail = buster.trail }
+		local knuckle = { r = 0.45, tumble = 13, bits = {
+			{ "cyl", V(0.6, 0.14, 0.14), ivory, 0, along },
+		}, trail = buster.trail }
+		for _, x in ipairs({ -0.06, 0.06 }) do
+			for _, z in ipairs({ -0.3, 0.3 }) do table.insert(knuckle.bits, { "ball", V(0.22, 0.22, 0.22), ivory, 0, N(x, 0, z) }) end
+		end
+		buster.variants = { buster, tooth, knuckle }
+	end
 	bulletLook.styles.rad.cool.hot = { r = 0.56, show = 2.6, faceCam = true, bits = {
 		{ "ball", V(0.62, 0.62, 0.5), C(255, 70, 110), 0, N(-0.2, 0.13, 0) },
 		{ "ball", V(0.62, 0.62, 0.5), C(255, 70, 110), 0, N(0.2, 0.13, 0) },
@@ -785,10 +803,11 @@ function bulletLook.drop(b)
 	table.insert(pool, b.part)
 end
 
--- A Heartbeat Revolver shot splats where it ends: a dark red pool on the floor with a few drops round it, bigger for a
--- heart, fading away (30 at most at once, fewer on a lower effects level).
+-- What some shots leave where they end, fading away (30 at most at once, fewer on a lower effects level): a Heartbeat
+-- Revolver shot splats a dark red pool with a few drops round it (bigger for a heart); a Bone Buster pellet breaks
+-- into chips of bone.
 bulletLook.splats = {}
-function bulletLook.splat(pos, big)
+function bulletLook.splat(pos, big, bone)
 	local most = perf.n(30, 0.5, 0.2)
 	if most < 1 then return end
 	while #bulletLook.splats >= most do
@@ -803,11 +822,23 @@ function bulletLook.splat(pos, big)
 			Color = color, Material = Enum.Material.SmoothPlastic, Transparency = 0.1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
 		}, model)
 	end
-	drop(pos.X, pos.Z, size, Color3.fromRGB(120, 6, 28))
-	drop(pos.X, pos.Z, size * 0.55, Color3.fromRGB(165, 14, 40))
-	for _ = 1, perf.level >= 2 and 3 or 0 do
-		local a, r = math.random() * math.pi * 2, size * (0.55 + math.random() * 0.4)
-		drop(pos.X + math.cos(a) * r, pos.Z + math.sin(a) * r, size * (0.15 + math.random() * 0.15), Color3.fromRGB(130, 8, 30))
+	if bone then
+		for k = 1, perf.level >= 2 and 4 or 2 do
+			local a, r = math.random() * math.pi * 2, k == 1 and 0 or 0.3 + math.random() * 0.5
+			make("Part", {
+				Size = Vector3.new(0.12 + math.random() * 0.14, 0.07, 0.07 + math.random() * 0.08),
+				CFrame = CFrame.new(pos.X + math.cos(a) * r, 0.24, pos.Z + math.sin(a) * r) * CFrame.Angles(0, math.random() * math.pi * 2, 0),
+				Color = k % 2 == 0 and Color3.fromRGB(222, 208, 172) or Color3.fromRGB(240, 232, 208), Material = Enum.Material.SmoothPlastic,
+				Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+			}, model)
+		end
+	else
+		drop(pos.X, pos.Z, size, Color3.fromRGB(120, 6, 28))
+		drop(pos.X, pos.Z, size * 0.55, Color3.fromRGB(165, 14, 40))
+		for _ = 1, perf.level >= 2 and 3 or 0 do
+			local a, r = math.random() * math.pi * 2, size * (0.55 + math.random() * 0.4)
+			drop(pos.X + math.cos(a) * r, pos.Z + math.sin(a) * r, size * (0.15 + math.random() * 0.15), Color3.fromRGB(130, 8, 30))
+		end
 	end
 	model.Parent = bulletFolder
 	table.insert(bulletLook.splats, model)
@@ -906,6 +937,7 @@ local function addBullet(b)
 	end
 	local style = b.kind and bulletLook.styles[b.kind]
 	if style then
+		if style.variants then style = style.variants[math.random(#style.variants)] end
 		if style.charged and b.radius >= style.r * 1.8 then style = style.charged end
 		local level = style.cool and b.owner and b.owner:GetAttribute("RadLevel") or 0
 		if level >= 4 then style = level >= 8 and style.cool.hot or style.cool end
@@ -967,7 +999,7 @@ local function removeBullet(b)
 	if b.own then
 		b.part:Destroy()
 	elseif b.style then
-		if b.kind == "rad" then bulletLook.splat(b.part.Position, b.style.faceCam) end
+		if b.kind == "rad" or b.kind == "buster" then bulletLook.splat(b.part.Position, b.style.faceCam, b.kind == "buster") end
 		bulletLook.drop(b)
 	else
 		b.part.CFrame = CFrame.new(0, -500, 0)
@@ -2476,7 +2508,10 @@ function gunFx.shot(p, attack, charge)
 	}, fxFolder)
 	TweenService:Create(flash, TweenInfo.new(0.09), { Size = Vector3.one * size * 1.8, Transparency = 1 }):Play()
 	task.delay(0.1, function() flash:Destroy() end)
-	if attack.shell then
+	if attack.breakOpen then
+		-- A break-open gun keeps its shells in until it reloads (gunFx.breakOpen throws them out); a blast of bone dust instead.
+		gunFx.dust(flash.Position, forward)
+	elseif attack.shell then
 		for _ = 1, attack.shells or 1 do gunFx.casing(model, attack) end
 	end
 end
@@ -2508,6 +2543,46 @@ function gunFx.casing(model, attack)
 			c:Destroy()
 		end)
 	end)
+end
+
+-- A puff of bone dust blown out of a muzzle: a few chips flying forward in a cone and fading (fewer on a lower
+-- effects level).
+function gunFx.dust(pos, forward)
+	for _ = 1, perf.n(6, 0.5, 0) do
+		local dir = CFrame.Angles(0, (math.random() - 0.5) * 0.9, 0):VectorToWorldSpace(forward * Vector3.new(1, 0, 1))
+		local p = make("Part", {
+			Size = Vector3.one * (0.12 + math.random() * 0.12), CFrame = CFrame.new(pos), Color = Color3.fromRGB(236, 226, 200), Material = Enum.Material.SmoothPlastic,
+			Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+		}, fxFolder)
+		TweenService:Create(p, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.new(pos + dir.Unit * (1.5 + math.random() * 2)) * CFrame.Angles(math.random() * 3, math.random() * 3, 0), Transparency = 1,
+		}):Play()
+		task.delay(0.3, function() p:Destroy() end)
+	end
+end
+
+-- The Bone Buster's reload (k: how far through it is): it breaks open, barrels dropping, and throws out its two
+-- spent shells; near the end it snaps shut with a jolt and a puff of dust. Returns how far the barrels are down.
+function gunFx.breakOpen(s, model, k, attack)
+	if not k then
+		s.ejected, s.snapped = nil, nil
+		return 0
+	end
+	local function ease(t)
+		t = math.clamp(t, 0, 1)
+		return t * t * (3 - 2 * t)
+	end
+	if k > 0.1 and not s.ejected then
+		s.ejected = true
+		for _ = 1, attack.shells or 2 do gunFx.casing(model, attack) end
+	end
+	if k > 0.86 and not s.snapped then
+		s.snapped = true
+		s.kick += 0.4
+		local body = model:FindFirstChild("Body")
+		if body then gunFx.dust(body.Position, -body.CFrame.UpVector) end
+	end
+	return 0.85 * ease(k / 0.15) * (1 - ease((k - 0.8) / 0.07))
 end
 
 -- Someone picked up a new gun: it twirls and glows (once the server has put it in their hand).
@@ -2633,6 +2708,11 @@ function gunFx.update(dt)
 			elseif s.heart or s.radLevel then
 				gunFx.dropHeart(s)
 			end
+			local attack = Shared.ATTACKS[p:GetAttribute("Gun") or ""]
+			if attack and attack.breakOpen then
+				spin = 0
+				droop = gunFx.breakOpen(s, model, k, attack)
+			end
 			if s.flourish then
 				local f = (now - s.flourish) / 0.8
 				if f >= 1 then
@@ -2649,7 +2729,7 @@ function gunFx.update(dt)
 				end
 			end
 			local hidden = gunFx.out[p] == true
-			local moving = s.kick > 0.01 or spin ~= 0 or yaw ~= 0 or beat ~= false
+			local moving = s.kick > 0.01 or spin ~= 0 or yaw ~= 0 or droop ~= 0 or beat ~= false
 			if moving or s.moving or hidden ~= (s.hidden or false) or s.model ~= model then
 				s.moving, s.hidden, s.model = moving, hidden, model
 				local _, g = gunFx.frame(model)

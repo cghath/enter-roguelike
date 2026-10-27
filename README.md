@@ -89,9 +89,11 @@ The files are the source, and Studio follows them.
    `--accept` takes the current findings as the new baseline (for when a new one is a false alarm too). The tools
    live outside the repo, in `~/tools/roblox-dev` (see the top of `check.py`).
 3. Get the changes into Studio, either way:
-   - **Rojo (live):** run `rojo serve`, then press **Connect** in Studio's Rojo plugin. Every save syncs at once.
-     `default.project.json` names only the five scripts and tells Rojo to leave everything else alone, so it can't
-     touch the models or maps.
+   - **Rojo (live):** from this folder run `~/tools/roblox-dev/rojo/rojo.exe serve` (it listens on port 34872),
+     then in Studio open **Plugins → Rojo** and press **Connect**. Every save syncs at once, even GClient at over
+     200,000 characters (tested 2026-10-27, both ways). `default.project.json` names only the scripts and tells
+     Rojo to leave everything else alone, so it can't touch the models or maps. While connected, Rojo keeps an
+     `__Rojo_SessionLock` marker in ServerStorage; it goes when you disconnect.
    - **Sync (on demand):** run `python tools/bridge.py .`, then paste `tools/sync.lua` into Studio's command bar.
      It copies only the scripts that changed, and skips any file that doesn't compile.
 4. Playtest, then commit.

@@ -835,7 +835,8 @@ function bulletLook.skin(style, c)
 	-- (A trail is bought to be seen: a long, wide streak that starts bright, a soft halo round the shot, and sparkles.)
 	local t = style.trail
 	skin.trail = { w = math.max(t and t.w or 0, style.r * 2.2) * 1.2, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
-	table.insert(skin.bits, { "ball", Vector3.one * style.r * 3, glow, 0.8, name = "Halo" })
+	-- (About 2.6 studs across however big the look is drawn, so a big look like the censer's doesn't get a huge one.)
+	table.insert(skin.bits, { "ball", Vector3.one * 2.6 / (style.show or bulletLook.SHOW), glow, 0.8, name = "Halo" })
 	skin.sparkle = { color = glow, rate = c.sparkle or 18 }
 	bulletLook.skins[key] = skin
 	return skin

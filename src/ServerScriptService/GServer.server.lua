@@ -397,6 +397,8 @@ local function setLook(player, mode)
 		local base = d:GetAttribute("BaseT")
 		if base then
 			d.Transparency = mode == "hidden" and 1 or mode == "ghost" and math.max(base, 0.65) or base
+		elseif d:IsA("ParticleEmitter") and d.Name == "SkinDrips" then
+			d.Enabled = mode ~= "hidden" -- (a gun skin's blood stops dripping while you're inside a body)
 		end
 	end
 end
@@ -865,11 +867,11 @@ DevRemote.OnServerEvent:Connect(function(player, action, value)
 			if root then root.CFrame = Shared.floorStart(f) * CFrame.new((i - 2.5) * 3, 0, 0) end
 		end
 		tower.landing()
-	elseif action == "trail" or action == "possess" then
-		-- Try on any trail or possession effect, anywhere, for this session only ("none" wears nothing).
+	elseif action == "trail" or action == "possess" or action == "skin" then
+		-- Try on any trail, possession effect or gun skin, anywhere, for this session only ("none" wears nothing).
 		local c = Shared.COSMETIC_BY_ID[type(value) == "string" and value or ""]
-		if value == "none" or (c and table.find(action == "trail" and Shared.TRAILS or Shared.POSSESS_FX, c)) then
-			player:SetAttribute(action == "trail" and "DevTrail" or "DevPossessFx", value)
+		if value == "none" or (c and table.find(Shared.STYLE_SLOTS[action], c)) then
+			player:SetAttribute(({ trail = "DevTrail", possess = "DevPossessFx", skin = "DevGunSkin" })[action], value)
 			shop.refresh(player)
 		end
 	elseif action == "vip" then

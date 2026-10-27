@@ -286,17 +286,29 @@ test("cosmetics have unique ids in COSMETIC_BY_ID, and earned ones name real tro
 	local seen, n = {}, 0
 	local trophies = { keeper_master = true }
 	for _, d in ipairs(Shared.DIFFICULTY) do trophies["beat_" .. d.id] = true end
-	for _, list in ipairs({ Shared.TRAILS, Shared.POSSESS_FX }) do
+	for _, list in ipairs({ Shared.TRAILS, Shared.POSSESS_FX, Shared.GUN_SKINS }) do
 		for _, c in ipairs(list) do
 			n += 1
 			if seen[c.id] then bad("cosmetic id %s is used twice", c.id) end
 			seen[c.id] = true
 			if Shared.COSMETIC_BY_ID[c.id] ~= c then bad("COSMETIC_BY_ID[%s] isn't that cosmetic", c.id) end
 			if c.earn and not trophies[c.earn] then bad("%s is earned with %s, which isn't a trophy", c.id, c.earn) end
-			if not (c.pass or c.earn or c.vip) then bad("%s has no way to get it (pass, earn or vip)", c.id) end
+			if not (c.pass or c.earn or c.vip or c.souls) then bad("%s has no way to get it (pass, earn, vip or souls)", c.id) end
 		end
 	end
 	if count(Shared.COSMETIC_BY_ID) ~= n then bad("COSMETIC_BY_ID has %d, the lists %d", count(Shared.COSMETIC_BY_ID), n) end
+end)
+
+test("gun skins each have a whole look, and a fair souls price", function(bad)
+	for _, c in ipairs(Shared.GUN_SKINS) do
+		if c.tint then
+			if type(c.shell) ~= "number" or c.shell <= 0 or c.shell >= 1 then bad("%s's shell should be see-through (between 0 and 1)", c.id) end
+		elseif not (c.color and type(c.material) == "string") then
+			bad("%s has neither a tint nor a colour and material", c.id)
+		end
+		if c.souls and (c.souls <= 0 or c.souls ~= math.floor(c.souls)) then bad("%s costs %s souls", c.id, tostring(c.souls)) end
+		if c.souls and c.pass then bad("%s is both a pass and bought with souls", c.id) end
+	end
 end)
 
 test("every floor and boss has music", function(bad)

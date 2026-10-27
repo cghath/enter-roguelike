@@ -70,7 +70,7 @@ function shop.cleanPrefs(t)
 	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true }
 end
 local function loadProfile(player)
-	local p = { souls = 0, guns = {}, seen = {}, found = {}, loaded = false, dirty = false }
+	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, loaded = false, dirty = false }
 	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
 	profiles[player] = p
 	if saveStore then
@@ -120,6 +120,11 @@ local function loadProfile(player)
 				p.streak = tonumber(data.streak) or 0
 				p.trail = type(data.trail) == "string" and data.trail or nil
 				p.possess = type(data.possess) == "string" and data.possess or nil
+				p.skin = type(data.skin) == "string" and data.skin or nil
+				for _, id in ipairs(type(data.skins) == "table" and data.skins or {}) do
+					local c = Shared.COSMETIC_BY_ID[id]
+					if c and c.souls then p.skins[id] = true end
+				end
 				p.prefs = shop.cleanPrefs(data.prefs)
 			end
 		else
@@ -160,7 +165,7 @@ function G.saveProfile(player, final)
 			p.dirty = false
 			local release = p.final
 			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
-				trail = p.trail, possess = p.possess, prefs = p.prefs }
+				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), prefs = p.prefs }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)

@@ -320,6 +320,9 @@ local function holdGun(player)
 		weld.Parent = p
 		p.Parent = model
 	end
+	-- Your gun skin (Shared.GUN_SKINS), on every piece.
+	local skin = Shared.COSMETIC_BY_ID[player:GetAttribute("GunSkin") or ""]
+	for _, piece in ipairs(model:GetChildren()) do Shared.wearSkin(piece, skin) end
 	model.Parent = character
 	-- Match the rest of the body: hidden inside a possessed body, see-through while down.
 	rememberLook(character)

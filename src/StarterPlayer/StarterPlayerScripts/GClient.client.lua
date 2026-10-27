@@ -1324,7 +1324,7 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- watching; in the lobby only these personal ones get through.
 local lob = {
 	watch = { on = false, index = 1 },
-	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
+	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
 function lob.involved()
@@ -1673,6 +1673,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("soul", 2 + math.random() * 0.8)
 	elseif kind == "bought" then
 		hud.showToast("Thank you! It's yours: equip it in the STYLE panel", GOLD, 4)
+		playSound("victory", 1.4)
+	elseif kind == "skinbought" then
+		hud.showToast((Shared.COSMETIC_BY_ID[a] and Shared.COSMETIC_BY_ID[a].name or "The skin") .. " is on: every gun you hold wears it", GOLD, 4)
 		playSound("victory", 1.4)
 	elseif kind == "tipthanks" then
 		hud.showToast("Thank you so much for the tip! ♥", GOLD, 4)
@@ -3148,7 +3151,7 @@ do
 		b.Activated:Connect(function() dev.remote:FireServer("gun", id) end)
 	end
 	-- (Three columns, as tall as the list needs, with the run shortcuts and the god toggle underneath.)
-	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 196)
+	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 244)
 end
 -- Run shortcuts for testing the tower: everyone to this floor's boss, and every enemy here dead (the boss too).
 for i, action in ipairs({ { "boss", "GO TO BOSS" }, { "killall", "KILL ALL" } }) do
@@ -3173,7 +3176,7 @@ end
 for i, item in ipairs({
 	{ "trail", function() dev.remote:FireServer("trail", dev.cycle(Shared.TRAILS, player:GetAttribute("Trail"))) end },
 	{ "possess", function() dev.remote:FireServer("possess", dev.cycle(Shared.POSSESS_FX, player:GetAttribute("PossessFx"))) end },
-	{ "vip", function() dev.remote:FireServer("vip", not player:GetAttribute("VIP")) end },
+	{ "skin", function() dev.remote:FireServer("skin", dev.cycle(Shared.GUN_SKINS, player:GetAttribute("GunSkin"))) end },
 	{ "play", function()
 		local root = getRoot()
 		if not root then return end
@@ -3182,9 +3185,10 @@ for i, item in ipairs({
 		playSound("possess")
 		cosmetic.possess(player:GetAttribute("PossessFx"), pos)
 	end },
+	{ "vip", function() dev.remote:FireServer("vip", not player:GetAttribute("VIP")) end },
 }) do
 	local left = (i - 1) % 2 == 0
-	local b = make("TextButton", { Position = UDim2.new(left and 0 or 0.5, left and 12 or 4, 1, i <= 2 and -190 or -142), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(120, 85, 30), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+	local b = make("TextButton", { Position = UDim2.new(left and 0 or 0.5, left and 12 or 4, 1, -238 + 48 * math.floor((i - 1) / 2)), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(120, 85, 30), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
 	round(b, 8)
 	make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
 	b.Activated:Connect(item[2])
@@ -3208,6 +3212,8 @@ function dev.update()
 		local fx = Shared.COSMETIC_BY_ID[player:GetAttribute("PossessFx") or ""]
 		dev.style.trail.Text = "TRAIL: " .. (trail and string.upper(trail.name) or "NONE")
 		dev.style.possess.Text = "POSSESS FX: " .. (fx and string.upper(fx.name) or "NONE")
+		local skin = Shared.COSMETIC_BY_ID[player:GetAttribute("GunSkin") or ""]
+		dev.style.skin.Text = "GUN SKIN: " .. (skin and string.upper(skin.name) or "NONE")
 		dev.style.vip.Text = player:GetAttribute("VIP") and "VIP: ON" or "VIP: OFF"
 		dev.style.play.Text = "PLAY POSSESS FX"
 	end
@@ -3444,7 +3450,8 @@ function wardrobe.section(order, title, note)
 	make("UIGridLayout", { CellSize = UDim2.new(0, 156, 0, 150), CellPadding = UDim2.new(0, 10, 0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, grid)
 	return grid
 end
--- A card: a picture (a colour swatch for a trail, an icon otherwise), the name, a line about it, and a button.
+-- A card: a picture (a colour swatch for a trail, a gun wearing it for a gun skin, an icon otherwise), the name, a
+-- line about it, and a button.
 function wardrobe.card(grid, order, item, kind)
 	local card = make("Frame", { LayoutOrder = order, BackgroundColor3 = Color3.fromRGB(48, 40, 64), ZIndex = 42 }, grid)
 	round(card, 10)
@@ -3456,6 +3463,16 @@ function wardrobe.card(grid, order, item, kind)
 			ColorSequenceKeypoint.new(0.75, Color3.fromHSV(0.62, 0.9, 1)), ColorSequenceKeypoint.new(1, Color3.fromHSV(0.83, 0.9, 1)) })
 			or ColorSequence.new({ ColorSequenceKeypoint.new(0, item.tail), ColorSequenceKeypoint.new(0.6, item.glow), ColorSequenceKeypoint.new(1, item.core) })
 		make("UIGradient", { Color = seq }, pic)
+	elseif kind == "skin" then
+		pic.BackgroundColor3 = Color3.fromRGB(30, 24, 42)
+		local vf, cam = book.viewport(pic, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 44 })
+		local mesh, dist = book.gunMesh("buster")
+		if mesh then
+			Shared.wearSkin(mesh, item)
+			mesh.Parent = vf
+		end
+		dist *= 0.38 -- (close in: the picture is a wide strip)
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, dist * 0.1, dist), Vector3.zero)
 	else
 		pic.BackgroundColor3 = Color3.fromRGB(30, 24, 42)
 		text(pic, { Size = UDim2.fromScale(1, 1), Text = item.icon or "★", Font = Enum.Font.GothamBlack, ZIndex = 44 })
@@ -3472,9 +3489,11 @@ end
 do
 	local trails = wardrobe.section(1, "BULLET TRAILS", "your shots, as everyone sees them")
 	for i, t in ipairs(Shared.TRAILS) do wardrobe.card(trails, i, t, "trail") end
-	local possess = wardrobe.section(3, "POSSESSION EFFECTS", "when you take a body")
+	local skins = wardrobe.section(3, "GUN SKINS", "on every gun you hold")
+	for i, t in ipairs(Shared.GUN_SKINS) do wardrobe.card(skins, i, t, "skin") end
+	local possess = wardrobe.section(5, "POSSESSION EFFECTS", "when you take a body")
 	for i, t in ipairs(Shared.POSSESS_FX) do wardrobe.card(possess, i, t, "possess") end
-	local extras = wardrobe.section(5, "VIP & SUPPORT")
+	local extras = wardrobe.section(7, "VIP & SUPPORT")
 	wardrobe.card(extras, 1, { name = Shared.VIP.name, desc = Shared.VIP.desc, icon = "★" }, "vip")
 	wardrobe.card(extras, 2, { name = Shared.TIP.name, desc = Shared.TIP.desc, icon = "♥" }, "tip")
 end
@@ -3497,6 +3516,7 @@ function wardrobe.price(pass, fallback)
 end
 
 -- What each card's button says and does, from what you own and have on.
+wardrobe.ATTRS = { trail = "Trail", possess = "PossessFx", skin = "GunSkin" } -- (what each kind has on)
 function wardrobe.state(entry)
 	local item, kind = entry.item, entry.kind
 	local owned = {}
@@ -3511,10 +3531,14 @@ function wardrobe.state(entry)
 		if (Shared.TIP.pass or 0) ~= 0 then return "TIP " .. wardrobe.price(Shared.TIP.pass, Shared.TIP.robux), Color3.fromRGB(170, 70, 110), "buy", Shared.TIP.pass end
 		return "COMING SOON", Color3.fromRGB(70, 62, 86)
 	end
-	local on = player:GetAttribute(kind == "trail" and "Trail" or "PossessFx") == item.id
+	local on = player:GetAttribute(wardrobe.ATTRS[kind]) == item.id
 	if on then return "EQUIPPED", Color3.fromRGB(150, 100, 30), "unequip" end
 	if owned[item.id] then return "EQUIP", Color3.fromRGB(90, 70, 150), "equip" end
 	if item.earn then return item.how, Color3.fromRGB(70, 62, 86) end
+	if item.souls then
+		local afford = (player:GetAttribute("Souls") or 0) >= item.souls
+		return item.souls .. " SOULS", afford and Color3.fromRGB(60, 140, 80) or Color3.fromRGB(70, 62, 86), "soulsbuy"
+	end
 	if item.vip then return "WITH VIP", Color3.fromRGB(70, 62, 86), Shared.VIP.pass ~= 0 and "buy" or nil, Shared.VIP.pass end
 	if item.pass == 0 then return "COMING SOON", Color3.fromRGB(70, 62, 86) end
 	return wardrobe.price(item.pass, item.robux), Color3.fromRGB(60, 140, 80), "buy", item.pass
@@ -3529,13 +3553,15 @@ function wardrobe.refresh()
 end
 function wardrobe.press(entry)
 	local _, _, action, pass = wardrobe.state(entry)
-	local slot = entry.kind == "trail" and "trail" or "possess"
+	local slot = entry.kind
 	if action == "equip" then
 		remotes:WaitForChild("Style"):FireServer(slot, entry.item.id)
 	elseif action == "unequip" then
 		remotes:WaitForChild("Style"):FireServer(slot, nil)
 	elseif action == "buy" then
 		MarketplaceService:PromptGamePassPurchase(player, pass)
+	elseif action == "soulsbuy" then
+		remotes:WaitForChild("Style"):FireServer("buy", entry.item.id)
 	elseif action == "tip" then
 		MarketplaceService:PromptProductPurchase(player, Shared.TIP.product)
 	end
@@ -3555,7 +3581,7 @@ wardrobe.close.Activated:Connect(function() wardrobe.toggle(false) end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.C then wardrobe.toggle(not wardrobe.open) end
 end)
-for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "VIP", "Tipped" }) do
+for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "GunSkin", "Souls", "VIP", "Tipped" }) do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		if wardrobe.open then wardrobe.refresh() end
 	end)

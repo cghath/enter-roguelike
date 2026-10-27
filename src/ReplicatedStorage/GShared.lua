@@ -973,9 +973,70 @@ Shared.POSSESS_FX = {
 	{ id = "vortex", name = "Soul Vortex", pass = 2052785453, robux = 149, icon = "🌀", desc = "Souls spiral into the body" },
 	{ id = "embers", name = "Embers", earn = "beat_hard", how = "Conquer Hard", icon = "🔥", desc = "A burst of rising embers" },
 }
+-- Gun skins: a finish on whichever gun you hold, as everyone sees it. A skin with a tint keeps the gun's paint under
+-- a see-through glowing shell; one without takes the paint off for a solid colour and material. drip: blood runs off
+-- it. souls: bought with souls in the Style panel (and saved), rather than a pass or a trophy.
+Shared.GUN_SKINS = {
+	{ id = "bone", name = "Bone", souls = 150, icon = "🦴", desc = "Pale carved bone, every gun",
+		color = Color3.fromRGB(235, 225, 200), material = "Limestone" },
+	{ id = "gilded", name = "Gilded", souls = 500, icon = "👑", desc = "Solid gold, every gun",
+		color = Color3.fromRGB(212, 160, 40), material = "Metal" },
+	{ id = "haunted", name = "Haunted", earn = "beat_normal", how = "Conquer the Spire", icon = "👻", desc = "Washed in ghost-green light",
+		tint = Color3.fromRGB(40, 255, 110), shell = 0.5 },
+	{ id = "blood", name = "Bloodsoaked", pass = 0, robux = 99, icon = "🩸", desc = "Soaked red, and dripping",
+		tint = Color3.fromRGB(120, 0, 15), shell = 0.4, drip = Color3.fromRGB(140, 0, 15) },
+}
+-- What can be worn at once: one of each list.
+Shared.STYLE_SLOTS = { trail = Shared.TRAILS, possess = Shared.POSSESS_FX, skin = Shared.GUN_SKINS }
 Shared.COSMETIC_BY_ID = {}
-for _, list in ipairs({ Shared.TRAILS, Shared.POSSESS_FX }) do
+for _, list in ipairs({ Shared.TRAILS, Shared.POSSESS_FX, Shared.GUN_SKINS }) do
 	for _, c in ipairs(list) do Shared.COSMETIC_BY_ID[c.id] = c end
+end
+-- Puts a gun skin on one piece of a gun (its mesh, or one block of a gun built from blocks). The shell and the drips
+-- go inside the piece, so they move and go with it.
+function Shared.wearSkin(part, skin)
+	if not skin then return end
+	if skin.tint then
+		local shell = part:Clone()
+		shell:ClearAllChildren()
+		shell.Name = "SkinShell"
+		if shell:IsA("MeshPart") then shell.TextureID = "" end
+		shell.Color = skin.tint
+		shell.Material = Enum.Material.Neon
+		shell.Transparency = skin.shell
+		shell.Size = part.Size * 1.04
+		shell.CFrame = part.CFrame
+		shell.Massless = true
+		shell.CanCollide, shell.CanQuery, shell.CanTouch, shell.CastShadow = false, false, false, false
+		if not part.Anchored then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = part, shell
+			weld.Parent = shell
+		end
+		shell.Parent = part
+	else
+		if part:IsA("MeshPart") then part.TextureID = "" end
+		part.Color = skin.color
+		part.Material = Enum.Material[skin.material]
+	end
+	if skin.drip then
+		local drips = Instance.new("ParticleEmitter")
+		drips.Name = "SkinDrips"
+		drips.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		drips.Color = ColorSequence.new(skin.drip)
+		drips.LightEmission = 0
+		drips.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.22), NumberSequenceKeypoint.new(1, 0.12) })
+		drips.Squash = NumberSequence.new(0.9) -- (drawn tall, like a falling drop)
+		drips.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.8, 0), NumberSequenceKeypoint.new(1, 1) })
+		drips.Lifetime = NumberRange.new(0.5, 0.8)
+		drips.Rate = 10
+		drips.Speed = NumberRange.new(0, 0.5)
+		drips.Acceleration = Vector3.new(0, -30, 0)
+		drips.EmissionDirection = Enum.NormalId.Bottom
+		drips.Shape = Enum.ParticleEmitterShape.Box
+		drips.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+		drips.Parent = part
+	end
 end
 
 -- Music: the lobby's track, a hype track for each floor and one for each boss fight. All are licensed APM Music tracks

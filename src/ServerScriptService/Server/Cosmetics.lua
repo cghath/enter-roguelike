@@ -8,14 +8,16 @@ local resetPlayer, setupCharacter, DEV_USERS, cards, gunLook, holdGun = G.resetP
 local loadProfile, profiles, runSouls, special, syncProfile, withRetries = G.loadProfile, G.profiles, G.runSouls, G.special, G.syncProfile, G.withRetries
 
 -- Cosmetics -------------------------------------------------------------------------------------------------------
--- Looks only (Shared.TRAILS, Shared.POSSESS_FX, Shared.VIP). Roblox is asked which Game Passes you own when you
--- join and after a purchase; trophies and VIP unlock the rest. Your screen reads your Owned list, and everyone's
--- screen reads the equipped Trail and PossessFx (and VIP) from player attributes. What you equip is saved.
+-- Looks only (Shared.TRAILS, Shared.POSSESS_FX, Shared.GUN_SKINS, Shared.VIP). Roblox is asked which Game Passes
+-- you own when you join and after a purchase; trophies, VIP and souls unlock the rest. Your screen reads your Owned
+-- list, and everyone's screen reads the equipped Trail and PossessFx (and VIP) from player attributes; the GunSkin
+-- attribute goes on the gun in your hand (holdGun). What you equip, and the skins you buy, are saved.
 shop.market = game:GetService("MarketplaceService")
 shop.remote = remote("Style")
 function shop.owns(player, c)
 	local p, passes = profiles[player], shop.passes[player]
 	if c.earn then return p ~= nil and p.seen[c.earn] == true end
+	if c.souls then return p ~= nil and p.skins[c.id] == true end
 	if c.vip then return passes ~= nil and passes[Shared.VIP.pass] == true end
 	return passes ~= nil and c.pass ~= 0 and passes[c.pass] == true
 end
@@ -33,7 +35,7 @@ function shop.refresh(player)
 	local devVip = player:GetAttribute("DevVIP")
 	player:SetAttribute("VIP", (devVip == nil and passes ~= nil and passes[Shared.VIP.pass] == true) or devVip == true or nil)
 	player:SetAttribute("Tipped", passes ~= nil and passes[Shared.TIP.pass] == true or nil)
-	for slot, attr in pairs({ trail = "Trail", possess = "PossessFx" }) do
+	for slot, attr in pairs({ trail = "Trail", possess = "PossessFx", skin = "GunSkin" }) do
 		local id = p[slot]
 		local ok = id ~= nil and Shared.COSMETIC_BY_ID[id] ~= nil and shop.owns(player, Shared.COSMETIC_BY_ID[id])
 		-- (Something no longer owned, say a refunded pass, comes off, but only once Roblox has surely answered.)
@@ -110,18 +112,45 @@ remote("Prefs").OnServerEvent:Connect(function(player, t)
 	p.dirty = true
 	player:SetAttribute("Prefs", game:GetService("HttpService"):JSONEncode(clean))
 end)
--- Equip one you own (or nil to take it off).
+-- Equip one you own (or nil to take it off), or ("buy", id) a gun skin that costs souls.
 shop.remote.OnServerEvent:Connect(function(player, slot, id)
 	local p = profiles[player]
-	if not p or (slot ~= "trail" and slot ~= "possess") then return end
+	if not p then return end
+	if slot == "buy" then
+		shop.buy(player, id)
+		return
+	end
+	if not Shared.STYLE_SLOTS[slot] then return end
 	if id ~= nil then
 		local c = type(id) == "string" and Shared.COSMETIC_BY_ID[id]
-		if not c or not table.find(slot == "trail" and Shared.TRAILS or Shared.POSSESS_FX, c) or not shop.owns(player, c) then return end
+		if not c or not table.find(Shared.STYLE_SLOTS[slot], c) or not shop.owns(player, c) then return end
 	end
 	p[slot] = id
 	p.dirty = true
 	shop.refresh(player)
 end)
+-- Buying a gun skin with souls: it goes on straight away.
+function shop.buy(player, id)
+	local p = profiles[player]
+	local c = type(id) == "string" and Shared.COSMETIC_BY_ID[id]
+	if not p or not c or not c.souls or not table.find(Shared.GUN_SKINS, c) or p.skins[c.id] then return end
+	if not p.loaded then
+		FxRemote:FireClient(player, "pickup", "Your save isn't loaded, so nothing can be bought")
+		return
+	end
+	if p.souls < c.souls then
+		FxRemote:FireClient(player, "notenough", c.souls - p.souls)
+		return
+	end
+	p.souls -= c.souls
+	stats.souls(player, false, c.souls, p.souls, c.id, true)
+	p.skins[c.id] = true
+	p.skin = c.id
+	p.dirty = true
+	syncProfile(player) -- (souls, and shop.refresh: Owned and GunSkin)
+	FxRemote:FireClient(player, "skinbought", c.id)
+	task.spawn(G.saveProfile, player)
+end
 shop.market.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
 	if not bought then return end
 	-- (Bought before Roblox has said what else they own: kept, and added to that answer when it comes.)
@@ -164,6 +193,7 @@ Players.PlayerAdded:Connect(function(player)
 		holdGun(player)
 	end)
 	player:GetAttributeChangedSignal("TrickForm"):Connect(function() holdGun(player) end)
+	player:GetAttributeChangedSignal("GunSkin"):Connect(function() holdGun(player) end)
 	player:SetAttribute("InRun", false)
 	resetPlayer(player) -- new players start in the lobby, at the SpawnLocation by the gate
 	task.spawn(loadProfile, player)

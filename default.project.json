@@ -70,6 +70,21 @@
         },
         "Observatory": {
           "$path": "src/ServerStorage/Builders/Observatory.lua"
+        },
+        "Rock": {
+          "$path": "src/ServerStorage/Builders/Rock.lua"
+        },
+        "CryptDressing": {
+          "$path": "src/ServerStorage/Builders/CryptDressing.lua"
+        },
+        "Doors": {
+          "$path": "src/ServerStorage/Builders/Doors.lua"
+        },
+        "Atmosphere": {
+          "$path": "src/ServerStorage/Builders/Atmosphere.lua"
+        },
+        "Lobby": {
+          "$path": "src/ServerStorage/Builders/Lobby.lua"
         }
       }
     },

@@ -2,7 +2,7 @@
 -- GServer requires the parts in order. What one shares with the others goes through G (see State): what it
 -- uses comes in at the top, and what the others use from it goes out at the bottom.
 local G = require(script.Parent.State)
-local TweenService, Shared, doorFolder, FxRemote, gameState, dyingFolder = G.TweenService, G.Shared, G.doorFolder, G.FxRemote, G.gameState, G.dyingFolder
+local moveDoor, Shared, doorFolder, FxRemote, gameState, dyingFolder = G.moveDoor, G.Shared, G.doorFolder, G.FxRemote, G.gameState, G.dyingFolder
 local lootFolder, START_SPOT, tower, party, rooms, enemies = G.lootFolder, G.START_SPOT, G.tower, G.party, G.rooms, G.enemies
 local enemyBullets, playerBullets, outgoing, stopPhantoms, runners, fx = G.enemyBullets, G.playerBullets, G.outgoing, G.stopPhantoms, G.runners, G.fx
 local awardBadge, onboardingStep, runStep, stats, revive, resetPlayer = G.awardBadge, G.onboardingStep, G.runStep, G.stats, G.revive, G.resetPlayer
@@ -157,9 +157,7 @@ function G.resetRun()
 			setDoors(room, true)
 			for _, c in ipairs(Shared.CORRIDORS) do
 				local door = (c[3] == room.id and c[1] == room.lockedBy and doorFolder:FindFirstChild(c[1] .. "_" .. c[2]))
-				if door then
-					TweenService:Create(door, TweenInfo.new(0.3), { Position = Vector3.new(door.Position.X, Shared.WALL_HEIGHT / 2, door.Position.Z), Transparency = 0 }):Play()
-				end
+				if door then moveDoor(door, true) end
 			end
 		end
 	end

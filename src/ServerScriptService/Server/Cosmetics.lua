@@ -274,9 +274,9 @@ local function buildForge()
 		-- The label is filled in on each player's screen (owned, or the price).
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "Price"
-		tag.Size = UDim2.new(7.5, 0, 2.3, 0) -- in studs, so it shrinks with the world on phones
-		tag.StudsOffset = Vector3.new(0, i % 2 == 0 and 7.8 or 5.4, 0) -- (staggered, so neighbours don't overlap)
-		tag.MaxDistance = 45 -- (only the nearby labels, so they don't pile up)
+		tag.Size = UDim2.new(6, 0, 1.9, 0) -- in studs, so it shrinks with the world on phones
+		tag.StudsOffset = Vector3.new(0, i % 2 == 0 and 7.4 or 5.4, 0) -- (staggered, so neighbours don't overlap)
+		tag.MaxDistance = 22 -- (only the labels of the stands you're at: from the path they'd pile up into a jumble)
 		tag.LightInfluence = 0
 		tag.Parent = stand
 		local label = Instance.new("TextLabel")

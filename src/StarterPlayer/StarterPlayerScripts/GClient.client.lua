@@ -4056,7 +4056,9 @@ player.CameraMinZoomDistance = 6
 player.CameraMaxZoomDistance = 30
 -- Moonlit graveyard vs the dungeon: the lighting changes with where the camera is (on this screen only).
 lob.dungeonLight = { Ambient = game.Lighting.Ambient, OutdoorAmbient = game.Lighting.OutdoorAmbient, FogColor = game.Lighting.FogColor, FogStart = game.Lighting.FogStart, FogEnd = game.Lighting.FogEnd }
-lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(16, 20, 38), FogStart = 140, FogEnd = 320 }
+-- (The fog starts close enough to hide where the world ends, and is a misty blue, so the dead forest and hills
+-- stand out against it as dark shapes.)
+lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(46, 52, 84), FogStart = 60, FogEnd = 300 }
 function lob.setLighting(inLobby)
 	if inLobby == lob.lit then return end
 	lob.lit = inLobby

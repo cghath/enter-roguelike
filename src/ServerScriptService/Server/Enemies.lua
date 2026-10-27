@@ -8,10 +8,12 @@ local rootOf, runners, alivePlayers, fx, testSwitch, bulletAt = G.rootOf, G.runn
 local makeLook, angleTo = G.makeLook, G.angleTo
 
 -- Enemies ---------------------------------------------------------------------------
+-- (Each bar stays hidden until its enemy is first hurt, so a fresh room isn't a crowd of full bars.)
 local function updateBar(e)
 	local bar = e.model:FindFirstChild("Bar", true)
 	if bar then
 		bar.Fill.Size = UDim2.new(math.clamp(e.hp / e.max, 0, 1), 0, 1, 0)
+		bar.Enabled = e.hp < e.max
 	end
 end
 
@@ -37,26 +39,37 @@ local function spawnEnemy(kind, room, pos, golden)
 	if not def.boss then
 		local gui = Instance.new("BillboardGui")
 		gui.Name = "Bar"
-		-- Sized in studs (not pixels) so it shrinks with the world on small phone screens.
-		gui.Size = UDim2.new(2.1 + def.radius * 1.35, 0, 0.55, 0)
-		gui.StudsOffset = Vector3.new(0, def.radius + 2.6, 0)
+		-- Sized in studs (not pixels) so it shrinks with the world on small phone screens. A slim rounded pill.
+		gui.Size = UDim2.new(1.7 + def.radius * 1.1, 0, 0.3, 0)
+		gui.StudsOffset = Vector3.new(0, def.radius + 2.4, 0)
 		gui.LightInfluence = 0 -- (AlwaysOnTop bars didn't show up with this camera)
+		gui.Enabled = false -- (see updateBar)
 		gui.Parent = model.Core
 		local back = Instance.new("Frame")
 		back.Size = UDim2.new(1, 0, 1, 0)
-		back.BackgroundColor3 = Color3.fromRGB(30, 25, 35)
+		back.BackgroundColor3 = Color3.fromRGB(20, 16, 26)
+		back.BackgroundTransparency = 0.2
 		back.BorderSizePixel = 0
 		back.Parent = gui
 		local edge = Instance.new("UIStroke")
-		edge.Color = Color3.fromRGB(10, 8, 14)
+		edge.Color = Color3.fromRGB(8, 6, 12)
 		edge.Thickness = 1
 		edge.Parent = back
 		local fill = Instance.new("Frame")
 		fill.Name = "Fill"
 		fill.Size = UDim2.new(1, 0, 1, 0)
-		fill.BackgroundColor3 = Color3.fromRGB(230, 70, 90)
+		fill.BackgroundColor3 = Color3.new(1, 1, 1)
 		fill.BorderSizePixel = 0
 		fill.Parent = gui
+		local shade = Instance.new("UIGradient")
+		shade.Color = ColorSequence.new(Color3.fromRGB(255, 120, 125), Color3.fromRGB(205, 45, 75))
+		shade.Rotation = 90
+		shade.Parent = fill
+		for _, f in ipairs({ back, fill }) do
+			local round = Instance.new("UICorner")
+			round.CornerRadius = UDim.new(0.5, 0)
+			round.Parent = f
+		end
 		-- Shown once it's weak enough to possess.
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "Tag"

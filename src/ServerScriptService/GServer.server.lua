@@ -571,14 +571,17 @@ require(Parts.Props) -- props: the breakable and solid things in rooms
 local buildProps, damageProp, partProp, props = G.buildProps, G.damageProp, G.partProp, G.props
 
 -- Rooms ---------------------------------------------------------------------------------
+-- Shuts a door (up out of the floor) or opens it. (Open doors wait under the floor, unseen: they'd show through the
+-- gaps beside the corridors.) Its whole frame moves, so the portcullis bars welded to it go too; a door with a
+-- ClosedT is that see-through while shut (the red glow behind the bars, see Builders/Doors).
+local function moveDoor(door, closed)
+	local y = closed and Shared.WALL_HEIGHT / 2 or -9
+	TweenService:Create(door, TweenInfo.new(0.3), { CFrame = door.CFrame - Vector3.new(0, door.Position.Y - y, 0), Transparency = closed and (door:GetAttribute("ClosedT") or 0) or 1 }):Play()
+end
 local function setDoors(room, closed)
 	for _, side in ipairs(room.doors) do
 		local door = doorFolder:FindFirstChild(room.id .. "_" .. side)
-		if door then
-			-- (Open doors wait under the floor, unseen: they'd show through the gaps beside the corridors.)
-			local y = closed and Shared.WALL_HEIGHT / 2 or -9
-			TweenService:Create(door, TweenInfo.new(0.3), { Position = Vector3.new(door.Position.X, y, door.Position.Z), Transparency = closed and 0 or 1 }):Play()
-		end
+		if door then moveDoor(door, closed) end
 	end
 end
 
@@ -725,7 +728,7 @@ local function startFight(room, trigger)
 end
 
 G.remote, G.rooms, G.onboardingStep, G.runStep, G.stats, G.setWalk = remote, rooms, onboardingStep, runStep, stats, setWalk
-G.revive, G.setDoors = revive, setDoors
+G.revive, G.setDoors, G.moveDoor = revive, setDoors, moveDoor
 require(Parts.Cards) -- upgrade cards
 
 require(Parts.Tower) -- the tower: floors, landings and their stairs

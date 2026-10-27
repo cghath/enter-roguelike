@@ -105,8 +105,10 @@ mat.node_tree.links.new(img_node.outputs["Color"], bsdf.inputs["Base Color"])
 gun.data.materials.clear()
 gun.data.materials.append(mat)
 
-# Muzzle (+X) turned to +Y, which the glTF export makes -Z; the middle of its box at the origin.
-turn = Matrix.Rotation(1.5707963, 4, "Z")
+# Muzzle (+X) turned to -Y: the glTF export makes that +Z, and Roblox's importer turns models round (180° about
+# up), so it lands on -Z. (The Coffin Nailer and Heartbeat Revolver were exported before this was known and came in
+# backwards: their GunModels meshes carry Rot = 0, 180, 0 instead.) The middle of its box at the origin.
+turn = Matrix.Rotation(-1.5707963, 4, "Z")
 gun.data.transform(turn)
 grip = turn @ GRIP
 corners = [v.co for v in gun.data.vertices]
@@ -121,9 +123,9 @@ bpy.ops.object.select_all(action="DESELECT")
 gun.select_set(True)
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, GUN + ".glb"), export_format="GLB", use_selection=True)
 
-# Blender (x, y, z) is Roblox (x, z, -y).
+# Blender (x, y, z) is glTF (x, z, -y), which the importer turns round to Roblox (-x, z, y).
 def roblox(v):
-    return (v.x, v.z, -v.y)
+    return (-v.x, v.z, v.y)
 
 
 ss = roblox(size)

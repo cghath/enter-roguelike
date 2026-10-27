@@ -2581,7 +2581,9 @@ function gunFx.heartGlow(s, model, pulse, color)
 	end
 	local w, tall = body.Size.X, body.Size.Y * 0.3
 	local grow = 1.06 + 0.2 * pulse
-	local cf = body.CFrame * CFrame.new(at * body.Size)
+	-- (Heart is in the straightened gun's axes, barrel along -Z: undo the mesh's Rot turn first.)
+	local r = body:GetAttribute("Rot") or Vector3.zero
+	local cf = body.CFrame * CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z)):Inverse() * CFrame.new(at * body.Size)
 	local seen = body.Transparency < 0.5 and body.LocalTransparencyModifier < 0.5
 	local fade = seen and math.clamp(0.9 - 0.45 * pulse, 0.25, 0.9) or 1
 	for i, part in ipairs(h.parts) do

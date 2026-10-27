@@ -382,10 +382,11 @@ local function makeLook(kind, cf)
 	return model
 end
 
--- Players' looks: "normal", "ghost" (down) or "hidden" (inside a body).
+-- Players' looks: "normal", "ghost" (down) or "hidden" (inside a body). The body they're wearing (BodyLook) is
+-- never touched: it's what's seen while they're hidden.
 local function rememberLook(character)
 	for _, d in ipairs(character:GetDescendants()) do
-		if (d:IsA("BasePart") or d:IsA("Decal")) and d:GetAttribute("BaseT") == nil then
+		if (d:IsA("BasePart") or d:IsA("Decal")) and d:GetAttribute("BaseT") == nil and not d:FindFirstAncestor("BodyLook") then
 			d:SetAttribute("BaseT", d.Transparency)
 		end
 	end
@@ -395,7 +396,9 @@ local function setLook(player, mode)
 	if not character then return end
 	for _, d in ipairs(character:GetDescendants()) do
 		local base = d:GetAttribute("BaseT")
-		if base then
+		if d:FindFirstAncestor("BodyLook") then
+			continue
+		elseif base then
 			d.Transparency = mode == "hidden" and 1 or mode == "ghost" and math.max(base, 0.65) or base
 		elseif d:IsA("ParticleEmitter") and d.Name == "SkinDrips" then
 			d.Enabled = mode ~= "hidden" -- (a gun skin's blood stops dripping while you're inside a body)

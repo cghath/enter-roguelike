@@ -1323,7 +1323,7 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- The lobby (filled in further down). Effects from the dungeon only matter to you if you're down there or
 -- watching; in the lobby only these personal ones get through.
 local lob = {
-	watch = { on = false, index = 1 },
+	watch = { on = false, index = 1, startedAt = 0 },
 	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
@@ -4120,6 +4120,9 @@ function lob.watchTarget()
 end
 -- Starts watching a random runner (from the button or the scrying mirror).
 function lob.startWatch()
+	-- (Once a second at most: a controller's X at the mirror can arrive both as the prompt and as the button.)
+	if os.clock() - lob.watch.startedAt < 1 then return end
+	lob.watch.startedAt = os.clock()
 	local list = lob.watchTargets()
 	if #list == 0 then
 		-- A run on another server: off there to watch the one the mirror is showing.
@@ -4334,12 +4337,16 @@ end)
 lob.prevBtn.Activated:Connect(function() lob.watch.index -= 1 end)
 lob.nextBtn.Activated:Connect(function() lob.watch.index += 1 end)
 lob.backBtn.Activated:Connect(lob.stopWatch)
--- Controllers: D-pad up starts (or stops) watching, left and right switch who you follow, B stops.
+-- Controllers: D-pad up starts (or stops) watching, left and right switch who you follow, B stops. X at the mirror
+-- starts watching too, even if Roblox's own prompt misses the press (players on Xbox found it did).
 UserInputService.InputBegan:Connect(function(input)
 	if player:GetAttribute("InRun") then return end
 	local k = input.KeyCode
+	local root = getRoot()
 	if k == Enum.KeyCode.DPadUp then
 		if lob.watch.on then lob.stopWatch() else lob.startWatch() end
+	elseif k == Enum.KeyCode.ButtonX and not lob.watch.on and lob.mirror and root and (root.Position - lob.mirror.Glass.Position).Magnitude < 14 then
+		lob.startWatch()
 	elseif lob.watch.on and k == Enum.KeyCode.DPadLeft then
 		lob.watch.index -= 1
 	elseif lob.watch.on and k == Enum.KeyCode.DPadRight then

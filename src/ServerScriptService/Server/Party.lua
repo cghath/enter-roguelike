@@ -81,8 +81,20 @@ party.TS.TeleportInitFailed:Connect(function(player, _, message)
 	local watcher = party.sending[player] == "watch"
 	party.sending[player] = nil
 	warn("Enter: teleport failed for " .. player.Name .. ": " .. tostring(message))
+	local tries = party.isRunServer and party.homeTries[player]
+	if tries then
+		-- (A run server sending them home: their own lobby may be gone, so any lobby, after a moment.)
+		if tries < 3 then
+			FxRemote:FireClient(player, "pickup", "Couldn't reach your lobby: finding another...", Color3.fromRGB(255, 200, 120))
+			task.delay(2, function() party.sendBack({ player }, nil) end)
+		else
+			FxRemote:FireClient(player, "pickup", "The lobby can't be reached right now. Step into the portal to play again here", Color3.fromRGB(255, 150, 120))
+		end
+		return
+	end
 	FxRemote:FireClient(player, watcher and "watchfail" or "partyfail")
 end)
+Players.PlayerRemoving:Connect(function(player) party.homeTries[player] = nil end)
 -- (A run server) who it's waiting for, from the first arrival's teleport data.
 function party.arrive(player)
 	if not party.isRunServer then return end
@@ -142,11 +154,17 @@ function party.home(group)
 		for p, from in pairs(party.watchers) do party.sendBack({ p }, from or nil) end
 	end)
 end
--- Players back to a lobby server: from (that server's JobId) if it's still there with room, or any lobby.
+-- Players back to a lobby server: from (that server's JobId) if it's still there with room, or any lobby. A teleport
+-- can also fail after it's been asked for (their lobby closed while they were away, as an empty one does): then
+-- TeleportInitFailed tries any lobby, up to three tries in all (party.homeTries).
+party.homeTries = {} -- (a run server) player -> how many times they've been sent home
 function party.sendBack(players, from)
 	local stay = {}
 	for _, p in ipairs(players) do
-		if p.Parent then table.insert(stay, p) end
+		if p.Parent then
+			table.insert(stay, p)
+			party.homeTries[p] = (party.homeTries[p] or 0) + 1
+		end
 	end
 	if #stay == 0 or RunService:IsStudio() then return end
 	local ok = false
@@ -342,9 +360,10 @@ local function updatePortals(step)
 		local pad = portal:FindFirstChild("Pad")
 		if pad then
 			local group = {}
-			-- (A lobby server sends groups to servers of their own, so its portals are always open; a run server's
-			-- never are.)
-			if not party.isRunServer and (party.teleports() or not G.runActive or G.runMode == "phantom") then
+			-- (A lobby server sends groups to servers of their own, so its portals are always open. A run server's
+			-- open once its run is over, for anyone who couldn't be sent home: they play again right here.)
+			local open = not party.isRunServer or party.started and not G.runActive
+			if open and (party.teleports() or not G.runActive or G.runMode == "phantom") then
 				for _, p in ipairs(Players:GetPlayers()) do
 					local root = rootOf(p)
 					if root and not p:GetAttribute("InRun") and not party.sending[p] and #group < Shared.PARTY_SIZE

@@ -388,7 +388,7 @@ rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid") }
 -- Forward is -Z. spin turns it flat as it flies, tumble flips it end over end, sway wiggles it side to side.
 -- Looks are drawn SHOW times bigger than the shot really is (a style's show changes that), or from up where the
 -- camera is they'd be specks; the hit size stays the same.
-local bulletLook = { pools = {}, SHOW = 1.8 }
+local bulletLook = { pools = {}, SHOW = 2.7 }
 do
 	local C, V, N = Color3.fromRGB, Vector3.new, CFrame.new
 	local A = function(x, y, z) return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) end
@@ -414,7 +414,7 @@ do
 			{ "block", V(0.26, 0.2, 0.4), C(222, 208, 172), 0, N(0.1, 0, -0.45) * A(0, 35, 0) },
 		}, trail = { w = 0.3, life = 0.07, C(240, 230, 205), C(200, 180, 140) } },
 		-- Lance: a long purple ghost spear with a white point.
-		lance = { r = 0.6, show = 1.35, bits = {
+		lance = { r = 0.6, show = 2, bits = {
 			{ "egg", V(0.3, 0.3, 3), C(215, 170, 255) },
 			{ "egg", V(0.75, 0.75, 3.4), C(150, 80, 255), 0.6 },
 			{ "egg", V(0.22, 0.22, 0.9), C(255, 255, 255), 0, N(0, 0, -1.35) },
@@ -484,7 +484,7 @@ do
 			{ "ball", V(0.16, 0.16, 0.16), C(180, 150, 80), 0, N(0, 0, 0.72) },
 		}, trail = { w = 0.3, life = 0.09, z = 0.3, C(230, 235, 255), C(150, 160, 200) } },
 		-- Bulwark Knight: a spiked golden ball.
-		bulwark = { r = 0.6, show = 1.5, spin = 10, bits = {
+		bulwark = { r = 0.6, show = 2.25, spin = 10, bits = {
 			{ "ball", V(0.9, 0.9, 0.9), C(235, 205, 120), 0, nil },
 			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(0.5, 0, 0) * A(45, 45, 0) },
 			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(-0.5, 0, 0) * A(45, 45, 0) },
@@ -494,7 +494,7 @@ do
 			{ "ball", V(1.3, 1.3, 1.3), C(255, 210, 110), 0.75 },
 		}, trail = { w = 0.55, life = 0.12, C(255, 225, 140), C(200, 150, 60) } },
 		-- Banshee: a wail, a curved ripple of sound.
-		banshee = { r = 0.9, show = 1.3, bits = {
+		banshee = { r = 0.9, show = 1.95, bits = {
 			{ "egg", V(1.7, 0.25, 0.35), C(200, 235, 255), 0.25 },
 			{ "egg", V(1, 0.25, 0.32), C(200, 235, 255), 0.35, N(0.95, 0, 0.32) * A(0, -30, 0) },
 			{ "egg", V(1, 0.25, 0.32), C(200, 235, 255), 0.35, N(-0.95, 0, 0.32) * A(0, 30, 0) },
@@ -507,7 +507,7 @@ do
 			{ "block", V(0.4, 0.15, 0.34), C(110, 170, 80), 0, N(-0.2, -0.45, 0) },
 		}, trail = { w = 0.45, life = 0.1, C(170, 230, 140), C(80, 150, 60) } },
 		-- Wick: a fireball.
-		wick = { r = 0.6, show = 1.5, bits = {
+		wick = { r = 0.6, show = 2.25, bits = {
 			{ "ball", V(0.6, 0.6, 0.6), C(255, 250, 200) },
 			{ "egg", V(1, 1, 1.7), C(255, 150, 40), 0.25, N(0, 0, 0.4) },
 			{ "egg", V(1.4, 1.4, 2.3), C(255, 70, 20), 0.65, N(0, 0, 0.6) },
@@ -525,7 +525,7 @@ do
 			{ "block", V(0.5, 0.1, 0.5), C(255, 220, 120), 0.1 },
 			{ "ball", V(1.1, 1.1, 1.1), C(255, 120, 190), 0.75 },
 		}, trail = { w = 0.5, life = 0.14, C(255, 150, 200), C(150, 80, 255) } },
-		rose_shard = { r = 0.4, show = 2.3, tumble = 18, bits = {
+		rose_shard = { r = 0.4, show = 3.45, tumble = 18, bits = {
 			{ "block", V(0.12, 0.45, 0.7), C(120, 200, 255), 0.1 },
 			{ "block", V(0.1, 0.3, 0.4), C(255, 230, 120), 0.1, N(0, 0.1, 0.2) },
 		}, trail = { w = 0.3, life = 0.1, C(150, 220, 255), C(255, 120, 190) } },
@@ -537,7 +537,7 @@ do
 			{ "block", V(0.34, 0.06, 0.1), C(255, 220, 120), 0, N(0, 0.42, -0.09) },
 		}, trail = { w = 0.45, life = 0.1, z = 0.3, C(170, 225, 255), C(80, 150, 255) } },
 		-- Censer Flail: smouldering lumps of incense, puffing smoke.
-		censer = { r = 1.3, show = 2.4, spin = 5, bits = {
+		censer = { r = 1.3, show = 3.6, spin = 5, bits = {
 			{ "block", V(0.55, 0.45, 0.55), C(255, 140, 50), 0, A(20, 35, 10) },
 			{ "ball", V(0.35, 0.35, 0.35), C(255, 235, 170), 0, N(0, 0.1, 0) },
 			{ "ball", V(1.1, 1.1, 1.1), C(200, 190, 175), 0.55, N(0, 0.15, 0.5), plain },
@@ -566,7 +566,7 @@ do
 			{ "block", V(1.1, 0.08, 0.16), C(255, 235, 150) },
 			{ "block", V(1.1, 0.08, 0.16), C(255, 235, 150), 0, A(0, 90, 0) },
 		}, trail = { w = 0.35, life = 0.12, C(255, 240, 170), C(255, 190, 90) } },
-		golem = { r = 1.1, show = 1.1, spin = 3, bits = {
+		golem = { r = 1.1, show = 1.65, spin = 3, bits = {
 			{ "ball", V(1.6, 1.6, 1.6), C(225, 150, 90) },
 			{ "cyl", V(0.08, 2.7, 2.7), C(240, 210, 150), 0.2, A(20, 0, 90) },
 		}, trail = { w = 1, life = 0.15, C(240, 180, 110), C(160, 90, 50) } },
@@ -577,7 +577,7 @@ do
 	}
 	-- Four beats in a row: a glowing heart, always turned to face you (faceCam), like a sprite. (Two round lobes
 	-- and a square turned 45° for the point, plus a glint.)
-	bulletLook.styles.rad.cool = { r = 0.56, show = 1.5, faceCam = true, bits = {
+	bulletLook.styles.rad.cool = { r = 0.56, show = 2.25, faceCam = true, bits = {
 		{ "ball", V(0.62, 0.62, 0.5), C(255, 45, 80), 0, N(-0.2, 0.13, 0) },
 		{ "ball", V(0.62, 0.62, 0.5), C(255, 45, 80), 0, N(0.2, 0.13, 0) },
 		{ "block", V(0.58, 0.58, 0.45), C(255, 45, 80), 0, N(0, -0.1, 0) * A(0, 0, 45) },
@@ -637,9 +637,9 @@ do
 			table.insert(bits, { "egg", V(0.38, 0.22, 1.2), C(255, 200, 50), 0, CFrame.lookAt(dir * 0.64, dir * 1.64), turn = 3 })
 			table.insert(bits, { "egg", V(0.14, 0.12, 0.7), C(255, 255, 240), 0, CFrame.lookAt(dir * 0.5 + Vector3.new(0, 0.06, 0), dir * 1.5 + Vector3.new(0, 0.06, 0)), turn = 3 })
 		end
-		bulletLook.styles.starcaller = { r = 0.75, show = 1.25, bits = bits, sparkle = { color = C(255, 235, 160), rate = 30 },
+		bulletLook.styles.starcaller = { r = 0.75, show = 1.9, bits = bits, sparkle = { color = C(255, 235, 160), rate = 30 },
 			trail = { w = 1.2, life = 0.35, z = 1, C(255, 230, 140), C(255, 255, 255) } }
-		bulletLook.styles.stardust = { r = 0.45, show = 1.5, spin = 9, sway = 0.08, sparkle = { color = C(190, 215, 255), rate = 8 }, bits = {
+		bulletLook.styles.stardust = { r = 0.45, show = 2.25, spin = 9, sway = 0.08, sparkle = { color = C(190, 215, 255), rate = 8 }, bits = {
 			{ "ball", V(0.35, 0.35, 0.35), C(255, 255, 255) },
 			{ "egg", V(0.15, 0.1, 1.15), C(160, 205, 255) },
 			{ "egg", V(0.15, 0.1, 1.15), C(160, 205, 255), 0, A(0, 90, 0) },
@@ -649,7 +649,7 @@ do
 		}, trail = { w = 0.45, life = 0.3, C(200, 225, 255), C(120, 150, 255) } }
 	end
 	-- A fully charged Soul Charger shot is a skull.
-	bulletLook.styles.charger.charged = { r = 1.1, show = 1.3, bits = {
+	bulletLook.styles.charger.charged = { r = 1.1, show = 1.95, bits = {
 		{ "ball", V(1.9, 1.9, 1.9), C(200, 250, 235) },
 		{ "block", V(1, 0.45, 0.6), C(130, 215, 190), 0, N(0, -0.65, -0.55) },
 		{ "ball", V(0.55, 0.55, 0.55), C(10, 25, 25), 0, N(-0.4, 0.3, -0.72), plain },

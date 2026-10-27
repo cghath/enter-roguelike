@@ -4,3 +4,6 @@ __pycache__/
 Thumbs.db
 *.rbxl.lock
 sourcemap.json
+*.blend1
+# Big preview renders: remade by art/blender/<gun>.py
+art/renders/*.png

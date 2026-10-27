@@ -386,22 +386,27 @@ rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid") }
 -- on and a short trail. Sizes are for the attack's normal radius (r) and grow with Big Shot cards. Pieces:
 -- { shape, size, color, transparency, offset, material }; shapes are ball, egg (a stretched ball), block, cyl.
 -- Forward is -Z. spin turns it flat as it flies, tumble flips it end over end, sway wiggles it side to side.
-local bulletLook = { pools = {} }
+-- Looks are drawn SHOW times bigger than the shot really is (a style's show changes that), or from up where the
+-- camera is they'd be specks; the hit size stays the same.
+local bulletLook = { pools = {}, SHOW = 1.8 }
 do
 	local C, V, N = Color3.fromRGB, Vector3.new, CFrame.new
 	local A = function(x, y, z) return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z)) end
 	local plain = Enum.Material.SmoothPlastic -- (only eyes and other dark bits: the rest glow, or they'd vanish in the crypt)
 	local along = A(0, 90, 0) -- (a cylinder lies along X; this turns it to point forward)
 	bulletLook.styles = {
-		-- Candle Pistol: a gold ember with a flame behind it.
+		-- Candle Pistol: a slug of candle wax, burning, its flame streaming behind.
 		pistol = { r = 0.45, bits = {
-			{ "egg", V(0.55, 0.55, 0.7), C(255, 245, 200) },
-			{ "egg", V(0.9, 0.9, 1.5), C(255, 170, 60), 0.3, N(0, 0, 0.35) },
-		}, trail = { w = 0.55, life = 0.12, z = 0.5, C(255, 220, 120), C(255, 90, 30) } },
-		-- Repeater: little drops of green soul-fire.
-		repeater = { r = 0.5, bits = {
-			{ "egg", V(0.45, 0.45, 0.55), C(225, 255, 235) },
-			{ "egg", V(0.85, 0.85, 1.4), C(80, 255, 140), 0.3, N(0, 0, 0.35) },
+			{ "cyl", V(0.5, 0.36, 0.36), C(255, 240, 205), 0, along },
+			{ "egg", V(0.5, 0.5, 0.95), C(255, 160, 50), 0.15, N(0, 0, 0.55) },
+			{ "egg", V(0.26, 0.26, 0.55), C(255, 240, 160), 0, N(0, 0, 0.45) },
+		}, trail = { w = 0.55, life = 0.12, z = 0.6, C(255, 220, 120), C(255, 90, 30) } },
+		-- Repeater: globs of green ectoplasm, dripping as they go.
+		repeater = { r = 0.5, sway = 0.08, bits = {
+			{ "egg", V(0.5, 0.42, 0.7), C(200, 255, 215) },
+			{ "egg", V(0.8, 0.6, 1.1), C(70, 255, 130), 0.35, N(0, 0, 0.15) },
+			{ "ball", V(0.22, 0.22, 0.22), C(120, 255, 160), 0, N(0.22, 0, 0.6) },
+			{ "ball", V(0.15, 0.15, 0.15), C(120, 255, 160), 0, N(-0.18, 0, 0.85) },
 		}, trail = { w = 0.5, life = 0.1, z = 0.4, C(140, 255, 170), C(40, 200, 90) } },
 		-- Bone Buster: shards of bone, tumbling.
 		buster = { r = 0.45, tumble = 14, bits = {
@@ -409,16 +414,16 @@ do
 			{ "block", V(0.26, 0.2, 0.4), C(222, 208, 172), 0, N(0.1, 0, -0.45) * A(0, 35, 0) },
 		}, trail = { w = 0.3, life = 0.07, C(240, 230, 205), C(200, 180, 140) } },
 		-- Lance: a long purple ghost spear with a white point.
-		lance = { r = 0.6, bits = {
+		lance = { r = 0.6, show = 1.35, bits = {
 			{ "egg", V(0.3, 0.3, 3), C(215, 170, 255) },
 			{ "egg", V(0.75, 0.75, 3.4), C(150, 80, 255), 0.6 },
 			{ "egg", V(0.22, 0.22, 0.9), C(255, 255, 255), 0, N(0, 0, -1.35) },
 		}, trail = { w = 0.6, life = 0.16, z = 1.5, C(200, 150, 255), C(110, 50, 220) } },
 		-- Coffin Nailer: iron nails, point first.
 		nailer = { r = 0.35, bits = {
-			{ "cyl", V(1.2, 0.15, 0.15), C(195, 195, 210), 0, along },
-			{ "egg", V(0.15, 0.15, 0.45), C(195, 195, 210), 0, N(0, 0, -0.7) },
-			{ "cyl", V(0.08, 0.42, 0.42), C(160, 160, 175), 0, N(0, 0, 0.6) * along },
+			{ "cyl", V(1.3, 0.17, 0.17), C(195, 195, 210), 0, along },
+			{ "egg", V(0.17, 0.17, 0.45), C(195, 195, 210), 0, N(0, 0, -0.75) },
+			{ "cyl", V(0.1, 0.5, 0.5), C(160, 160, 175), 0, N(0, 0, 0.65) * along },
 		}, trail = { w = 0.22, life = 0.09, z = 0.6, C(230, 230, 240), C(150, 150, 170) } },
 		-- Wisp Seeker: a tiny ghost with eyes, wiggling as it hunts.
 		seeker = { r = 0.6, sway = 0.2, bits = {
@@ -427,34 +432,41 @@ do
 			{ "ball", V(0.18, 0.18, 0.18), C(20, 20, 35), 0, N(-0.17, 0.3, -0.22), plain },
 			{ "ball", V(0.18, 0.18, 0.18), C(20, 20, 35), 0, N(0.17, 0.3, -0.22), plain },
 		}, trail = { w = 0.6, life = 0.28, z = 0.9, C(160, 230, 255), C(60, 140, 255) } },
-		-- Soul Charger: a teal pellet, or a glowing skull when charged up (see below).
-		charger = { r = 0.4, bits = {
-			{ "ball", V(0.5, 0.5, 0.5), C(220, 255, 245) },
-			{ "ball", V(0.9, 0.9, 0.9), C(120, 255, 220), 0.5 },
+		-- Soul Charger: a spinning teal soul-spark, or a glowing skull when charged up (see below).
+		charger = { r = 0.4, spin = 6, bits = {
+			{ "block", V(0.45, 0.25, 0.45), C(225, 255, 245), 0, A(0, 45, 0) },
+			{ "block", V(0.8, 0.12, 0.8), C(90, 255, 215), 0.4, A(0, 45, 0) },
 		}, trail = { w = 0.4, life = 0.1, C(150, 255, 230), C(40, 200, 170) } },
-		-- Heartbeat Revolver: blood-red pulses, until four beats in a row turn them into hearts (below).
+		-- Heartbeat Revolver: drops of blood, until four beats in a row turn them into hearts (below).
 		rad = { r = 0.4, bits = {
-			{ "ball", V(0.45, 0.45, 0.45), C(255, 225, 230) },
-			{ "ball", V(0.85, 0.85, 0.85), C(255, 40, 75), 0.35 },
+			{ "ball", V(0.5, 0.5, 0.5), C(255, 50, 80), 0, N(0, 0, -0.05) },
+			{ "egg", V(0.32, 0.32, 0.75), C(255, 50, 80), 0, N(0, 0, 0.32) },
+			{ "ball", V(0.14, 0.14, 0.14), C(255, 230, 235), 0, N(-0.1, 0.18, -0.12) },
 		}, trail = { w = 0.45, life = 0.12, C(255, 60, 90), C(120, 0, 30) } },
-		-- Two-Faced Revolver: pale blue tears when it weeps, and three hot embers when it wails.
+		-- Two-Faced Revolver: pale blue tears when it weeps, and three tumbling embers when it wails.
 		trick = { r = 0.4, bits = {
-			{ "egg", V(0.42, 0.42, 0.8), C(215, 238, 255) },
-			{ "egg", V(0.7, 0.7, 1.15), C(110, 175, 255), 0.5 },
+			{ "ball", V(0.48, 0.48, 0.48), C(215, 238, 255) },
+			{ "egg", V(0.3, 0.3, 0.75), C(160, 210, 255), 0, N(0, 0, 0.32) },
+			{ "ball", V(0.14, 0.14, 0.14), C(255, 255, 255), 0, N(-0.1, 0.18, -0.1) },
+			{ "egg", V(0.8, 0.8, 1.3), C(110, 175, 255), 0.6, N(0, 0, 0.2) },
 		}, trail = { w = 0.35, life = 0.12, z = 0.3, C(190, 225, 255), C(60, 110, 220) } },
-		trick_shotgun = { r = 0.5, bits = {
-			{ "ball", V(0.55, 0.55, 0.55), C(255, 235, 160) },
-			{ "ball", V(1, 1, 1), C(255, 100, 30), 0.45 },
+		trick_shotgun = { r = 0.5, tumble = 15, bits = {
+			{ "block", V(0.45, 0.45, 0.45), C(255, 220, 140), 0, A(20, 30, 10) },
+			{ "block", V(0.38, 0.38, 0.38), C(255, 110, 30), 0, N(0.12, 0.05, 0.1) * A(50, 10, 40) },
+			{ "ball", V(0.95, 0.95, 0.95), C(255, 90, 20), 0.6 },
 		}, trail = { w = 0.6, life = 0.08, C(255, 170, 60), C(200, 40, 10) } },
 		-- Bone Gatling: ivory splinters, lots of them.
 		vulcan = { r = 0.4, bits = {
 			{ "block", V(0.22, 0.22, 0.95), C(240, 232, 205) },
 			{ "egg", V(0.3, 0.3, 0.35), C(255, 250, 235), 0, N(0, 0, -0.45) },
 		}, trail = { w = 0.25, life = 0.06, z = 0.4, C(235, 225, 195), C(150, 130, 100) } },
-		-- Lich's Lantern: green ghost fire (the bullets it swallowed).
+		-- Lich's Lantern: the bullets it swallowed come back as little skulls in green ghost fire.
 		lantern = { r = 0.5, sway = 0.12, bits = {
-			{ "ball", V(0.55, 0.55, 0.55), C(220, 255, 225) },
-			{ "egg", V(0.85, 0.85, 1.4), C(90, 255, 130), 0.35, N(0, 0, 0.3) },
+			{ "ball", V(0.6, 0.55, 0.62), C(210, 255, 220) },
+			{ "ball", V(0.17, 0.17, 0.17), C(10, 40, 20), 0, N(-0.13, 0.22, -0.15), plain },
+			{ "ball", V(0.17, 0.17, 0.17), C(10, 40, 20), 0, N(0.13, 0.22, -0.15), plain },
+			{ "egg", V(0.75, 0.6, 1.4), C(80, 255, 130), 0.3, N(0, 0, 0.45) },
+			{ "egg", V(0.4, 0.3, 1), C(180, 255, 190), 0.2, N(0, 0.05, 0.65) },
 		}, trail = { w = 0.5, life = 0.16, z = 0.6, C(150, 255, 170), C(30, 160, 70) } },
 		-- Possessed bodies. Bonehead: a thrown bone, spinning.
 		bonehead = { r = 0.5, spin = 18, bits = {
@@ -472,7 +484,7 @@ do
 			{ "ball", V(0.16, 0.16, 0.16), C(180, 150, 80), 0, N(0, 0, 0.72) },
 		}, trail = { w = 0.3, life = 0.09, z = 0.3, C(230, 235, 255), C(150, 160, 200) } },
 		-- Bulwark Knight: a spiked golden ball.
-		bulwark = { r = 0.6, spin = 10, bits = {
+		bulwark = { r = 0.6, show = 1.5, spin = 10, bits = {
 			{ "ball", V(0.9, 0.9, 0.9), C(235, 205, 120), 0, nil },
 			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(0.5, 0, 0) * A(45, 45, 0) },
 			{ "block", V(0.22, 0.22, 0.22), C(255, 230, 160), 0, N(-0.5, 0, 0) * A(45, 45, 0) },
@@ -482,7 +494,7 @@ do
 			{ "ball", V(1.3, 1.3, 1.3), C(255, 210, 110), 0.75 },
 		}, trail = { w = 0.55, life = 0.12, C(255, 225, 140), C(200, 150, 60) } },
 		-- Banshee: a wail, a curved ripple of sound.
-		banshee = { r = 0.9, bits = {
+		banshee = { r = 0.9, show = 1.3, bits = {
 			{ "egg", V(1.7, 0.25, 0.35), C(200, 235, 255), 0.25 },
 			{ "egg", V(1, 0.25, 0.32), C(200, 235, 255), 0.35, N(0.95, 0, 0.32) * A(0, -30, 0) },
 			{ "egg", V(1, 0.25, 0.32), C(200, 235, 255), 0.35, N(-0.95, 0, 0.32) * A(0, 30, 0) },
@@ -495,7 +507,7 @@ do
 			{ "block", V(0.4, 0.15, 0.34), C(110, 170, 80), 0, N(-0.2, -0.45, 0) },
 		}, trail = { w = 0.45, life = 0.1, C(170, 230, 140), C(80, 150, 60) } },
 		-- Wick: a fireball.
-		wick = { r = 0.6, bits = {
+		wick = { r = 0.6, show = 1.5, bits = {
 			{ "ball", V(0.6, 0.6, 0.6), C(255, 250, 200) },
 			{ "egg", V(1, 1, 1.7), C(255, 150, 40), 0.25, N(0, 0, 0.4) },
 			{ "egg", V(1.4, 1.4, 2.3), C(255, 70, 20), 0.65, N(0, 0, 0.6) },
@@ -513,19 +525,23 @@ do
 			{ "block", V(0.5, 0.1, 0.5), C(255, 220, 120), 0.1 },
 			{ "ball", V(1.1, 1.1, 1.1), C(255, 120, 190), 0.75 },
 		}, trail = { w = 0.5, life = 0.14, C(255, 150, 200), C(150, 80, 255) } },
-		rose_shard = { r = 0.4, tumble = 18, bits = {
+		rose_shard = { r = 0.4, show = 2.3, tumble = 18, bits = {
 			{ "block", V(0.12, 0.45, 0.7), C(120, 200, 255), 0.1 },
 			{ "block", V(0.1, 0.3, 0.4), C(255, 230, 120), 0.1, N(0, 0.1, 0.2) },
 		}, trail = { w = 0.3, life = 0.1, C(150, 220, 255), C(255, 120, 190) } },
-		-- Holy Water Sprayer: glistening drops.
+		-- Holy Water Sprayer: glistening drops, each with a little gold cross.
 		holy = { r = 0.5, bits = {
-			{ "egg", V(0.4, 0.4, 0.6), C(220, 245, 255) },
-			{ "egg", V(0.7, 0.7, 1.1), C(110, 190, 255), 0.45, N(0, 0, 0.25) },
+			{ "egg", V(0.42, 0.42, 0.62), C(225, 245, 255) },
+			{ "egg", V(0.7, 0.7, 1.05), C(110, 190, 255), 0.45, N(0, 0, 0.2) },
+			{ "block", V(0.1, 0.06, 0.5), C(255, 220, 120), 0, N(0, 0.42, 0) },
+			{ "block", V(0.34, 0.06, 0.1), C(255, 220, 120), 0, N(0, 0.42, -0.09) },
 		}, trail = { w = 0.45, life = 0.1, z = 0.3, C(170, 225, 255), C(80, 150, 255) } },
-		-- Censer Flail: glowing embers flung all around.
-		censer = { r = 1.3, bits = {
-			{ "ball", V(0.5, 0.5, 0.5), C(255, 210, 120) },
-			{ "ball", V(1.1, 1.1, 1.1), C(220, 200, 170), 0.6 },
+		-- Censer Flail: smouldering lumps of incense, puffing smoke.
+		censer = { r = 1.3, show = 2.4, spin = 5, bits = {
+			{ "block", V(0.55, 0.45, 0.55), C(255, 140, 50), 0, A(20, 35, 10) },
+			{ "ball", V(0.35, 0.35, 0.35), C(255, 235, 170), 0, N(0, 0.1, 0) },
+			{ "ball", V(1.1, 1.1, 1.1), C(200, 190, 175), 0.55, N(0, 0.15, 0.5), plain },
+			{ "ball", V(0.8, 0.8, 0.8), C(180, 170, 160), 0.65, N(0.35, 0.2, 0.95), plain },
 		}, trail = { w = 0.8, life = 0.16, fade = 0.4, C(255, 200, 130), C(150, 140, 130) } },
 		-- The cathedral's bodies. Chorister: a sung note, bobbing.
 		chorister = { r = 0.6, sway = 0.18, bits = {
@@ -550,7 +566,7 @@ do
 			{ "block", V(1.1, 0.08, 0.16), C(255, 235, 150) },
 			{ "block", V(1.1, 0.08, 0.16), C(255, 235, 150), 0, A(0, 90, 0) },
 		}, trail = { w = 0.35, life = 0.12, C(255, 240, 170), C(255, 190, 90) } },
-		golem = { r = 1.1, spin = 3, bits = {
+		golem = { r = 1.1, show = 1.1, spin = 3, bits = {
 			{ "ball", V(1.6, 1.6, 1.6), C(225, 150, 90) },
 			{ "cyl", V(0.08, 2.7, 2.7), C(240, 210, 150), 0.2, A(20, 0, 90) },
 		}, trail = { w = 1, life = 0.15, C(240, 180, 110), C(160, 90, 50) } },
@@ -561,7 +577,7 @@ do
 	}
 	-- Four beats in a row: a glowing heart, always turned to face you (faceCam), like a sprite. (Two round lobes
 	-- and a square turned 45° for the point, plus a glint.)
-	bulletLook.styles.rad.cool = { r = 0.56, faceCam = true, bits = {
+	bulletLook.styles.rad.cool = { r = 0.56, show = 1.5, faceCam = true, bits = {
 		{ "ball", V(0.62, 0.62, 0.5), C(255, 45, 80), 0, N(-0.2, 0.13, 0) },
 		{ "ball", V(0.62, 0.62, 0.5), C(255, 45, 80), 0, N(0.2, 0.13, 0) },
 		{ "block", V(0.58, 0.58, 0.45), C(255, 45, 80), 0, N(0, -0.1, 0) * A(0, 0, 45) },
@@ -602,7 +618,7 @@ do
 			table.insert(bits, { "egg", V(0.26, 0.07, 1), body, 0, N(k * 0.18, 0.08, 1.25) * A(0, k * 16, 0) })
 			table.insert(bits, { "block", V(0.3, 0.05, 0.12), tip, 0, N(k * 0.32, 0.08, 1.72) * A(0, k * 16, 0) })
 		end
-		bulletLook.styles.crow = { r = 0.6, flap = { 16, math.rad(32) }, bits = bits, sparkle = { color = C(170, 130, 255), rate = 10 },
+		bulletLook.styles.crow = { r = 0.6, show = 1, flap = { 16, math.rad(32) }, bits = bits, sparkle = { color = C(170, 130, 255), rate = 10 },
 			trail = { w = 1.8, life = 0.18, z = 0.3, C(170, 130, 255), C(40, 25, 70) } }
 	end
 	-- The Starcaller's star: five glowing points that turn (turn = radians a second) inside a halo, trailing a comet
@@ -621,9 +637,9 @@ do
 			table.insert(bits, { "egg", V(0.38, 0.22, 1.2), C(255, 200, 50), 0, CFrame.lookAt(dir * 0.64, dir * 1.64), turn = 3 })
 			table.insert(bits, { "egg", V(0.14, 0.12, 0.7), C(255, 255, 240), 0, CFrame.lookAt(dir * 0.5 + Vector3.new(0, 0.06, 0), dir * 1.5 + Vector3.new(0, 0.06, 0)), turn = 3 })
 		end
-		bulletLook.styles.starcaller = { r = 0.75, bits = bits, sparkle = { color = C(255, 235, 160), rate = 30 },
+		bulletLook.styles.starcaller = { r = 0.75, show = 1.25, bits = bits, sparkle = { color = C(255, 235, 160), rate = 30 },
 			trail = { w = 1.2, life = 0.35, z = 1, C(255, 230, 140), C(255, 255, 255) } }
-		bulletLook.styles.stardust = { r = 0.45, spin = 9, sway = 0.08, sparkle = { color = C(190, 215, 255), rate = 8 }, bits = {
+		bulletLook.styles.stardust = { r = 0.45, show = 1.5, spin = 9, sway = 0.08, sparkle = { color = C(190, 215, 255), rate = 8 }, bits = {
 			{ "ball", V(0.35, 0.35, 0.35), C(255, 255, 255) },
 			{ "egg", V(0.15, 0.1, 1.15), C(160, 205, 255) },
 			{ "egg", V(0.15, 0.1, 1.15), C(160, 205, 255), 0, A(0, 90, 0) },
@@ -633,7 +649,7 @@ do
 		}, trail = { w = 0.45, life = 0.3, C(200, 225, 255), C(120, 150, 255) } }
 	end
 	-- A fully charged Soul Charger shot is a skull.
-	bulletLook.styles.charger.charged = { r = 1.1, bits = {
+	bulletLook.styles.charger.charged = { r = 1.1, show = 1.3, bits = {
 		{ "ball", V(1.9, 1.9, 1.9), C(200, 250, 235) },
 		{ "block", V(1, 0.45, 0.6), C(130, 215, 190), 0, N(0, -0.65, -0.55) },
 		{ "ball", V(0.55, 0.55, 0.55), C(10, 25, 25), 0, N(-0.4, 0.3, -0.72), plain },
@@ -720,7 +736,7 @@ end
 
 -- Gives a bullet its look, from the pool if one was used before (one pool per look and size).
 function bulletLook.give(b, style)
-	local s = math.clamp(b.radius / style.r, 0.5, 3)
+	local s = math.clamp(b.radius / style.r, 0.5, 3) * (style.show or bulletLook.SHOW)
 	local key = tostring(style) .. math.floor(s * 20 + 0.5)
 	-- selene: allow(shadowing)
 	local pool = bulletLook.pools[key]
@@ -742,7 +758,7 @@ function bulletLook.give(b, style)
 		sparkle.Enabled = sparkle.Rate > 0
 	end
 	local halo = root:FindFirstChild("Halo")
-	if halo then halo.Transparency = perf.level >= 3 and 0.6 or 1 end
+	if halo then halo.Transparency = perf.level >= 3 and 0.8 or 1 end
 end
 
 function bulletLook.drop(b)
@@ -795,9 +811,9 @@ function bulletLook.animate(root, flap, t)
 	end
 end
 
--- A gun's look in a cosmetic trail's colours (Shared.TRAILS): its first bit takes the core colour and its other glowing
--- bits the glow colour (dark, non-glowing bits such as eyes keep theirs), and the streak behind it fades to the tail
--- colour. Made once per look and trail; Prism makes eight, one per hue, and each shot takes the next.
+-- A gun's look in a cosmetic trail's colours (Shared.TRAILS): the shot itself keeps its own shape and colours (a nail
+-- stays a nail), its see-through glows take the glow colour, and the streak behind it fades to the tail colour.
+-- Made once per look and trail; Prism makes eight, one per hue, and each shot takes the next.
 bulletLook.skins, bulletLook.hue = {}, 0
 function bulletLook.skin(style, c)
 	local hue
@@ -811,15 +827,15 @@ function bulletLook.skin(style, c)
 	if hue then core, glow, tail = Color3.fromHSV(hue / 8, 0.25, 1), Color3.fromHSV(hue / 8, 0.9, 1), Color3.fromHSV(hue / 8, 1, 0.6) end
 	local skin = table.clone(style)
 	skin.bits = {}
-	for i, bit in ipairs(style.bits) do
+	for _, bit in ipairs(style.bits) do
 		local copy = table.clone(bit)
-		if not bit[6] then copy[3] = i == 1 and core or glow end
+		if not bit[6] and (bit[4] or 0) >= 0.3 then copy[3] = glow end
 		table.insert(skin.bits, copy)
 	end
 	-- (A trail is bought to be seen: a long, wide streak that starts bright, a soft halo round the shot, and sparkles.)
 	local t = style.trail
-	skin.trail = { w = math.max(t and t.w or 0, style.r * 2.2) * 1.5, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
-	table.insert(skin.bits, { "ball", Vector3.one * style.r * 4.4, glow, 0.6, name = "Halo" })
+	skin.trail = { w = math.max(t and t.w or 0, style.r * 2.2) * 1.2, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
+	table.insert(skin.bits, { "ball", Vector3.one * style.r * 3, glow, 0.8, name = "Halo" })
 	skin.sparkle = { color = glow, rate = c.sparkle or 18 }
 	bulletLook.skins[key] = skin
 	return skin

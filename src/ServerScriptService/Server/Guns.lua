@@ -185,6 +185,39 @@ function special.split(b, _from, _to, e)
 	fx("shatter", Vector3.new(at.X, Y, at.Z))
 end
 
+-- Storm Coil: a bolt that hits an enemy arcs on to the nearest enemy it hasn't touched (in reach, and not through a
+-- wall), again and again, each hit weaker (Shared.ATTACKS.storm). Screens draw the arcs (fx "arc") and the stuns.
+function special.arc(b, e)
+	local attack = Shared.ATTACKS[b.kind]
+	local points, touched = { e.pos }, { [e] = true }
+	special.shock(e, attack)
+	local damage, from = b.damage, e
+	for _ = 1, attack.chain do
+		damage *= attack.chainFalloff
+		local best, bestD
+		for _, o in ipairs(enemies) do
+			local d = not o.dead and not touched[o] and ((o.pos - from.pos) * flat).Magnitude
+			if d and d < attack.chainRange + o.radius and (not bestD or d < bestD) and not workspace:Raycast(from.pos, (o.pos - from.pos) * flat, rayParams) then
+				best, bestD = o, d
+			end
+		end
+		if not best then break end
+		touched[best] = true
+		table.insert(points, best.pos)
+		damageEnemy(best, damage)
+		special.shock(best, attack)
+		from = best
+	end
+	fx("arc", points)
+end
+-- The first time a Storm Coil's lightning touches an enemy, it's stunned (dazed) for a moment. Not bosses.
+function special.shock(e, attack)
+	if e.shocked or e.dead or e.def.boss then return end
+	e.shocked = true
+	e.dazedUntil = math.max(e.dazedUntil, os.clock() + attack.stun)
+	fx("stun", e.model, attack.stun)
+end
+
 -- Holy Water Sprayer: a drop that lands leaves a burning puddle there, or tops up one close by.
 special.puddles, special.smokes = {}, {}
 function special.addPuddle(owner, pos)
@@ -351,7 +384,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 			local a = math.rad(base + off)
 			local b = { x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = radius, pierce = pierce, bounce = bounce,
 				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, life = attack.life, owner = player, kind = attackId, hits = {},
-				split = attack.split, puddle = attack.puddle }
+				split = attack.split, puddle = attack.puddle, chain = attack.chain }
 			table.insert(playerBullets, b)
 			table.insert(list, { b.x, b.z, b.vx, b.vz, t0, attackId, radius, pierce, bounce, player.UserId })
 		end

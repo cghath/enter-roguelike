@@ -998,6 +998,10 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 				damageEnemy(e, b.damage)
 				if b.split then special.split(b, from, to, e) end -- (a Rose Window shard shatters)
+				if b.chain then
+					b.chain = nil -- (a Storm Coil bolt arcs on from the first enemy it hits, once)
+					special.arc(b, e)
+				end
 				if b.pierce then
 					b.hits[e] = true -- keeps going, but hits each enemy only once
 				else

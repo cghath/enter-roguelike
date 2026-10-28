@@ -82,6 +82,11 @@ Shared.ATTACKS = {
 	mortar = { name = "Meteor Mortar", gun = true, floor = 3, cooldown = 0.75, lob = true, range = 40, flight = 0.7, speed = 57, life = 0.7, damage = 9, blast = 7, radius = 0.8, angles = { 0 }, clip = 4, reload = 1.5, kick = 1.3, shell = Color3.fromRGB(120, 90, 80), color = Color3.fromRGB(255, 140, 70), desc = "Lobs a meteor over cover to where you aim. It bursts, hitting everything close by" },
 	-- Starcaller (split): a slow star that bursts into stardust where it hits an enemy; the stardust hunts the rest.
 	starcaller = { name = "Starcaller", gun = true, floor = 3, cooldown = 0.5, speed = 48, damage = 4, radius = 0.75, angles = { 0 }, split = "stardust", clip = 6, reload = 1.3, kick = 0.6, shell = Color3.fromRGB(150, 170, 255), color = Color3.fromRGB(255, 235, 140), desc = "Calls a star that bursts into five motes of stardust when it hits, and the stardust hunts other enemies" },
+	-- Storm Coil (chain): a bolt that arcs on from the enemy it hits to the nearest enemy it hasn't touched within
+	-- chainRange studs (not through walls), chain more times, each hit doing chainFalloff of the last. The first time
+	-- its lightning touches an enemy, that enemy is stunned (dazed) for stun seconds; bosses shrug it off.
+	storm = { name = "Storm Coil", gun = true, floor = 3, cooldown = 0.45, speed = 140, damage = 3, radius = 0.5, angles = { 0 }, life = 0.35, chain = 3, chainRange = 20, chainFalloff = 0.75, stun = 1,
+		clip = 8, reload = 1.4, kick = 0.6, color = Color3.fromRGB(140, 220, 255), desc = "A bolt of lightning that arcs through up to three more enemies, stunning each one the first time it's hit" },
 	stardust = { name = "Starcaller", gun = true, form = true, cooldown = 1, speed = 40, damage = 2, radius = 0.45, angles = { -70, -35, 0, 35, 70 }, home = 7, life = 0.9, color = Color3.fromRGB(190, 220, 255) },
 	bonehead = { name = "Triple shot", cooldown = 0.42, speed = 70, damage = 3, radius = 0.5, angles = { -7, 0, 7 }, color = Color3.fromRGB(240, 235, 210) },
 	wick = { name = "Flame ring", cooldown = 0.6, speed = 55, damage = 3, radius = 0.6, ring = 8, color = Color3.fromRGB(255, 150, 60) },
@@ -604,6 +609,7 @@ Shared.GUN_SHOP = {
 	-- The observatory's.
 	{ id = "starcaller", cost = 80 },
 	{ id = "mortar", cost = 90 },
+	{ id = "storm", cost = 85 },
 }
 -- The gun bestiary (the GUNS book and the Hall of Arms in the lobby) --------------------------------------
 -- Every gun in the order they're shown: the pistol, the guns everyone has, the Forge's (cheapest first), then

@@ -163,14 +163,15 @@ def torus(name, major, minor, loc, mat, rot=(math.pi / 2, 0, 0), keep=None):
     return finish(obj, mat)
 
 
-def tube(name, points, r, mat, taper=None, radii=None):
+def tube(name, points, r, mat, taper=None, radii=None, smooth=8, round_=3):
     """A smooth round tube through points (a vein, a hose, a bone), made into a mesh. taper: radius at the end, as a
-    share; radii: a share for each point instead."""
+    share; radii: a share for each point instead. smooth (steps between points) and round_ (roundness of its section)
+    can come down for a long tube with many points, like a coil, to keep the triangle count low."""
     curve = bpy.data.curves.new(name, "CURVE")
     curve.dimensions = "3D"
     curve.bevel_depth = r
-    curve.bevel_resolution = 3
-    curve.resolution_u = 8
+    curve.bevel_resolution = round_
+    curve.resolution_u = smooth
     curve.use_fill_caps = True
     spline = curve.splines.new("NURBS")
     spline.points.add(len(points) - 1)

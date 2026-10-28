@@ -164,6 +164,14 @@ local SOUNDS = {
 	dieMagic = { id = 9120288772, volume = 0.4, speed = 1.5 }, -- the tuning fork, high: a bright chime
 	-- One beat of the low-health heartbeat (played twice, "lub-dub"): "Acoustic Whomps 6", a boomy thump.
 	thump = { id = 9113042060, volume = 0.55 },
+	-- Guns with a shot sound of their own (GUN_SOUNDS; all Pro Sound Effects). fade: seconds to fade out after cut.
+	zapShot = { id = 9116279339, volume = 0.4, speed = 1.1 }, -- Storm Coil: "Lightning Flashes Quick Electrical Bursts 52"
+	zap = { id = 9114277757, volume = 0.35, speed = 1.2, cut = 0.45, fade = 0.3 }, -- ...and its arcs: "Electric Zaps 12"
+	nailShot = { id = 9117052716, volume = 0.45, speed = 1.1, cut = 0.16, fade = 0.1 }, -- Coffin Nailer: "Nail Gun Pneumatic Air Bursts 4", one burst of it
+	spray = { id = 9113044832, volume = 0.22, speed = 1.1 }, -- Holy Water Sprayer: "Aerosol Spray 12"
+	swing = { id = 9120972444, volume = 0.45 }, -- Censer Flail: "Wood Whoosh Slicing Air Quick Swings 1"
+	lanceShot = { id = 9120730097, volume = 0.4, speed = 1.3, cut = 0.5, fade = 0.4 }, -- Grave Lance: "Whoosh Impact 3"
+	rattle = { id = 9116361236, volume = 0.3 }, -- Bone Gatling: "Machine Gun Bursts 12"
 }
 task.spawn(function()
 	local list = {}
@@ -193,9 +201,26 @@ local function playSound(name, speed)
 	sound.Ended:Connect(function() sound:Destroy() end)
 	if s.cut then
 		task.delay(s.cut, function()
-			if sound.Parent then TweenService:Create(sound, TweenInfo.new(0.8), { Volume = 0 }):Play() end
+			if sound.Parent then TweenService:Create(sound, TweenInfo.new(s.fade or 0.8), { Volume = 0 }):Play() end
 		end)
 	end
+end
+
+-- A gun's shot sound: its own (GUN_SOUNDS), or the shared "shoot" pitched for it. every: at most one every this
+-- many seconds (the Bone Gatling's rattle already has several shots in it). big: a fully charged Soul Charger.
+local GUN_SOUNDS = {
+	storm = { "zapShot" }, nailer = { "nailShot" }, holy = { "spray" }, censer = { "swing" }, lance = { "lanceShot" }, vulcan = { "rattle", every = 0.45 },
+}
+local function shotSound(id, big)
+	local g = GUN_SOUNDS[id]
+	if not g then
+		playSound("shoot", id == "pistol" and 2.2 or id == "repeater" and 2.8 or big and 0.7 or 1.4)
+		return
+	end
+	local now = os.clock()
+	if g.every and now - (g.last or 0) < g.every then return end
+	g.last = now
+	playSound(g[1])
 end
 
 -- GUI helpers ------------------------------------------------------------------------------
@@ -588,6 +613,13 @@ do
 		{ "ball", V(1.5, 1.5, 0.4), C(255, 90, 120), 0.75 },
 	}, trail = { w = 0.6, life = 0.14, C(255, 60, 90), C(120, 0, 30) } }
 	-- Eight beats in a row: a bigger, white-hot heart that throws off sparks and leaves a long streak.
+	-- Storm Coil: a jagged bolt, white-hot in a blue glow, flickering side to side as it flies.
+	bulletLook.styles.storm = { r = 0.5, sway = 0.07, bits = {
+		{ "block", V(0.13, 0.13, 0.75), C(235, 250, 255), 0, N(0.12, 0, -0.5) * A(0, 28, 0) },
+		{ "block", V(0.13, 0.13, 0.75), C(235, 250, 255), 0, N(-0.12, 0, 0.05) * A(0, -28, 0) },
+		{ "block", V(0.13, 0.13, 0.6), C(235, 250, 255), 0, N(0.1, 0, 0.58) * A(0, 28, 0) },
+		{ "egg", V(0.7, 0.55, 2), C(110, 200, 255), 0.55 },
+	}, trail = { w = 0.5, life = 0.1, z = 0.8, C(200, 240, 255), C(60, 140, 255) } }
 	-- Bone Buster: each pellet of the spread is a shard (above), a tooth or a little knuckle bone, picked at random
 	-- (variants). They break into chips where they land (bulletLook.splat).
 	do
@@ -1078,6 +1110,51 @@ local function burst(pos, color, count, size)
 	end
 end
 
+-- A crackling bolt of lightning from a to b (the Storm Coil's arcs, sparks on what it stuns, its muzzle): a jagged
+-- line of thin neon pieces, a white-hot core in a blue glow, that jumps to a new shape every frame or two and fades
+-- over seconds.
+local function lightning(a, b, seconds, width)
+	local dir = b - a
+	local len = dir.Magnitude
+	if len < 0.1 then return end
+	width = width or 0.14
+	local n = math.clamp(math.floor(len / 1.6), 2, 10)
+	local side = dir.Unit:Cross(Vector3.yAxis)
+	side = side.Magnitude > 0.1 and side.Unit or Vector3.xAxis
+	local cores, glows = {}, {}
+	for i = 1, n do
+		cores[i] = make("Part", { Material = Enum.Material.Neon, Color = Color3.fromRGB(225, 248, 255), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		glows[i] = make("Part", { Material = Enum.Material.Neon, Color = Color3.fromRGB(90, 180, 255), Transparency = 0.6, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+	end
+	local wiggle = math.min(1.4, len * 0.2)
+	local function shape(fade)
+		local pts = { a }
+		for i = 1, n - 1 do
+			table.insert(pts, a + dir * (i / n) + side * (math.random() - 0.5) * wiggle + Vector3.new(0, (math.random() - 0.5) * wiggle * 0.5, 0))
+		end
+		table.insert(pts, b)
+		for i = 1, n do
+			local p, q = pts[i], pts[i + 1]
+			local cf = CFrame.lookAt((p + q) / 2, q)
+			local l = (q - p).Magnitude
+			cores[i].Size, cores[i].CFrame, cores[i].Transparency = Vector3.new(width, width, l + width), cf, fade
+			glows[i].Size, glows[i].CFrame, glows[i].Transparency = Vector3.new(width * 3.5, width * 3.5, l + width * 3), cf, 0.6 + 0.4 * fade
+		end
+	end
+	shape(0)
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < seconds do
+			task.wait(0.045)
+			shape(math.clamp((os.clock() - t0) / seconds, 0, 1) ^ 2)
+		end
+		for i = 1, n do
+			cores[i]:Destroy()
+			glows[i]:Destroy()
+		end
+	end)
+end
+
 -- Debris when something breaks, shaped by what it was made of (wood splinters and planks, metal plates and
 -- rings, bronze shards and the clapper, pottery chips, iron rods, glass shards):
 --   a flash, sparks and a puff of dust where it broke;
@@ -1528,6 +1605,31 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		debris.puff(a, glass)
 		debris.floorBits(a, Color3.fromHSV(math.random(), 0.6, 1), glass, 5)
 		playSound("ehit", 2.8)
+	elseif kind == "arc" then
+		-- A Storm Coil bolt arcing from enemy to enemy (a: the points, the first enemy hit first), with a flash on each.
+		local up = Vector3.new(0, 1, 0)
+		for k = 1, #a do
+			if a[k + 1] then lightning(a[k] + up, a[k + 1] + up, 0.24, 0.15) end
+			if k > 1 then
+				local flash = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * 1.2, CFrame = CFrame.new(a[k] + up), Material = Enum.Material.Neon, Color = Color3.fromRGB(170, 230, 255),
+					Transparency = 0.2, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+				TweenService:Create(flash, TweenInfo.new(0.18), { Size = Vector3.one * 2.6, Transparency = 1 }):Play()
+				task.delay(0.2, function() flash:Destroy() end)
+			end
+		end
+		playSound("zap", 1.05 + math.random() * 0.3)
+	elseif kind == "stun" then
+		-- An enemy stunned by a Storm Coil: a blue flash, then little sparks crackling over it for b seconds.
+		flashModel(a, Color3.fromRGB(150, 220, 255), 0.2)
+		task.spawn(function()
+			local t0 = os.clock()
+			while os.clock() - t0 < b and a.Parent do
+				local mid = a:GetPivot().Position
+				local function near() return mid + Vector3.new((math.random() - 0.5) * 3, math.random() * 2.2, (math.random() - 0.5) * 3) end
+				lightning(near(), near(), 0.09, 0.07)
+				task.wait(perf.level >= 2 and 0.09 or 0.2)
+			end
+		end)
 	elseif kind == "discovered" then
 		hud.showBanner("FOUND: " .. string.upper(a), GOLD, 3.2, "Yours for this run, and now for sale at the Soul Forge")
 	elseif kind == "secret" then
@@ -2312,14 +2414,14 @@ local function tryShoot(root, charge)
 			if r and not player:GetAttribute("Down") then
 				volley(r.Position + (origin - root.Position) * flat)
 				gunFx.shot(player, attack)
-				playSound("shoot", 3.2)
+				shotSound(id)
 			end
 		end)
 	end
 	ShootRemote:FireServer(origin, dir, charge)
 	gunFx.shot(player, attack, charge)
 	local big = charge and charge >= 0.6
-	playSound("shoot", id == "pistol" and 2.2 or id == "repeater" and 2.8 or id == "nailer" and 3.2 or big and 0.7 or 1.4)
+	shotSound(id, big)
 	if big then shakeUntil = os.clock() + 0.15 end
 end
 
@@ -2509,7 +2611,12 @@ function gunFx.shot(p, attack, charge)
 	}, fxFolder)
 	TweenService:Create(flash, TweenInfo.new(0.09), { Size = Vector3.one * size * 1.8, Transparency = 1 }):Play()
 	task.delay(0.1, function() flash:Destroy() end)
-	if attack.breakOpen then
+	if attack.chain then
+		-- A Storm Coil spits a crackle of lightning out of the muzzle (and its ball of lightning flares).
+		s.zap = os.clock()
+		local side = CFrame.Angles(0, (math.random() - 0.5) * 0.8, 0):VectorToWorldSpace(forward)
+		lightning(flash.Position, flash.Position + side * (1.5 + math.random()), 0.08, 0.1)
+	elseif attack.breakOpen then
 		-- A break-open gun keeps its shells in until it reloads (gunFx.breakOpen throws them out); a blast of bone dust instead.
 		gunFx.dust(flash.Position, forward)
 	elseif attack.shell then
@@ -2584,6 +2691,44 @@ function gunFx.breakOpen(s, model, k, attack)
 		if body then gunFx.dust(body.Position, -body.CFrame.UpVector) end
 	end
 	return 0.85 * ease(k / 0.15) * (1 - ease((k - 0.8) / 0.07))
+end
+
+-- The Storm Coil, every frame: the ball of lightning in its cage (the gun mesh's Orb attribute says where, like the
+-- Heartbeat Revolver's Heart) flickers with a glow that flares with each shot. Its reload (k: how far through it is)
+-- recharges instead of flipping: the ball brightens as it fills, the gun shudders harder and crackles with sparks,
+-- and it flashes blue when it's full. Returns its shudder (yaw, tip).
+function gunFx.recharge(s, model, k, now)
+	local body = model:FindFirstChild("Body")
+	local at = body and body:GetAttribute("Orb")
+	if typeof(at) == "Vector3" then
+		if not s.orb or s.orb.Parent ~= model then
+			if s.orb then s.orb:Destroy() end
+			s.orb = make("Part", { Name = "OrbGlow", Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = Color3.fromRGB(150, 225, 255),
+				Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, model)
+		end
+		local bright = math.max(k or 0, s.zap and math.exp(-(now - s.zap) / 0.1) or 0)
+		local r = body:GetAttribute("Rot") or Vector3.zero
+		s.orb.CFrame = body.CFrame * CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z)):Inverse() * CFrame.new(at * body.Size)
+		s.orb.Size = Vector3.one * body.Size.X * (0.72 + 0.3 * bright) * (0.95 + math.random() * 0.1)
+		local seen = body.Transparency < 0.5 and body.LocalTransparencyModifier < 0.5
+		s.orb.Transparency = seen and math.clamp(0.72 - 0.5 * bright + math.random() * 0.1, 0.15, 0.9) or 1
+	end
+	if not k then
+		s.recharged = nil
+		return 0, 0
+	end
+	if body and now - (s.sparkAt or 0) > (perf.level >= 2 and 0.07 or 0.16) then
+		s.sparkAt = now
+		local c, r = body.Position, body.Size.Magnitude * 0.4
+		local function near() return c + Vector3.new((math.random() - 0.5) * r, (math.random() - 0.3) * r, (math.random() - 0.5) * r) end
+		lightning(near(), near(), 0.07, 0.06 + 0.05 * k)
+	end
+	if k > 0.92 and not s.recharged then
+		s.recharged = true
+		flashModel(model, Color3.fromRGB(150, 220, 255), 0.25)
+	end
+	local shake = 0.03 + 0.1 * k
+	return (math.random() - 0.5) * shake, (math.random() - 0.5) * shake
 end
 
 -- Someone picked up a new gun: it twirls and glows (once the server has put it in their hand).
@@ -2713,6 +2858,13 @@ function gunFx.update(dt)
 			if attack and attack.breakOpen then
 				spin = 0
 				droop = gunFx.breakOpen(s, model, k, attack)
+			elseif attack and attack.chain then
+				spin = 0
+				yaw, tip = gunFx.recharge(s, model, k, now)
+			end
+			if s.orb and not (attack and attack.chain) then
+				s.orb:Destroy()
+				s.orb = nil
 			end
 			if s.flourish then
 				local f = (now - s.flourish) / 0.8

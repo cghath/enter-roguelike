@@ -172,6 +172,10 @@ local SOUNDS = {
 	swing = { id = 9120972444, volume = 0.45 }, -- Censer Flail: "Wood Whoosh Slicing Air Quick Swings 1"
 	lanceShot = { id = 9120730097, volume = 0.4, speed = 1.3, cut = 0.5, fade = 0.4 }, -- Grave Lance: "Whoosh Impact 3"
 	rattle = { id = 9116361236, volume = 0.3 }, -- Bone Gatling: "Machine Gun Bursts 12"
+	chime = { id = 9116394545, volume = 0.3, cut = 0.5, fade = 0.4 }, -- Starcaller, Rose Window: "Magic Glows Soft Clusters Of Chiming Hits 1"
+	wisp = { id = 9125442175, volume = 0.35, cut = 0.35, fade = 0.25 }, -- Wisp Seeker: "Cloth Whooshes 9", high and short
+	throw = { id = 9120972321, volume = 0.4, speed = 1.25 }, -- Bone Boomerang: "Wood Whoosh Slicing Air Quick Swings 4"
+	flame = { id = 9114463219, volume = 0.4, cut = 0.4, fade = 0.3 }, -- Lich's Lantern: "Flame Licks 8", a quick whoosh of fire
 }
 task.spawn(function()
 	local list = {}
@@ -207,9 +211,12 @@ local function playSound(name, speed)
 end
 
 -- A gun's shot sound: its own (GUN_SOUNDS), or the shared "shoot" pitched for it. every: at most one every this
--- many seconds (the Bone Gatling's rattle already has several shots in it). big: a fully charged Soul Charger.
+-- many seconds (the Bone Gatling's rattle already has several shots in it); speed: pitched for this gun; no sound
+-- at all for the Crow Caller (its crow's dive caw is the shot). big: a fully charged Soul Charger.
 local GUN_SOUNDS = {
 	storm = { "zapShot" }, nailer = { "nailShot" }, holy = { "spray" }, censer = { "swing" }, lance = { "lanceShot" }, vulcan = { "rattle", every = 0.45 },
+	starcaller = { "chime", speed = 1.3 }, rose = { "chime", speed = 1.9 }, seeker = { "wisp", speed = 1.8 }, boomerang = { "throw" },
+	lantern = { "flame", speed = 1.6 }, blunderbell = { "ding", speed = 0.42 }, mortar = { "thump", speed = 0.6 }, crow = {},
 }
 local function shotSound(id, big)
 	local g = GUN_SOUNDS[id]
@@ -220,7 +227,7 @@ local function shotSound(id, big)
 	local now = os.clock()
 	if g.every and now - (g.last or 0) < g.every then return end
 	g.last = now
-	playSound(g[1])
+	if g[1] then playSound(g[1], g.speed) end
 end
 
 -- GUI helpers ------------------------------------------------------------------------------

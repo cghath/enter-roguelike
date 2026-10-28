@@ -613,13 +613,30 @@ do
 		{ "ball", V(1.5, 1.5, 0.4), C(255, 90, 120), 0.75 },
 	}, trail = { w = 0.6, life = 0.14, C(255, 60, 90), C(120, 0, 30) } }
 	-- Eight beats in a row: a bigger, white-hot heart that throws off sparks and leaves a long streak.
-	-- Storm Coil: a jagged bolt, white-hot in a blue glow, flickering side to side as it flies.
-	bulletLook.styles.storm = { r = 0.5, sway = 0.07, bits = {
-		{ "block", V(0.13, 0.13, 0.75), C(235, 250, 255), 0, N(0.12, 0, -0.5) * A(0, 28, 0) },
-		{ "block", V(0.13, 0.13, 0.75), C(235, 250, 255), 0, N(-0.12, 0, 0.05) * A(0, -28, 0) },
-		{ "block", V(0.13, 0.13, 0.6), C(235, 250, 255), 0, N(0.1, 0, 0.58) * A(0, 28, 0) },
-		{ "egg", V(0.7, 0.55, 2), C(110, 200, 255), 0.55 },
-	}, trail = { w = 0.5, life = 0.1, z = 0.8, C(200, 240, 255), C(60, 140, 255) } }
+	-- Storm Coil: a real bolt of lightning, about four studs long (it flies so fast that anything shorter shows as
+	-- just its trail): a thin zigzag line with two little forks, pale blue inside a faint deeper-blue glow, with a
+	-- small bright head. (Neon makes any near-white glare pure white, and thick, so it's kept thin and blue.) It
+	-- flickers as it flies (flicker: mirrored at random every frame, so the zigzag jumps about). Its head is where the
+	-- shot really is, the rest trails behind, so it never pokes through what it hits.
+	do
+		local zig = { V(0, 0, 0), V(0.4, 0, 0.8), V(-0.35, 0, 1.7), V(0.32, 0, 2.6), V(-0.25, 0, 3.45), V(0.05, 0, 4.2) }
+		local lines = {}
+		for k = 1, #zig - 1 do
+			table.insert(lines, { zig[k], zig[k + 1] })
+		end
+		table.insert(lines, { zig[2], V(0.75, 0, 1.4) })
+		table.insert(lines, { zig[4], V(0.7, 0, 3.1) })
+		local bits = {}
+		for _, line in lines do
+			local p, q = line[1], line[2]
+			local cf = CFrame.lookAt((p + q) / 2, q)
+			local len = (q - p).Magnitude
+			table.insert(bits, { "block", V(0.1, 0.1, len + 0.08), C(160, 228, 255), 0, cf })
+			table.insert(bits, { "block", V(0.36, 0.36, len + 0.2), C(40, 120, 255), 0.72, cf })
+		end
+		table.insert(bits, { "ball", V(0.45, 0.45, 0.45), C(180, 236, 255), 0 })
+		bulletLook.styles.storm = { r = 0.5, show = 1, flicker = true, bits = bits, trail = { w = 0.3, life = 0.06, z = 4.2, fade = 0.5, C(200, 240, 255), C(60, 140, 255) } }
+	end
 	-- Bone Buster: each pellet of the spread is a shard (above), a tooth or a little knuckle bone, picked at random
 	-- (variants). They break into chips where they land (bulletLook.splat).
 	do
@@ -901,6 +918,7 @@ function bulletLook.place(b, x, z, now)
 		cf *= CFrame.Angles(age * style.tumble + b.phase, b.phase, 0)
 	end
 	if style.sway then cf *= CFrame.new(math.sin(now * 12 + b.phase) * style.sway, 0, 0) end
+	if style.flicker and math.random() < 0.5 then cf *= CFrame.Angles(0, 0, math.pi) end -- (a Storm Coil bolt's zigzag jumps)
 	if b.trail and b.lx and not b.trail.Enabled then b.trail.Enabled = true end
 	if bulletLook.movers[b.part] then
 		bulletLook.animate(b.part, style.flap and math.sin(now * style.flap[1] + b.phase) * style.flap[2] or 0, now + b.phase)

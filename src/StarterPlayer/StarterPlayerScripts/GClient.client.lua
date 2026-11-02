@@ -618,13 +618,25 @@ do
 			{ "block", V(0.32, 0.08, 0.32), C(235, 60, 50), 0, N(0, 0, -0.55) * A(0, 45, 0) },
 			{ "ball", V(0.26, 0.26, 0.26), C(255, 235, 170), 0, N(0, 0, 0.45) },
 		}, trail = { w = 0.3, life = 0.1, C(255, 220, 140), C(200, 120, 50) } },
-		gear = { r = 1, show = 1.15, spin = 14, bits = (function()
-			local bits = { { "cyl", V(0.18, 1.7, 1.7), C(200, 205, 215), 0, A(0, 0, 90) }, { "cyl", V(0.24, 0.5, 0.5), C(225, 185, 100), 0, A(0, 0, 90) } }
+		-- (Drawn in real metal, not glowing, so it reads as a gear: a steel rim and teeth round a dark web with six
+		-- spokes and a glowing brass hub, over a faint gold glow so it still shows in the dark. Turns slowly enough to
+		-- see its teeth; skinW keeps a bought trail from washing it out.)
+		gear = { r = 1, show = 1.3, spin = 7, skinW = 0.7, bits = (function()
+			local steel, dark, metal = C(150, 155, 170), C(50, 52, 62), Enum.Material.Metal
+			local bits = {
+				{ "cyl", V(0.06, 2.1, 2.1), C(255, 205, 120), 0.8, A(0, 0, 90) },
+				{ "cyl", V(0.2, 1.5, 1.5), steel, 0, A(0, 0, 90), metal },
+				{ "cyl", V(0.24, 1.1, 1.1), dark, 0, A(0, 0, 90), metal },
+				{ "cyl", V(0.32, 0.42, 0.42), C(235, 190, 100), 0, A(0, 0, 90) },
+			}
+			for k = 0, 2 do
+				table.insert(bits, { "block", V(0.14, 0.28, 1.05), steel, 0, A(0, k * 60, 0), metal })
+			end
 			for k = 0, 9 do
-				table.insert(bits, { "block", V(0.32, 0.16, 0.3), C(190, 195, 205), 0, A(0, k * 36, 0) * N(0, 0, -0.95) })
+				table.insert(bits, { "block", V(0.32, 0.2, 0.34), steel, 0, A(0, k * 36, 0) * N(0, 0, -0.82), metal })
 			end
 			return bits
-		end)(), trail = { w = 0.8, life = 0.08, C(230, 230, 240), C(140, 140, 150) } },
+		end)(), trail = { w = 0.5, life = 0.06, fade = 0.5, C(210, 210, 225), C(120, 120, 135) } },
 		-- A broken mantel clock's hands: long blued hands with spade tips, whirling round their brass hubs.
 		clockhand = { r = 0.8, spin = 16, bits = {
 			{ "block", V(0.16, 0.1, 1.9), C(70, 80, 140) },
@@ -1006,12 +1018,14 @@ function bulletLook.skin(style, c)
 		if not bit[6] and (bit[4] or 0) >= 0.3 then copy[3] = glow end
 		table.insert(skin.bits, copy)
 	end
-	-- (A trail is bought to be seen: a long, wide streak that starts bright, a soft halo round the shot, and sparkles.)
+	-- (A trail is bought to be seen: a long, wide streak that starts bright, a soft halo round the shot, and sparkles.
+	-- A look that would vanish under all that, like the Gear Grinder's, says how wide a trail in skinW, and gets no
+	-- halo and fewer sparkles.)
 	local t = style.trail
-	skin.trail = { w = math.max(t and t.w or 0, style.r * 2.2) * 1.2, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
+	skin.trail = { w = style.skinW or math.max(t and t.w or 0, style.r * 2.2) * 1.2, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
 	-- (About 2.6 studs across however big the look is drawn, so a big look like the censer's doesn't get a huge one.)
-	table.insert(skin.bits, { "ball", Vector3.one * 2.6 / (style.show or bulletLook.SHOW), glow, 0.8, name = "Halo" })
-	skin.sparkle = { color = glow, rate = c.sparkle or 18 }
+	if not style.skinW then table.insert(skin.bits, { "ball", Vector3.one * 2.6 / (style.show or bulletLook.SHOW), glow, 0.8, name = "Halo" }) end
+	skin.sparkle = { color = glow, rate = (c.sparkle or 18) * (style.skinW and 0.35 or 1) }
 	bulletLook.skins[key] = skin
 	return skin
 end

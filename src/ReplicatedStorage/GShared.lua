@@ -92,8 +92,9 @@ Shared.ATTACKS = {
 	-- off after it (a hanging shot is a bullet whose start time is still to come: see Shared.bulletPos).
 	secondhand = { name = "Second Hand", gun = true, floor = 4, cooldown = 0.24, speed = 95, damage = 2.2, radius = 0.45, angles = { 0 }, echo = 0.5, clip = 12, reload = 1.1, kick = 0.45, shell = Color3.fromRGB(220, 190, 120),
 		color = Color3.fromRGB(255, 228, 150), desc = "Every shot leaves its echo hanging in the air, and half a second later the echo fires too" },
-	-- Gear Grinder: a slow sawtooth gear that cuts through enemies and ricochets off walls.
-	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 46, damage = 4, radius = 1, angles = { 0 }, pierce = true, bounce = 3, life = 1.6, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
+	-- Gear Grinder: a slow sawtooth gear that cuts through enemies and ricochets off walls, flying long enough to
+	-- bounce round a room.
+	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 48, damage = 4, radius = 1, angles = { 0 }, pierce = true, bounce = 5, life = 3.2, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
 		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and ricochets off walls" },
 	-- A belfry mantel clock's two hands, flung out as it breaks (see Shared.PROPS): heavy, spinning, piercing.
 	clockhand = { name = "Clock hand", gun = true, form = true, cooldown = 1, speed = 50, damage = 6, radius = 0.8, angles = { 0 }, pierce = true, life = 0.9, color = Color3.fromRGB(70, 80, 140) },

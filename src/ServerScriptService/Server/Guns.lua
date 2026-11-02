@@ -315,10 +315,10 @@ function special.clash()
 	local popped = {}
 	for a = 1, n do
 		local b = playerBullets[a]
-		if b.owner and b.fx0 and not popped[b] then
+		if b.owner and b.fx0 and not b.stuck and not popped[b] then
 			for k = a + 1, n do
 				local c = playerBullets[k]
-				if c.owner and c.fx0 and not popped[c] and (c.owner ~= b.owner or selfToo and math.abs((c.born or c.t0) - (b.born or b.t0)) > 0.1) then
+				if c.owner and c.fx0 and not c.stuck and not popped[c] and (c.owner ~= b.owner or selfToo and math.abs((c.born or c.t0) - (b.born or b.t0)) > 0.1) then
 					-- Their closest approach this frame.
 					local px, pz = b.fx0 - c.fx0, b.fz0 - c.fz0
 					local vx, vz = (b.lx - b.fx0) - (c.lx - c.fx0), (b.lz - b.fz0) - (c.lz - c.fz0)
@@ -412,7 +412,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 				local a = math.rad(base + off)
 				local b = { x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = radius, pierce = pierce, bounce = bounce,
 					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, life = attack.life, owner = player, kind = attackId, hits = {},
-					split = attack.split, wallSplit = attack.wallSplit, puddle = attack.puddle, chain = attack.chain }
+					split = attack.split, wallSplit = attack.wallSplit, recall = attack.recall, puddle = attack.puddle, chain = attack.chain }
 				table.insert(playerBullets, b)
 				table.insert(list, { b.x, b.z, b.vx, b.vz, t0, attackId, radius, pierce, bounce, player.UserId })
 			end

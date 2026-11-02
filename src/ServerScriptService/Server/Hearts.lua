@@ -207,6 +207,17 @@ local GUN_LOOKS = {
 		{ "KnobB", "Ball", Vector3.one * 0.7, Vector3.new(2.15, 0, 0), Color3.fromRGB(245, 238, 215), "SmoothPlastic" },
 		{ "Grip", "Block", Vector3.new(0.45, 0.8, 0.45), Vector3.new(0, -0.5, 0.1), Color3.fromRGB(140, 100, 70), "Fabric" },
 	},
+	-- A dark hilt-frame with three ghost blades laid along its top, a soul-glass core that calls them home, and a
+	-- wrapped grip.
+	revenant = {
+		{ "Body", "Block", Vector3.new(0.6, 0.55, 2.4), Vector3.new(0, 0, 0.1), Color3.fromRGB(46, 40, 58), "Metal" },
+		{ "BladeL", "Block", Vector3.new(0.32, 0.1, 1.9), Vector3.new(-0.42, 0.35, -1.2), Color3.fromRGB(170, 235, 255), "Neon" },
+		{ "BladeM", "Block", Vector3.new(0.36, 0.1, 2.4), Vector3.new(0, 0.42, -1.45), Color3.fromRGB(200, 245, 255), "Neon" },
+		{ "BladeR", "Block", Vector3.new(0.32, 0.1, 1.9), Vector3.new(0.42, 0.35, -1.2), Color3.fromRGB(170, 235, 255), "Neon" },
+		{ "Guard", "Block", Vector3.new(1.4, 0.25, 0.3), Vector3.new(0, 0.3, -0.1), Color3.fromRGB(90, 96, 115), "Metal" },
+		{ "Core", "Ball", Vector3.one * 0.7, Vector3.new(0, 0.45, 0.8), Color3.fromRGB(120, 210, 255), "Neon" },
+		{ "Grip", "Block", Vector3.new(0.45, 1.1, 0.55), Vector3.new(0, -0.8, 0.9), Color3.fromRGB(50, 36, 60), "Fabric" },
+	},
 	-- Glowing coils and a soul core.
 	charger = {
 		{ "Body", "Block", Vector3.new(0.8, 0.9, 3.0), Vector3.new(0, 0, 0), Color3.fromRGB(35, 60, 65), "Metal" },
@@ -272,7 +283,7 @@ local function gunLook(gunId, cf, scale)
 end
 
 -- How big each gun is in your hand (the looks above are pickup-sized).
-local HELD_SCALE = { pistol = 1, repeater = 0.55, buster = 0.55, lance = 0.5, nailer = 0.6, seeker = 0.6, boomerang = 0.55, charger = 0.55 }
+local HELD_SCALE = { pistol = 1, repeater = 0.55, buster = 0.55, lance = 0.5, nailer = 0.6, seeker = 0.6, boomerang = 0.55, charger = 0.55, revenant = 0.55 }
 
 -- Puts the player's current gun in their right hand (rebuilt whenever the Gun attribute changes).
 -- The grip sits on the hand's RightGripAttachment, barrel pointing where the fingers point.

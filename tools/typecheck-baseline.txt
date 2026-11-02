@@ -26,6 +26,7 @@
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'pick' not found in table 'cards'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'picked' not found in table 'cards'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'press' not found in table 'wardrobe'
+1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'recallBlades' not found in table 'special'
 2	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'refresh' not found in table 'cards'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'reloadEnd' not found in table '{...}'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'reset' not found in table '{...}'

@@ -791,6 +791,18 @@ function clips.startReload(player, i, attack)
 	player:SetAttribute("ReloadEnd", workspace:GetServerTimeNow() + t)
 	-- Two-Faced Revolver: every reload turns its face, weeping to wailing and back (holdGun swaps the model).
 	if attack.trick then player:SetAttribute("TrickForm", not player:GetAttribute("TrickForm") or nil) end
+	-- Revenant Blades: every blade this player has out comes flying home, hitting harder (everyone's screen too).
+	local root = attack.recall and rootOf(player)
+	if root then
+		local now = workspace:GetServerTimeNow()
+		for _, b in ipairs(playerBullets) do
+			if b.owner == player and b.recall and not b.returning then
+				Shared.recallBullet(b, root.Position, now)
+				b.damage *= b.recall.mult
+			end
+		end
+		fx("recall", player.UserId)
+	end
 end
 -- Uses one shot of the gun's clip; false if it's empty or still reloading.
 function clips.use(player, i, attack, gunId)
@@ -973,9 +985,9 @@ RunService.Heartbeat:Connect(function(dt)
 	-- The players' bullets: stop at walls, hurt the first enemy they touch.
 	for i = #playerBullets, 1, -1 do
 		local b = playerBullets[i]
-		-- Wisp Seeker shots curve toward enemies; a Bone Boomerang comes back and is caught.
+		-- Wisp Seeker shots curve toward enemies; a Bone Boomerang (or a recalled Revenant Blade) comes back and is caught.
 		local caught = false
-		if b.home or b.boomerang then
+		if b.home or b.boomerang or b.returning then
 			local ownerRoot = b.owner and rootOf(b.owner)
 			caught = Shared.guideBullet(b, serverNow, dt, enemies, ownerRoot and ownerRoot.Position)
 		end
@@ -983,6 +995,10 @@ RunService.Heartbeat:Connect(function(dt)
 		local from = Vector3.new(b.lx or b.x, Y, b.lz or b.z)
 		local to = Vector3.new(b.x + b.vx * age, Y, b.z + b.vz * age)
 		local dead = caught or serverNow - (b.born or b.t0) > (b.life or Shared.PLAYER_BULLET_LIFE)
+		-- A Revenant Blade sticks where it's flown as far as it goes.
+		if b.recall and not dead and not b.stuck and not b.returning and serverNow - (b.born or b.t0) > b.recall.stick then
+			Shared.stickBullet(b, to.X, to.Z, serverNow)
+		end
 		-- (A returning boomerang flies over walls to get back to you.)
 		if not dead and not b.returning and (to - from).Magnitude > 0.001 then
 			local hit = workspace:Raycast(from, to - from, rayParams)
@@ -999,6 +1015,10 @@ RunService.Heartbeat:Connect(function(dt)
 					b.returning, b.hits = true, {}
 					b.bounce = 1
 					Shared.bounceBullet(b, hit, serverNow)
+					to = Vector3.new(b.x, Y, b.z)
+				elseif b.recall then
+					-- A Revenant Blade sticks in the wall it hits (just off it).
+					Shared.stickBullet(b, hit.Position.X + hit.Normal.X * 0.4, hit.Position.Z + hit.Normal.Z * 0.4, serverNow)
 					to = Vector3.new(b.x, Y, b.z)
 				elseif b.wallSplit then
 					-- A Gear Grinder's gear breaks into three where it hits.

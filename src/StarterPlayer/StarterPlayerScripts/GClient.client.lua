@@ -217,7 +217,7 @@ end
 -- at all for the Crow Caller (its crow's dive caw is the shot). big: a fully charged Soul Charger.
 local GUN_SOUNDS = {
 	storm = { "zapShot" }, nailer = { "nailShot" }, holy = { "spray" }, censer = { "swing" }, lance = { "lanceShot" }, vulcan = { "rattle", every = 0.45 },
-	secondhand = { "tick", speed = 1.9 }, gear = { "throw", speed = 0.8 },
+	secondhand = { "tick", speed = 1.9 }, gear = { "throw", speed = 0.8 }, revenant = { "throw", speed = 1.7 },
 	starcaller = { "chime", speed = 1.3 }, rose = { "chime", speed = 1.9 }, seeker = { "wisp", speed = 1.8 }, boomerang = { "throw" },
 	lantern = { "flame", speed = 1.6 }, blunderbell = { "ding", speed = 0.42 }, mortar = { "thump", speed = 0.6 }, crow = {},
 }
@@ -660,6 +660,16 @@ do
 			{ "ball", V(0.7, 0.7, 0.7), C(235, 90, 80), 0.6 },
 		}, trail = { w = 0.3, life = 0.08, C(255, 150, 120), C(160, 50, 40) } },
 	}
+	-- Revenant Blades: a ghostly throwing knife (blade, diamond tip, iron guard, dark grip, a soul-glow pommel) in a
+	-- pale haze, spinning flat as it flies; stuck, it stands tip-down in the floor (bulletLook.place).
+	bulletLook.styles.revenant = { r = 0.5, spin = 22, skinW = 0.45, bits = {
+		{ "block", V(0.3, 0.06, 1.2), C(215, 245, 255), 0, N(0, 0, -0.3) },
+		{ "block", V(0.22, 0.06, 0.22), C(215, 245, 255), 0, N(0, 0, -0.9) * A(0, 45, 0) },
+		{ "block", V(0.62, 0.12, 0.12), C(80, 90, 110), 0, N(0, 0, 0.32), plain },
+		{ "block", V(0.13, 0.13, 0.45), C(50, 36, 60), 0, N(0, 0, 0.6), plain },
+		{ "ball", V(0.2, 0.2, 0.2), C(150, 230, 255), 0, N(0, 0, 0.85) },
+		{ "egg", V(0.7, 0.3, 1.9), C(120, 210, 255), 0.75, N(0, 0, -0.2) },
+	}, trail = { w = 0.5, life = 0.12, C(190, 240, 255), C(90, 150, 255) } }
 	-- The three gears a Gear Grinder's gear breaks into (and a gearbox's): the same gear, drawn smaller (by its radius).
 	bulletLook.styles.gear_shard = bulletLook.styles.gear
 	-- Four beats in a row: a glowing heart, always turned to face you (faceCam), like a sprite. (Two round lobes
@@ -971,7 +981,10 @@ function bulletLook.place(b, x, z, now)
 	local cf = (b.fx ~= 0 or b.fz ~= 0) and CFrame.lookAt(pos, pos + Vector3.new(b.fx, 0, b.fz)) or CFrame.new(pos)
 	if style.faceCam then cf = CFrame.lookAt(pos, camera.CFrame.Position) end
 	local age = now - (b.born or b.t0)
-	if style.spin then
+	if b.stuck then
+		-- (A stuck Revenant Blade: its tip sunk in the floor, still, its hilt up.)
+		cf = CFrame.new(pos - Vector3.new(0, Y - 1.1, 0)) * cf.Rotation * CFrame.Angles(math.rad(-55), 0, 0)
+	elseif style.spin then
 		cf *= CFrame.Angles(0, age * style.spin + b.phase, 0)
 	elseif style.tumble then
 		cf *= CFrame.Angles(age * style.tumble + b.phase, b.phase, 0)
@@ -1146,7 +1159,7 @@ BulletRemote.OnClientEvent:Connect(function(kind, list)
 			local attack = Shared.ATTACKS[t[6]]
 			local owner = t[10] and Players:GetPlayerByUserId(t[10])
 			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t[5], life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = t[9],
-				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = owner, kind = t[6] })
+				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = owner, kind = t[6] })
 			if owner and not Shared.SPLIT_FORMS[t[6]] then shooters[owner] = attack end
 		end
 		for p, attack in pairs(shooters) do
@@ -1851,6 +1864,10 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "tick" then
 		-- A crank turns a hand of the great clock.
 		playSound("tick", 1.15 + math.random() * 0.1)
+	elseif kind == "recall" then
+		-- Revenant Blades: player a reloaded, and every blade they have out comes flying home (yours already did).
+		local owner = Players:GetPlayerByUserId(a)
+		if owner and owner ~= player then special.recallBlades(owner) end
 	elseif kind == "gearsplit" then
 		-- A Gear Grinder's gear breaks on a wall: a clank and a spray of brass sparks.
 		burst(a, Color3.fromRGB(235, 195, 110), 8, 0.35)
@@ -2550,7 +2567,7 @@ local function tryShoot(root, charge)
 			for _, off in ipairs(angles) do
 				local a = math.rad(base + off)
 				addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = fired + wait, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
-					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = player, kind = id })
+					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = player, kind = id })
 			end
 		end
 	end
@@ -2661,6 +2678,7 @@ function ammo.reload()
 	ammo.pressed, ammo.markHit = false, nil
 	ReloadRemote:FireServer()
 	playSound("reload", math.clamp(1 / ammo.reloadLen, 0.7, 1.5))
+	if attack.recall then special.recallBlades(player) end -- (Revenant Blades: here at once; the server does the same)
 end
 function ammo.reset()
 	ammo.gun, ammo.reloadEnd, ammo.chargeStart = nil, nil, nil
@@ -3329,13 +3347,28 @@ function special.clashFx(pos, radius)
 	-- (The two bullets themselves end here on every screen.)
 	local now = workspace:GetServerTimeNow()
 	for _, b in ipairs(bullets) do
-		if not b.enemy and not b.dead then
+		if not b.enemy and not b.dead and not b.stuck then
 			local x, z = Shared.bulletPos(b.x, b.z, b.vx, b.vz, b.w, now - b.t0)
 			if (Vector3.new(x, Y, z) - pos).Magnitude < 3 then removeBullet(b) end
 		end
 	end
 	playSound("blank", 0.9)
 	shakeUntil = os.clock() + 0.15
+end
+
+-- Revenant Blades: owner reloaded, so every blade they have out comes flying home (Shared.recallBullet).
+function special.recallBlades(owner)
+	local r = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart")
+	if not r then return end
+	local now = workspace:GetServerTimeNow()
+	local n = 0
+	for _, b in ipairs(bullets) do
+		if b.owner == owner and b.recall and not b.returning and not b.dead then
+			Shared.recallBullet(b, r.Position, now)
+			n += 1
+		end
+	end
+	if n > 0 then playSound("wisp", 0.6) end
 end
 
 -- The special guns' bit of the gun line on the HUD.
@@ -5401,7 +5434,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if not b.dead then
 			-- Wisp Seeker shots curve toward enemies; a Bone Boomerang comes back and is caught.
 			local caught = false
-			if b.home or b.boomerang then
+			if b.home or b.boomerang or b.returning then
 				local ownerRoot = b.owner and b.owner.Character and b.owner.Character:FindFirstChild("HumanoidRootPart")
 				caught = Shared.guideBullet(b, now, dt, targets, ownerRoot and ownerRoot.Position)
 				if b.boomerang and not caught and b.owner then gunFx.out[b.owner] = true end
@@ -5411,6 +5444,11 @@ RunService.RenderStepped:Connect(function(dt)
 			local from = Vector3.new(b.lx, Y, b.lz)
 			local to = Vector3.new(x, Y, z)
 			local expired = caught or now - (b.born or b.t0) > b.life
+			-- A Revenant Blade sticks where it's flown as far as it goes (in step with the server).
+			if b.recall and not expired and not b.stuck and not b.returning and now - (b.born or b.t0) > b.recall.stick then
+				Shared.stickBullet(b, x, z, now)
+				to = Vector3.new(x, Y, z)
+			end
 			-- (A returning boomerang flies over walls to get back.)
 			local wall = not expired and not b.returning and (to - from).Magnitude > 0.001 and workspace:Raycast(from, to - from, rayParams)
 			if expired then
@@ -5419,6 +5457,10 @@ RunService.RenderStepped:Connect(function(dt)
 				-- A boomerang that hits a wall turns for home.
 				b.returning, b.bounce = true, 1
 				Shared.bounceBullet(b, wall, now)
+				x, z = b.x, b.z
+			elseif wall and b.recall then
+				-- A Revenant Blade sticks in the wall it hits (just off it).
+				Shared.stickBullet(b, wall.Position.X + wall.Normal.X * 0.4, wall.Position.Z + wall.Normal.Z * 0.4, now)
 				x, z = b.x, b.z
 			elseif wall and b.kind and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].wallSplit then
 				removeBullet(b) -- a Gear Grinder's gear breaks on the wall (the server sends everyone the three it breaks into)

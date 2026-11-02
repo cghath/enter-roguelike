@@ -65,6 +65,13 @@ Shared.ATTACKS = {
 	crow = { name = "Crow Caller", gun = true, cooldown = 0.55, speed = 55, damage = 2, radius = 0.6, angles = { 0 }, pierce = true, life = 0.45, crow = true, kick = 0.5, color = Color3.fromRGB(160, 120, 255), desc = "Every shot adds a crow to your flock, and crows dive at whatever you aim at" },
 	-- Lich's Lantern (lantern): hold to open it (for a moment), let go to fire. Its shots are the bullets it swallowed.
 	lantern = { name = "Lich's Lantern", gun = true, cooldown = 0.3, speed = 70, damage = 2.5, radius = 0.5, angles = { 0 }, lantern = true, kick = 0.6, color = Color3.fromRGB(140, 255, 160), desc = "Hold to open it for two seconds and swallow enemy bullets in front of you; let go to fire them all back" },
+	-- Revenant Blades (recall): ghostly blades that fly a little way (recall.stick seconds) and stick where they stop,
+	-- or in the wall they hit, cutting enemies that walk over them. Reloading (R, or emptying the clip) calls every
+	-- one back at once, flying home through everything in its way at recall.mult times the damage. See
+	-- Shared.stickBullet and Shared.recallBullet.
+	revenant = { name = "Revenant Blades", gun = true, cooldown = 0.28, speed = 85, damage = 2.5, radius = 0.5, angles = { 0 }, pierce = true, life = 10,
+		recall = { stick = 0.42, speed = 95, mult = 1.6 }, clip = 5, reload = 0.9, kick = 0.4, color = Color3.fromRGB(150, 230, 255),
+		desc = "Throws ghostly blades that stick where they land. Reload to call them all back, cutting through everything in their way" },
 	-- The Hollow Cathedral's guns (floor = 2): only its chests and Armory hold them at first; finding one puts it up
 	-- for sale at the Soul Forge. (Special guns rules below.)
 	-- Bell Blunderbuss (toll): every toll-th trigger pull also rings out, wiping enemy bullets within tollRadius.
@@ -717,6 +724,7 @@ Shared.GUN_SHOP = {
 	{ id = "rad", cost = 70 },
 	{ id = "crow", cost = 55 },
 	{ id = "lantern", cost = 75 },
+	{ id = "revenant", cost = 80 },
 	-- The cathedral's guns: for sale only once you've found one up there (the profile's found list).
 	{ id = "holy", cost = 60 },
 	{ id = "blunderbell", cost = 65 },
@@ -964,13 +972,13 @@ end
 function Shared.guideBullet(b, now, dt, targets, ownerPos)
 	local age = now - b.t0
 	local x, z = b.x + b.vx * age, b.z + b.vz * age
-	if b.boomerang then
-		if not b.returning and now - (b.born or b.t0) > b.boomerang then
+	if b.boomerang or b.returning then -- (a boomerang, or a recalled Revenant Blade)
+		if b.boomerang and not b.returning and now - (b.born or b.t0) > b.boomerang then
 			b.returning = true
 			b.hits = {} -- it can hit everything again on the way back
 		end
 		if not b.returning then
-			-- On the way out it curls steadily, like a real boomerang...
+			-- On the way out a boomerang curls steadily, like a real one...
 			Shared.turnBullet(b, (b.curl or 0) * dt, now)
 		elseif ownerPos then
 			b.returnAt = b.returnAt or now
@@ -1013,6 +1021,25 @@ function Shared.bounceBullet(b, hit, now)
 	b.vx, b.vz, b.t0 = v.X, v.Z, now
 	b.bounce -= 1
 	return true
+end
+
+-- Revenant Blades: a blade stops and sticks at x, z (in the floor, or a wall it hit) and stays put until it's
+-- recalled or its life runs out.
+function Shared.stickBullet(b, x, z, now)
+	b.born = b.born or b.t0
+	b.x, b.z, b.vx, b.vz, b.t0 = x, z, 0, 0, now
+	b.stuck = true
+end
+-- ...and flies home when recalled: from wherever it is now straight at its thrower (guideBullet steers it in from
+-- there, like a returning boomerang), able to hit everything again, with a fresh life to get there in.
+function Shared.recallBullet(b, ownerPos, now)
+	local age = math.max(0, now - b.t0)
+	local x, z = b.x + b.vx * age, b.z + b.vz * age
+	local dir = Vector3.new(ownerPos.X - x, 0, ownerPos.Z - z)
+	dir = dir.Magnitude > 0.01 and dir.Unit or Vector3.zAxis
+	b.x, b.z, b.t0, b.born = x, z, now, now
+	b.vx, b.vz = dir.X * b.recall.speed, dir.Z * b.recall.speed
+	b.stuck, b.returning, b.hits = false, true, {}
 end
 
 -- The lobby: a graveyard south of the dungeon (Workspace.Lobby) with the Soul Forge, the Bestiary and two

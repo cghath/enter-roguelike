@@ -443,9 +443,14 @@ local function wearBody(player, kind)
 	setLook(player, "hidden")
 	local look = makeLook(kind, root.CFrame)
 	look.Name = "BodyLook"
+	-- Rigged pieces stay on their Anim and Limb welds (so they can still walk); the rest weld to you. (A piece is
+	-- rigged if it hangs on one, wherever the weld itself is kept: the belfry's rigs keep Anim in the Core.)
+	local rigged = {}
+	for _, w in ipairs(look:GetDescendants()) do
+		if w:IsA("Weld") and (w.Name == "Anim" or w.Name == "Limb") and w.Part1 then rigged[w.Part1] = true end
+	end
 	for _, p in ipairs(look:GetDescendants()) do
-		-- Rigged pieces stay on their Anim and Limb welds (so they can still walk); the rest weld to you.
-		if p:IsA("BasePart") and not p:FindFirstChild("Anim") and not p:FindFirstChild("Limb") then
+		if p:IsA("BasePart") and not rigged[p] then
 			p.Anchored = false
 			p.Massless = true
 			local weld = Instance.new("WeldConstraint")

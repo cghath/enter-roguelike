@@ -52,6 +52,39 @@ local function boxOf(part)
 	return part.Position.X, part.Position.Z, hx, hz
 end
 
+-- A clock's insides flying out as it breaks (the belfry's mantel clocks and gearboxes): a player shot of attack
+-- kind for each heading (degrees, 0 = -Z) from pos, fired by no one. They hurt enemies and set off other props they
+-- hit, never players. Everyone's screen is sent them.
+local function fling(kind, pos, headings)
+	local attack = Shared.ATTACKS[kind]
+	local t0 = workspace:GetServerTimeNow()
+	local list = {}
+	for _, h in ipairs(headings) do
+		local a = math.rad(h)
+		local s = { x = pos.X, z = pos.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = attack.damage, radius = attack.radius,
+			pierce = attack.pierce == true, bounce = attack.bounce or 0, life = attack.life, kind = kind, hits = {} }
+		table.insert(G.playerBullets, s)
+		table.insert(list, { s.x, s.z, s.vx, s.vz, t0, kind, s.radius, s.pierce, s.bounce, 0 })
+	end
+	table.insert(G.outgoingShots, { list = list })
+end
+
+-- n headings from pos at the nearest enemies in reach (any way at all for the ones left over).
+local function headingsAt(pos, n, reach)
+	local near = {}
+	for _, e in ipairs(enemies) do
+		local d = not e.dead and ((e.pos - pos) * flat).Magnitude
+		if d and d < reach then table.insert(near, { e = e, d = d }) end
+	end
+	table.sort(near, function(a, b) return a.d < b.d end)
+	local headings = {}
+	for k = 1, n do
+		local e = near[k] and near[k].e
+		table.insert(headings, e and math.deg(math.atan2(e.pos.X - pos.X, -(e.pos.Z - pos.Z))) or math.random() * 360)
+	end
+	return headings
+end
+
 local function breakProp(prop)
 	prop.dead = true
 	local pos = Vector3.new(prop.x, Y, prop.z)
@@ -59,7 +92,7 @@ local function breakProp(prop)
 	local color = body and body.Color or Color3.fromRGB(150, 105, 60)
 	fx("edie", pos, color)
 	-- Everything that breaks throws debris, some of it up at everyone's screen (what it's made of decides how).
-	local debris = ({ barrel = "metal", crate = "wood", coffin = "wood", bell = "bronze", pew = "wood", urn = "pottery", candelabra = "iron", orb = "glass", telescope = "metal", grandclock = "wood" })[prop.kind]
+	local debris = ({ barrel = "metal", crate = "wood", coffin = "wood", bell = "bronze", pew = "wood", urn = "pottery", candelabra = "iron", orb = "glass", telescope = "metal", grandclock = "clockwork", mantelclock = "clockwork", gearbox = "clockwork" })[prop.kind]
 	if debris then fx("pop", pos, color, debris) end
 	prop.model:Destroy()
 	if prop.kind == "barrel" then
@@ -113,6 +146,19 @@ local function breakProp(prop)
 		end
 		if math.random() < 0.3 then dropSouls(pos, math.random(1, 2)) end
 	elseif prop.kind == "telescope" then
+		if math.random() < 0.3 then dropSouls(pos, math.random(1, 2)) end
+	elseif prop.kind == "mantelclock" then
+		-- It strikes once as it breaks, and its two hands fly out at the nearest enemies.
+		fx("chime", pos)
+		fling("clockhand", pos, headingsAt(pos, 2, 45))
+		if math.random() < 0.25 then dropSouls(pos, 1) end
+	elseif prop.kind == "gearbox" then
+		-- Bursts into a ring of saw gears that bounce about the room.
+		local n, turn = Shared.PROPS.gearbox.gears, math.random() * 45
+		local headings = {}
+		for k = 1, n do table.insert(headings, turn + k * 360 / n) end
+		fx("tick", pos)
+		fling("gear", pos, headings)
 		if math.random() < 0.3 then dropSouls(pos, math.random(1, 2)) end
 	elseif prop.kind == "pew" or prop.kind == "grandclock" then
 		if math.random() < 0.35 then dropSouls(pos, math.random(1, 2)) end
@@ -364,6 +410,46 @@ local function makeProp(kind, room, x, z, axis)
 			propPart(model, "Bob", cyl, Vector3.new(0.12, 0.8, 0.8), cf * CFrame.new(0, 2.3, -0.86) * CFrame.Angles(0, math.rad(90), 0), brass, Enum.Material.Neon)
 		end
 		prop.hx, prop.hz = 1.4, 1.4
+	elseif kind == "mantelclock" then
+		-- A mantel clock on a little wooden stand: a domed case on brass feet, a cream face and two blued hands (the
+		-- ones that fly out when it breaks).
+		local wood, dark, brass, blued = Color3.fromRGB(122, 74, 44), Color3.fromRGB(64, 40, 28), Color3.fromRGB(205, 160, 80), Color3.fromRGB(50, 60, 110)
+		local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(90 * math.random(0, 3)), 0)
+		local across = CFrame.Angles(0, math.rad(90), 0) -- (a cylinder facing -Z)
+		propPart(model, "Stand", block, Vector3.new(1.7, 2.3, 1.4), cf * CFrame.new(0, 1.15, 0), dark, Enum.Material.Wood)
+		propPart(model, "StandTop", block, Vector3.new(2, 0.2, 1.6), cf * CFrame.new(0, 2.4, 0), dark, Enum.Material.Wood)
+		for _, sx in ipairs({ -0.75, 0.75 }) do
+			propPart(model, "Foot", Enum.PartType.Ball, Vector3.one * 0.35, cf * CFrame.new(sx, 2.6, 0), brass, Enum.Material.Metal)
+		end
+		propPart(model, "Body", block, Vector3.new(2, 1.4, 1.1), cf * CFrame.new(0, 3.45, 0), wood, Enum.Material.Wood)
+		propPart(model, "Dome", cyl, Vector3.new(1.1, 2, 2), cf * CFrame.new(0, 4.15, 0) * across, wood, Enum.Material.Wood)
+		propPart(model, "Bezel", cyl, Vector3.new(0.1, 1.55, 1.55), cf * CFrame.new(0, 3.85, -0.57) * across, brass, Enum.Material.Metal)
+		propPart(model, "Face", cyl, Vector3.new(0.1, 1.35, 1.35), cf * CFrame.new(0, 3.85, -0.6) * across, Color3.fromRGB(240, 228, 200), Enum.Material.SmoothPlastic)
+		propPart(model, "HourHand", block, Vector3.new(0.1, 0.42, 0.05), cf * CFrame.new(0, 3.85, -0.67) * CFrame.Angles(0, 0, math.rad(-60)) * CFrame.new(0, 0.18, 0), blued, Enum.Material.Metal)
+		propPart(model, "MinuteHand", block, Vector3.new(0.08, 0.6, 0.05), cf * CFrame.new(0, 3.85, -0.68) * CFrame.Angles(0, 0, math.rad(40)) * CFrame.new(0, 0.27, 0), blued, Enum.Material.Metal)
+		propPart(model, "Finial", Enum.PartType.Ball, Vector3.one * 0.4, cf * CFrame.new(0, 5.2, 0), brass, Enum.Material.Metal)
+		prop.hx, prop.hz = 1, 1
+	elseif kind == "gearbox" then
+		-- A gearbox: a squat brass drum banded with iron, two gears meshing on its lid and a winding crank on its side.
+		local brass, iron, steel = Color3.fromRGB(196, 150, 72), Color3.fromRGB(56, 52, 60), Color3.fromRGB(180, 184, 194)
+		local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.random() * math.pi * 2, 0)
+		local up = CFrame.Angles(0, 0, math.rad(90)) -- (cylinders run along X)
+		propPart(model, "Body", cyl, Vector3.new(3.4, 2.9, 2.9), cf * CFrame.new(0, 1.7, 0) * up, brass, Enum.Material.Metal)
+		for _, y in ipairs({ 0.25, 3.15 }) do
+			propPart(model, "Band", cyl, Vector3.new(0.3, 3.05, 3.05), cf * CFrame.new(0, y, 0) * up, iron, Enum.Material.Metal)
+		end
+		-- (Each gear: where it sits on the lid, how wide, how many teeth.)
+		for _, g in ipairs({ { -0.35, 0.2, 1.9, 10 }, { 0.85, -0.55, 1.1, 7 } }) do
+			local at = cf * CFrame.new(g[1], 3.55, g[2])
+			propPart(model, "Gear", cyl, Vector3.new(0.3, g[3], g[3]), at * up, steel, Enum.Material.Metal)
+			for k = 1, g[4] do
+				propPart(model, "Tooth", block, Vector3.new(0.26, 0.3, 0.3), at * CFrame.Angles(0, k * math.pi * 2 / g[4], 0) * CFrame.new(0, 0, -g[3] / 2 - 0.08), steel, Enum.Material.Metal)
+			end
+			propPart(model, "Hub", cyl, Vector3.new(0.4, 0.45, 0.45), at * CFrame.new(0, 0.1, 0) * up, brass, Enum.Material.Metal)
+		end
+		propPart(model, "CrankArm", block, Vector3.new(0.25, 1.1, 0.25), cf * CFrame.new(1.6, 2.2, 0), iron, Enum.Material.Metal)
+		propPart(model, "CrankKnob", cyl, Vector3.new(0.6, 0.35, 0.35), cf * CFrame.new(1.85, 2.7, 0), Color3.fromRGB(96, 60, 38), Enum.Material.Wood)
+		prop.hx, prop.hz = 1.5, 1.5
 	elseif kind == "coffin" then
 		-- Standing upright against nothing, lid facing a random way.
 		local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(90 * math.random(0, 3)), 0)
@@ -449,7 +535,7 @@ local function buildProps(rng)
 		if room.kind == "fight" or room.kind == "boss" then
 			-- A floor with props of its own (the cathedral) uses its counts; the Crypt (and its copies) PROP_COUNTS.
 			local own = Shared.FLOORS[room.floor].props
-			for _, kind in ipairs({ "table", "barrel", "crate", "coffin", "urn", "bones", "bell", "pew", "candelabra", "orb", "telescope", "grandclock" }) do
+			for _, kind in ipairs({ "table", "barrel", "crate", "coffin", "urn", "bones", "bell", "pew", "candelabra", "orb", "telescope", "grandclock", "mantelclock", "gearbox" }) do
 				local count = own and own[room.kind][kind] or not own and Shared.PROP_COUNTS[kind] or 0
 				if not own and room.kind == "boss" and (kind == "crate" or kind == "coffin") then count = 0 end
 				for _ = 1, count do
@@ -458,7 +544,8 @@ local function buildProps(rng)
 					if kind == "table" then hx, hz = axis == "x" and 3.5 or 1.8, axis == "x" and 1.8 or 3.5 end
 					if kind == "pew" then hx, hz = axis == "x" and 3.2 or 1, axis == "x" and 1 or 3.2 end
 					if kind == "bell" then hx, hz = 1.9, 1.9 end
-					if kind == "urn" or kind == "candelabra" then hx, hz = 1, 1 end
+					if kind == "urn" or kind == "candelabra" or kind == "mantelclock" then hx, hz = 1, 1 end
+					if kind == "gearbox" then hx, hz = 1.5, 1.5 end
 					if kind == "orb" then hx, hz = 1.2, 1.2 end
 					if kind == "telescope" or kind == "grandclock" then hx, hz = 1.6, 1.6 end
 					if kind == "bones" then hx, hz = 1.3, 1.3 end

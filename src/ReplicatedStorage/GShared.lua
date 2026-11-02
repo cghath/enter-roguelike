@@ -95,6 +95,8 @@ Shared.ATTACKS = {
 	-- Gear Grinder: a slow sawtooth gear that cuts through enemies and ricochets off walls.
 	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 46, damage = 4, radius = 1, angles = { 0 }, pierce = true, bounce = 3, life = 1.6, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
 		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and ricochets off walls" },
+	-- A belfry mantel clock's two hands, flung out as it breaks (see Shared.PROPS): heavy, spinning, piercing.
+	clockhand = { name = "Clock hand", gun = true, form = true, cooldown = 1, speed = 50, damage = 6, radius = 0.8, angles = { 0 }, pierce = true, life = 0.9, color = Color3.fromRGB(70, 80, 140) },
 	stardust = { name = "Starcaller", gun = true, form = true, cooldown = 1, speed = 40, damage = 2, radius = 0.45, angles = { -70, -35, 0, 35, 70 }, home = 7, life = 0.9, color = Color3.fromRGB(190, 220, 255) },
 	bonehead = { name = "Triple shot", cooldown = 0.42, speed = 70, damage = 3, radius = 0.5, angles = { -7, 0, 7 }, color = Color3.fromRGB(240, 235, 210) },
 	wick = { name = "Flame ring", cooldown = 0.6, speed = 55, damage = 3, radius = 0.6, ring = 8, color = Color3.fromRGB(255, 150, 60) },
@@ -400,7 +402,7 @@ Shared.FLOORS = {
 			{ "escapement", "N", "clockface", "S" },
 			{ "clockface", "N", "crypt", "S" },
 		},
-		props = { fight = { table = 1, barrel = 2, crate = 2, grandclock = 2 }, boss = { barrel = 3, grandclock = 2 } },
+		props = { fight = { table = 1, barrel = 2, crate = 1, grandclock = 1, mantelclock = 2, gearbox = 1 }, boss = { barrel = 2, grandclock = 1, mantelclock = 2, gearbox = 2 } },
 	},
 }
 for _, r in ipairs(Shared.ROOMS) do r.floor, r.base = 1, r.id end
@@ -819,8 +821,13 @@ Shared.PROPS = {
 	-- enemy bullets close by, like a bell's toll) and a telescope on its tripod (cover that comes apart).
 	orb = { hp = 3, blast = 8, damage = 7 },
 	telescope = { hp = 12 },
-	-- The belfry's: a grandfather clock (cover that comes apart in a burst of gears and springs).
+	-- The belfry's: a grandfather clock (cover that comes apart in a burst of gears and springs), a mantel clock on
+	-- its stand (its two hands fly out at the nearest enemies, spinning, piercing: Shared.ATTACKS.clockhand) and a
+	-- gearbox, a brass drum full of gears (bursts into a ring of bouncing saw gears: Shared.ATTACKS.gear). Neither
+	-- hurts players; both set off other props they hit.
 	grandclock = { hp = 12 },
+	mantelclock = { hp = 3 },
+	gearbox = { hp = 5, gears = 8 },
 }
 Shared.PROP_COUNTS = { barrel = 2, crate = 2, table = 2, coffin = 1, urn = 4, bones = 2 } -- per room (the Crypt gets no crates or coffins)
 Shared.URN_SOUL = 0.35 -- chance an urn holds a soul

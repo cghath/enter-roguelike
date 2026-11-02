@@ -625,6 +625,12 @@ do
 			end
 			return bits
 		end)(), trail = { w = 0.8, life = 0.08, C(230, 230, 240), C(140, 140, 150) } },
+		-- A broken mantel clock's hands: long blued hands with spade tips, whirling round their brass hubs.
+		clockhand = { r = 0.8, spin = 16, bits = {
+			{ "block", V(0.16, 0.1, 1.9), C(70, 80, 140) },
+			{ "block", V(0.42, 0.1, 0.42), C(70, 80, 140), 0, N(0, 0, -0.95) * A(0, 45, 0) },
+			{ "cyl", V(0.14, 0.4, 0.4), C(225, 185, 100), 0, A(0, 0, 90) },
+		}, trail = { w = 0.7, life = 0.1, C(150, 160, 220), C(60, 70, 130) } },
 		-- Bodies: a Cogling's little spinning cog, a Cuckoo's feather, a Windup Soldier's musket ball.
 		cogling = { r = 0.5, spin = 10, bits = (function()
 			local bits = { { "cyl", V(0.14, 0.9, 0.9), C(220, 175, 90), 0, A(0, 0, 90) } }
@@ -1311,6 +1317,7 @@ local debris = {
 		iron = { shapes = { "rod", "chip", "rod" }, material = Enum.Material.Metal, fly = 3, floor = 6, sparks = 20, dust = Color3.fromRGB(60, 55, 60), flash = Color3.fromRGB(255, 180, 90), crack = true },
 		glass = { shapes = { "shard", "shard", "chip" }, material = Enum.Material.Glass, fly = 8, floor = 12, sparks = 12, dust = Color3.fromRGB(200, 220, 255), crack = true, glass = true },
 		stone = { shapes = { "chip", "plate", "chip", "chip" }, material = Enum.Material.Slate, fly = 9, floor = 16, dust = Color3.fromRGB(165, 155, 150), crack = true },
+		clockwork = { shapes = { "gear", "hand", "gear", "spring", "splinter" }, material = Enum.Material.Metal, fly = 9, floor = 14, sparks = 22, dust = Color3.fromRGB(150, 120, 90), flash = Color3.fromRGB(255, 210, 130), crack = true },
 	},
 }
 
@@ -1332,6 +1339,14 @@ function debris.piece(shape, color, material)
 		size, partShape = Vector3.new(0.25, 1.3, 1.3), Enum.PartType.Cylinder
 	elseif shape == "clapper" then
 		size, partShape = Vector3.one * 0.8, Enum.PartType.Ball
+	elseif shape == "gear" then
+		-- (Clockwork keeps its own colours, whatever the case was made of: brass gears, blued hands, copper springs.)
+		local d = 0.9 + r() * 0.9
+		size, partShape, color = Vector3.new(0.22, d, d), Enum.PartType.Cylinder, Color3.fromRGB(215, 170, 85)
+	elseif shape == "hand" then
+		size, color = Vector3.new(0.14, 0.08, 1.3 + r()), Color3.fromRGB(60, 70, 125)
+	elseif shape == "spring" then
+		size, partShape, color = Vector3.new(0.5, 0.55, 0.55), Enum.PartType.Cylinder, Color3.fromRGB(200, 115, 70)
 	else -- rod
 		size = Vector3.new(0.2, 0.2, 1.5 + r())
 	end

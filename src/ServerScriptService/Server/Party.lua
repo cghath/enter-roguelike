@@ -422,7 +422,7 @@ do
 	end
 end
 
--- Beating the Eclipse: this tier's trophy (and badge), and the next tier opens up. Told after the victory banner.
+-- Beating the top floor's boss: this tier's trophy (and badge), and the next tier opens up. Told after the victory banner.
 function tower.conquer(player)
 	local p = profiles[player]
 	local d = Shared.DIFFICULTY[tower.tier]

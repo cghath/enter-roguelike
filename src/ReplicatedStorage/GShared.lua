@@ -16,7 +16,7 @@ Shared.ROLL_COOLDOWN = 0.15
 Shared.WEAK_AT = 0.4 -- enemies at 40% health or less are weakened and can be possessed
 Shared.DAZE_TIME = 2.5 -- a newly weakened enemy is stunned this long
 Shared.NEWBIE_DAZE_TIME = 7 -- ...or this long while someone in the game has never possessed anything yet
-Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer" }
+Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer", "cogling", "cuckoo", "soldier" }
 
 -- True if this Bestiary list ("bonehead,wick_golden,...") shows the player has possessed something before.
 function Shared.hasPossessed(collected)
@@ -87,6 +87,14 @@ Shared.ATTACKS = {
 	-- its lightning touches an enemy, that enemy is stunned (dazed) for stun seconds; bosses shrug it off.
 	storm = { name = "Storm Coil", gun = true, floor = 3, cooldown = 0.45, speed = 140, damage = 3, radius = 0.5, angles = { 0 }, life = 0.35, chain = 3, chainRange = 20, chainFalloff = 0.75, stun = 1,
 		clip = 8, reload = 1.4, kick = 0.6, color = Color3.fromRGB(140, 220, 255), desc = "A bolt of lightning that arcs through up to three more enemies, stunning each one the first time it's hit" },
+	-- The Clockwork Belfry's guns (floor = 4).
+	-- Second Hand (echo): each shot leaves its echo hanging where it was fired, and echo seconds later the echo flies
+	-- off after it (a hanging shot is a bullet whose start time is still to come: see Shared.bulletPos).
+	secondhand = { name = "Second Hand", gun = true, floor = 4, cooldown = 0.24, speed = 95, damage = 2.2, radius = 0.45, angles = { 0 }, echo = 0.5, clip = 12, reload = 1.1, kick = 0.45, shell = Color3.fromRGB(220, 190, 120),
+		color = Color3.fromRGB(255, 228, 150), desc = "Every shot leaves its echo hanging in the air, and half a second later the echo fires too" },
+	-- Gear Grinder: a slow sawtooth gear that cuts through enemies and ricochets off walls.
+	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 46, damage = 4, radius = 1, angles = { 0 }, pierce = true, bounce = 3, life = 1.6, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
+		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and ricochets off walls" },
 	stardust = { name = "Starcaller", gun = true, form = true, cooldown = 1, speed = 40, damage = 2, radius = 0.45, angles = { -70, -35, 0, 35, 70 }, home = 7, life = 0.9, color = Color3.fromRGB(190, 220, 255) },
 	bonehead = { name = "Triple shot", cooldown = 0.42, speed = 70, damage = 3, radius = 0.5, angles = { -7, 0, 7 }, color = Color3.fromRGB(240, 235, 210) },
 	wick = { name = "Flame ring", cooldown = 0.6, speed = 55, damage = 3, radius = 0.6, ring = 8, color = Color3.fromRGB(255, 150, 60) },
@@ -104,6 +112,10 @@ Shared.ATTACKS = {
 	wisp = { name = "Twinkle", cooldown = 0.32, speed = 72, damage = 2, radius = 0.45, angles = { -10, 0, 10 }, color = Color3.fromRGB(255, 240, 170) },
 	golem = { name = "Planet shot", cooldown = 0.7, speed = 40, damage = 6, radius = 1.1, angles = { 0 }, pierce = true, color = Color3.fromRGB(230, 170, 90) },
 	seer = { name = "Void beam", cooldown = 0.55, speed = 115, damage = 5, radius = 0.55, angles = { 0 }, pierce = true, color = Color3.fromRGB(190, 110, 255) },
+	cogling = { name = "Gear spin", cooldown = 0.5, speed = 60, damage = 2.5, radius = 0.5, ring = 6, color = Color3.fromRGB(225, 185, 100) },
+	-- hang: the shots wait this long where they were fired, then fly (time stops for a moment).
+	cuckoo = { name = "Frozen call", cooldown = 0.45, speed = 85, damage = 3, radius = 0.5, angles = { -12, 0, 12 }, hang = 0.3, color = Color3.fromRGB(255, 225, 160) },
+	soldier = { name = "Clockwork rifle", cooldown = 0.5, burst = 3, burstGap = 0.08, speed = 92, damage = 2.5, radius = 0.45, angles = { 0 }, color = Color3.fromRGB(235, 90, 80) },
 }
 
 -- The split attacks (a Rose Window's shards, a Starcaller's stardust): shots that come from a hit, not a trigger pull.
@@ -230,6 +242,16 @@ Shared.ENEMIES = {
 	seer = { floor = 3, name = "Void Seer", hp = 15, radius = 1.7, speed = 6, bodyHP = 8, decay = 0.3, walk = 18, attack = "seer", color = Color3.fromRGB(150, 90, 230) },
 	-- The observatory's boss: a dark moon in a burning corona. Rains stars, spins its corona, throws crescents.
 	eclipse = { floor = 3, name = "The Eclipse", hp = 340, radius = 5, speed = 5, boss = true, color = Color3.fromRGB(255, 190, 90) },
+	-- The Clockwork Belfry's enemies.
+	-- A little brass gear on legs: scurries about fast and spins out a turning cog of bullets.
+	cogling = { floor = 4, name = "Cogling", hp = 10, radius = 1.3, speed = 11, bodyHP = 6, decay = 0.3, walk = 22, attack = "cogling", color = Color3.fromRGB(205, 160, 80) },
+	-- A clockwork cuckoo: keeps its distance, then stops time: a fan of bullets hangs frozen in the air, then all fly.
+	cuckoo = { floor = 4, name = "Cuckoo", hp = 13, radius = 1.5, speed = 6, bodyHP = 7, decay = 0.3, walk = 19, attack = "cuckoo", color = Color3.fromRGB(150, 100, 70) },
+	-- A toy soldier with a key in its back: marches at you firing bursts until its spring runs down, then stands
+	-- still (taking extra damage) while it winds back up.
+	soldier = { floor = 4, name = "Windup Soldier", hp = 22, radius = 1.8, speed = 7, bodyHP = 10, decay = 0.3, walk = 17, attack = "soldier", color = Color3.fromRGB(190, 60, 60) },
+	-- The belfry's boss, the top of the spire: a towering clockwork figure with a clock for a face.
+	automaton = { floor = 4, name = "The Grand Automaton", hp = 380, radius = 5.5, speed = 4.5, boss = true, color = Color3.fromRGB(230, 180, 90) },
 }
 
 -- The floor --------------------------------------------------------------------
@@ -346,6 +368,40 @@ Shared.FLOORS = {
 		},
 		props = { fight = { table = 1, urn = 2, telescope = 2, orb = 3 }, boss = { orb = 4, telescope = 2 } },
 	},
+	-- The Clockwork Belfry, the top of the spire: inside the great clock, all brass gears, dark wood and amber light.
+	{ name = "The Clockwork Belfry", x = 3000, hp = 1.45, boss = "automaton",
+		rooms = {
+			{ id = "start", name = "Stairwell Landing", x = 0, z = 0, w = 44, d = 44, kind = "landing", doors = { "N" } },
+			{ id = "gearhall", name = "Gear Hall", x = 0, z = -100, w = 70, d = 56, kind = "fight", doors = { "S", "W", "E", "N" } },
+			-- (The stopped clock, the clue to the Chime Loft's puzzle, is set in this floor under the pendulum.)
+			{ id = "pendulum", name = "Pendulum Hall", x = -110, z = -100, w = 64, d = 64, kind = "fight", doors = { "E", "N" } },
+			{ id = "workshop", name = "Tinker's Workshop", x = 110, z = -100, w = 64, d = 56, kind = "fight", doors = { "W", "E", "N" } },
+			{ id = "armory", name = "Armory", x = 190, z = -100, w = 36, d = 36, kind = "armory", doors = { "W" }, lockedBy = "workshop" },
+			{ id = "escapement", name = "The Escapement", x = 0, z = -220, w = 72, d = 72, kind = "fight", doors = { "S", "W", "E", "N" },
+				fixed = { { 0, 0, 9 } } }, -- (the hub of the great escapement wheel)
+			-- (The great floor clock of the puzzle is in this floor's middle.)
+			{ id = "chime", name = "Chime Loft", x = -110, z = -220, w = 64, d = 64, kind = "fight", doors = { "S", "E" } },
+			{ id = "reliquary", name = "Winding Room", x = 110, z = -220, w = 40, d = 40, kind = "chest", doors = { "S", "W" } },
+			{ id = "clockface", name = "Clock Face Walk", x = 0, z = -330, w = 48, d = 80, kind = "fight", doors = { "S", "N" } },
+			{ id = "crypt", name = "The Great Mechanism", x = 0, z = -470, w = 100, d = 96, kind = "boss", doors = { "S" },
+				pillars = { { -32, -24 }, { 32, -24 }, { -32, 24 }, { 32, 24 } } },
+			{ id = "vault", name = "Clockmaker's Vault", x = -186, z = -220, w = 24, d = 24, kind = "secret", doors = {} },
+		},
+		corridors = {
+			{ "start", "N", "gearhall", "S" },
+			{ "gearhall", "W", "pendulum", "E" },
+			{ "gearhall", "E", "workshop", "W" },
+			{ "workshop", "E", "armory", "W" },
+			{ "gearhall", "N", "escapement", "S" },
+			{ "pendulum", "N", "chime", "S" },
+			{ "chime", "E", "escapement", "W" },
+			{ "workshop", "N", "reliquary", "S" },
+			{ "escapement", "E", "reliquary", "W" },
+			{ "escapement", "N", "clockface", "S" },
+			{ "clockface", "N", "crypt", "S" },
+		},
+		props = { fight = { table = 1, barrel = 2, crate = 2, grandclock = 2 }, boss = { barrel = 3, grandclock = 2 } },
+	},
 }
 for _, r in ipairs(Shared.ROOMS) do r.floor, r.base = 1, r.id end
 local cryptRooms, cryptCorridors = table.clone(Shared.ROOMS), table.clone(Shared.CORRIDORS)
@@ -366,15 +422,23 @@ end
 -- Secrets, each a gap in a room's wall (on side) to a hidden room (to), shut by kind:
 -- "crack": a cracked wall that a ward or a blast breaks open; "lever": an odd candelabra (at lever, from the
 -- room's middle) that swings a bookshelf aside; "stars": three dim stars set in the floor (stars, from the room's
--- middle) that light up as someone stands on each, and with all three lit the wall panel sinks away.
+-- middle) that light up as someone stands on each, and with all three lit the wall panel sinks away;
+-- "clock": a great clock set in the floor (dial, from the room's middle, radius dialR) with two cranks beside it, one
+-- for each hand. A stopped clock in another room (clue: its room, spot and radius) shows a time that changes every
+-- run; turn the hands to that time and the gear in the wall rolls aside.
 -- The cathedral: the Cloister's cracked wall (to the shrine) and the Scriptorium's candelabra (to the vault).
 -- The observatory: the Moon Garden's cracked glass (to the shrine) and the Orrery's constellation (to the vault).
+-- The belfry: the Chime Loft's great clock (to the vault), its time shown by the Pendulum Hall's stopped clock.
 Shared.SECRETS = {
 	{ id = "crack", kind = "crack", room = "cloister2", side = "E", to = "shrine2" },
 	{ id = "lever", kind = "lever", room = "scriptorium2", side = "W", to = "vault2", lever = Vector3.new(-24, 0, 21) },
 	{ id = "moon", kind = "crack", room = "garden3", side = "W", to = "shrine3" },
 	{ id = "stars", kind = "stars", room = "orrery3", side = "W", to = "vault3", stars = { Vector3.new(-12, 0, -26), Vector3.new(26, 0, -12), Vector3.new(-26, 0, 12) } },
+	{ id = "clock", kind = "clock", room = "chime4", side = "W", to = "vault4", dial = Vector3.new(0, 0, 0), dialR = 9,
+		clue = { room = "pendulum4", at = Vector3.new(0, 0, 0), r = 6 } },
 }
+-- The clock puzzle's hands: the hour hand points at a whole hour, the minute hand at a quarter (0, 15, 30, 45).
+Shared.CLOCK_QUARTERS = 4
 Shared.SECRET_GAP = 10 -- how wide the hidden passages are
 -- The shrine: give up a max heart to choose one of three rare-or-better cards.
 Shared.SHRINE_COST = 2 -- half-hearts of max health
@@ -504,8 +568,46 @@ Shared.LAYOUTS.bridge = {
 	{ { -12, -12 }, { 12, -12 }, { -12, 12 }, { 12, 12 } },
 	{ { -14, -26 }, { 14, 26 }, { 0, 0, 6 } },
 }
+-- The belfry's (the Pendulum Hall's stopped clock and the Chime Loft's great clock in their middles are kept clear).
+Shared.LAYOUTS.gearhall = {
+	{ { -18, -12 }, { 18, -12 }, { -18, 12 }, { 18, 12 } },
+	{ { 0, 0, 7 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -14 } },
+	{ { -12, -10 }, { 12, 10 }, { -26, 12 }, { 26, -12 } },
+}
+Shared.LAYOUTS.pendulum = {
+	{ { -20, -20 }, { 20, -20 }, { -20, 20 }, { 20, 20 } },
+	{ { -22, 0 }, { 22, 0 } },
+	{ { 0, -22 }, { -20, 16 }, { 20, 16 } },
+	{ { -16, -20 }, { 16, 20 } },
+}
+Shared.LAYOUTS.workshop = {
+	{ { -14, -10 }, { 14, -10 }, { -14, 10 }, { 14, 10 } },
+	{ { 0, 0, 6 } },
+	{ { -20, 0 }, { 0, 0 }, { 20, 0 } },
+	{ { -18, -12 }, { 18, 12 } },
+}
+Shared.LAYOUTS.escapement = {
+	{ { -22, -22 }, { 22, -22 }, { -22, 22 }, { 22, 22 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -24 }, { 0, 24 } },
+	{ { -16, -20 }, { 16, 20 }, { -26, 16 }, { 26, -16 } },
+	{ { -20, 0 }, { 20, 0 } },
+}
+Shared.LAYOUTS.chime = {
+	{ { -20, -20 }, { 20, 20 } },
+	{ { -20, 20 }, { 20, -20 } },
+	{ { 0, -22 }, { 0, 22 } },
+	{ { -22, -18 }, { 22, -18 }, { 0, 22 } },
+}
+Shared.LAYOUTS.clockface = {
+	{ { -12, -20 }, { 12, 0 }, { -12, 20 } },
+	{ { 0, -24, 5 }, { 0, 24, 5 } },
+	{ { -12, -12 }, { 12, -12 }, { -12, 12 }, { 12, 12 } },
+	{ { -14, -26 }, { 14, 26 }, { 0, 0, 6 } },
+}
 Shared.ROOM_TIER = { hall = 1, chapel = 2, ossuary = 3, gate = 3, nave = 1, baptistery = 1, choir = 2, scriptorium = 2, cloister = 2, belfry = 3,
-	starhall = 1, orrery = 1, gallery = 1, planetarium = 2, garden = 2, bridge = 3 }
+	starhall = 1, orrery = 1, gallery = 1, planetarium = 2, garden = 2, bridge = 3,
+	gearhall = 1, pendulum = 1, workshop = 1, escapement = 2, chime = 2, clockface = 3 }
 -- The cathedral's waves (bigger rooms, bigger waves), by tier.
 Shared.FLOORS[2].waves = {
 	{ { chorister = 2, bonehead = 2 }, { bellringer = 1, bonehead = 2 }, { gargoyle = 2, wick = 1 }, { chorister = 1, knight = 1, bonehead = 1 }, { bellringer = 1, chorister = 2 } },
@@ -517,6 +619,12 @@ Shared.FLOORS[3].waves = {
 	{ { wisp = 3 }, { wisp = 2, chorister = 1 }, { seer = 1, wisp = 2 }, { golem = 1, wisp = 1 }, { seer = 1, bonehead = 2 } },
 	{ { golem = 1, wisp = 2 }, { seer = 2, wisp = 1 }, { golem = 1, seer = 1 }, { wisp = 3, gargoyle = 1 }, { seer = 1, bellringer = 1, wisp = 1 }, { golem = 2 } },
 	{ { golem = 1, seer = 2, wisp = 1 }, { golem = 2, wisp = 2 }, { seer = 2, gargoyle = 2 }, { bulwark = 1, seer = 1, wisp = 2 }, { golem = 1, bellringer = 1, seer = 1 } },
+}
+-- The belfry's: its own three, with guests from the floors below.
+Shared.FLOORS[4].waves = {
+	{ { cogling = 3 }, { cogling = 2, cuckoo = 1 }, { soldier = 1, cogling = 2 }, { cuckoo = 2, wisp = 1 }, { soldier = 1, cuckoo = 1 } },
+	{ { soldier = 1, cogling = 3 }, { cuckoo = 2, cogling = 2 }, { soldier = 2, cuckoo = 1 }, { cogling = 3, seer = 1 }, { cuckoo = 2, golem = 1 }, { soldier = 1, gargoyle = 2 } },
+	{ { soldier = 2, cuckoo = 2 }, { cogling = 4, soldier = 1 }, { cuckoo = 3, cogling = 2 }, { bulwark = 1, cuckoo = 2, cogling = 1 }, { soldier = 2, golem = 1 }, { seer = 1, soldier = 1, cogling = 2 } },
 }
 Shared.WAVE_POOLS = {
 	{ { bonehead = 3 }, { bonehead = 2, wick = 1 }, { bonehead = 2, knight = 1 }, { wick = 2, knight = 1 }, { bonehead = 1, wick = 2 } },
@@ -553,8 +661,10 @@ function Shared.remix(rng)
 	return r
 end
 
--- Where a bullet is age seconds after it was fired. w (radians a second) makes it curve.
+-- Where a bullet is age seconds after it was fired. w (radians a second) makes it curve. A bullet whose start
+-- time hasn't come yet (age below 0: a hanging shot, frozen in time) waits where it was fired.
 function Shared.bulletPos(x, z, vx, vz, w, age)
+	if age < 0 then age = 0 end
 	if not w or w == 0 then
 		return x + vx * age, z + vz * age
 	end
@@ -589,7 +699,7 @@ end
 -- Saved progress ----------------------------------------------------------------------------------
 -- Souls drop from enemies and are kept for good, except that a wipe (everyone down) loses half of the run's. Spend them at the Soul Forge in the
 -- Entrance to unlock guns; each run the Armory offers a random gun you've unlocked.
-Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60 }
+Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60, cogling = 2, cuckoo = 3, soldier = 4, automaton = 80 }
 Shared.DEFAULT_GUNS = { "repeater" }
 Shared.GUN_SHOP = {
 	{ id = "nailer", cost = 30 },
@@ -610,6 +720,9 @@ Shared.GUN_SHOP = {
 	{ id = "starcaller", cost = 80 },
 	{ id = "mortar", cost = 90 },
 	{ id = "storm", cost = 85 },
+	-- The belfry's.
+	{ id = "secondhand", cost = 85 },
+	{ id = "gear", cost = 95 },
 }
 -- The gun bestiary (the GUNS book and the Hall of Arms in the lobby) --------------------------------------
 -- Every gun in the order they're shown: the pistol, the guns everyone has, the Forge's (cheapest first), then
@@ -675,6 +788,7 @@ Shared.GOLDEN_SOULS = 5
 -- Everything the Bestiary can hold: each enemy (possess it, or beat the boss) plus golden versions.
 Shared.COLLECTION = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "keeper",
 	"bulwark", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse",
+	"cogling", "cuckoo", "soldier", "automaton", "cogling_golden", "cuckoo_golden", "soldier_golden",
 	"wisp_golden", "golem_golden", "seer_golden",
 	"bulwark_golden", "chorister_golden", "gargoyle_golden", "bellringer_golden",
 	"bonehead_golden", "wick_golden", "brute_golden", "digger_golden", "banshee_golden", "knight_golden", "keeper_master" }
@@ -705,6 +819,8 @@ Shared.PROPS = {
 	-- enemy bullets close by, like a bell's toll) and a telescope on its tripod (cover that comes apart).
 	orb = { hp = 3, blast = 8, damage = 7 },
 	telescope = { hp = 12 },
+	-- The belfry's: a grandfather clock (cover that comes apart in a burst of gears and springs).
+	grandclock = { hp = 12 },
 }
 Shared.PROP_COUNTS = { barrel = 2, crate = 2, table = 2, coffin = 1, urn = 4, bones = 2 } -- per room (the Crypt gets no crates or coffins)
 Shared.URN_SOUL = 0.35 -- chance an urn holds a soul
@@ -718,12 +834,12 @@ Shared.DEATH_SOUNDS = {
 	wick = "Fire",
 	brute = "Ghoul",
 	banshee = "Ghost", chorister = "Ghost", bellringer = "Ghost", wisp = "Ghost",
-	knight = "Metal", bulwark = "Metal",
+	knight = "Metal", bulwark = "Metal", cogling = "Metal", cuckoo = "Metal", soldier = "Metal",
 	gargoyle = "Stone", golem = "Stone",
 	seer = "Magic", eclipse = "Magic",
-	bell = "Bell",
+	bell = "Bell", automaton = "Bell",
 }
-Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse" }
+Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse", "cogling", "cuckoo", "soldier", "automaton" }
 
 -- What the chest can hold.
 Shared.CHEST_LOOT = {
@@ -954,17 +1070,17 @@ function Shared.dailyReward(streak)
 	return Shared.DAILY_BASE + Shared.DAILY_STREAK_BONUS * (math.clamp(streak, 1, Shared.DAILY_STREAK_MAX) - 1)
 end
 
--- Difficulty tiers, picked at the normal portal (the daily is always Normal). Beating the Eclipse on a tier unlocks
+-- Difficulty tiers, picked at the normal portal (the daily is always Normal). Beating the Grand Automaton on a tier unlocks
 -- the next one and earns that tier's trophy in the Hall of Souls (saved as "beat_<id>"). hp and count multiply enemy
 -- health and wave sizes, speed the enemy bullets' speed, fire how fast enemies get to their next attack, and souls
 -- the souls they drop.
 Shared.DIFFICULTY = {
 	{ id = "normal", name = "Normal", color = Color3.fromRGB(150, 220, 255), hp = 1, count = 1, speed = 1, fire = 1, souls = 1,
-		desc = "The spire as it was built", trophy = "Beat the Eclipse on Normal" },
+		desc = "The spire as it was built", trophy = "Beat the Grand Automaton on Normal" },
 	{ id = "hard", name = "Hard", color = Color3.fromRGB(255, 170, 80), unlock = "beat_normal", hp = 1.35, count = 1.25, speed = 1.15, fire = 1.15, souls = 1.5,
-		desc = "Tougher enemies, more of them, faster bullets. Souls x1.5", trophy = "Beat the Eclipse on Hard" },
+		desc = "Tougher enemies, more of them, faster bullets. Souls x1.5", trophy = "Beat the Grand Automaton on Hard" },
 	{ id = "nightmare", name = "Nightmare", color = Color3.fromRGB(255, 70, 90), unlock = "beat_hard", hp = 1.75, count = 1.5, speed = 1.3, fire = 1.3, souls = 2,
-		desc = "Far tougher enemies, many more, much faster bullets. Souls x2", trophy = "Beat the Eclipse on Nightmare" },
+		desc = "Far tougher enemies, many more, much faster bullets. Souls x2", trophy = "Beat the Grand Automaton on Nightmare" },
 }
 
 -- Cosmetics: looks only, never power. Most are Game Passes: pass is its number from the Creator Hub (0 = not made yet,
@@ -1072,11 +1188,13 @@ Shared.MUSIC = {
 		{ id = 9045744403, volume = 0.32 }, -- The Crypt: "Night on the Bare Mountain", orchestra and rock
 		{ id = 9046503137, volume = 0.32 }, -- The Hollow Cathedral: "Imminent Closure", organ into driving strings and brass
 		{ id = 1839889717, volume = 0.32 }, -- The Starlit Observatory: "Get Ahead", otherworldly electronica
+		{ id = 1839889717, volume = 0.32 }, -- The Clockwork Belfry: (placeholder: the observatory's until its own is picked)
 	},
 	bosses = {
 		keeper = { id = 9045953483, volume = 0.38 }, -- "Last Man Standing": huge trailer orchestra and choir
 		bell = { id = 9042559426, volume = 0.38 }, -- "Destiny War": menacing horns and big percussion
 		eclipse = { id = 9043171470, volume = 0.38 }, -- "Edge Of Extinction": pulsing synths into orchestra and choir
+		automaton = { id = 9043171470, volume = 0.38 }, -- (placeholder: the Eclipse's until its own is picked)
 	},
 }
 

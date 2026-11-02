@@ -223,7 +223,12 @@ test("secrets join a room's wall to a hidden room on the same floor", function(b
 		if to.kind ~= "secret" then bad("secret %s leads to %s, which isn't a secret room", s.id, to.id) end
 		if not SIDES[s.side] then bad("secret %s: %s isn't a side", s.id, tostring(s.side))
 		elseif table.find(room.doors or {}, s.side) then bad("secret %s: %s already has a door on side %s", s.id, room.id, s.side) end
-		if not (s.kind == "crack" or s.kind == "lever" or s.kind == "stars") then bad("secret %s: unknown kind %s", s.id, tostring(s.kind)) end
+		if not (s.kind == "crack" or s.kind == "lever" or s.kind == "stars" or s.kind == "clock") then bad("secret %s: unknown kind %s", s.id, tostring(s.kind)) end
+		if s.kind == "clock" then
+			local clue = s.clue and Shared.ROOM_BY_ID[s.clue.room]
+			if not clue then bad("secret %s: its clue's room doesn't exist", s.id)
+			elseif clue.floor ~= room.floor then bad("secret %s: its clue is on another floor", s.id) end
+		end
 	end
 end)
 

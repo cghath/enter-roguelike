@@ -74,6 +74,9 @@
         "Observatory": {
           "$path": "src/ServerStorage/Builders/Observatory.lua"
         },
+        "Clockwork": {
+          "$path": "src/ServerStorage/Builders/Clockwork.lua"
+        },
         "Rock": {
           "$path": "src/ServerStorage/Builders/Rock.lua"
         },

@@ -376,17 +376,22 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 			pierce = pierce or charge >= 0.6
 		end
 	end
+	-- (A Cuckoo's shots hang a moment before they fly; a Second Hand's leave an echo hanging that flies later.)
+	local starts = { attack.hang or 0, attack.echo }
 	local function volley(from, aim)
 		local base = math.deg(math.atan2(aim.X, -aim.Z))
-		local t0 = workspace:GetServerTimeNow()
+		local fired = workspace:GetServerTimeNow()
 		local list = {}
-		for _, off in ipairs(angles) do
-			local a = math.rad(base + off)
-			local b = { x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = radius, pierce = pierce, bounce = bounce,
-				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, life = attack.life, owner = player, kind = attackId, hits = {},
-				split = attack.split, puddle = attack.puddle, chain = attack.chain }
-			table.insert(playerBullets, b)
-			table.insert(list, { b.x, b.z, b.vx, b.vz, t0, attackId, radius, pierce, bounce, player.UserId })
+		for _, wait in ipairs(starts) do
+			local t0 = fired + wait
+			for _, off in ipairs(angles) do
+				local a = math.rad(base + off)
+				local b = { x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = radius, pierce = pierce, bounce = bounce,
+					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, life = attack.life, owner = player, kind = attackId, hits = {},
+					split = attack.split, puddle = attack.puddle, chain = attack.chain }
+				table.insert(playerBullets, b)
+				table.insert(list, { b.x, b.z, b.vx, b.vz, t0, attackId, radius, pierce, bounce, player.UserId })
+			end
 		end
 		table.insert(outgoingShots, { shooter = player, list = list })
 	end

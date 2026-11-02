@@ -7,3 +7,5 @@ sourcemap.json
 *.blend1
 # Big preview renders: remade by art/blender/<gun>.py
 art/renders/*.png
+# The one-file import bundle: remade from the other exports by art/blender/merge_glb.py
+art/export/belfry.glb

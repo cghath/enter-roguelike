@@ -59,7 +59,7 @@ local function breakProp(prop)
 	local color = body and body.Color or Color3.fromRGB(150, 105, 60)
 	fx("edie", pos, color)
 	-- Everything that breaks throws debris, some of it up at everyone's screen (what it's made of decides how).
-	local debris = ({ barrel = "metal", crate = "wood", coffin = "wood", bell = "bronze", pew = "wood", urn = "pottery", candelabra = "iron", orb = "glass", telescope = "metal" })[prop.kind]
+	local debris = ({ barrel = "metal", crate = "wood", coffin = "wood", bell = "bronze", pew = "wood", urn = "pottery", candelabra = "iron", orb = "glass", telescope = "metal", grandclock = "wood" })[prop.kind]
 	if debris then fx("pop", pos, color, debris) end
 	prop.model:Destroy()
 	if prop.kind == "barrel" then
@@ -114,7 +114,7 @@ local function breakProp(prop)
 		if math.random() < 0.3 then dropSouls(pos, math.random(1, 2)) end
 	elseif prop.kind == "telescope" then
 		if math.random() < 0.3 then dropSouls(pos, math.random(1, 2)) end
-	elseif prop.kind == "pew" then
+	elseif prop.kind == "pew" or prop.kind == "grandclock" then
 		if math.random() < 0.35 then dropSouls(pos, math.random(1, 2)) end
 	elseif prop.kind == "candelabra" then
 		if math.random() < 0.2 then dropSouls(pos, 1) end
@@ -339,6 +339,31 @@ local function makeProp(kind, room, x, z, axis)
 		hit.Transparency = 1
 		hit.CastShadow = false
 		prop.hx, prop.hz = 1.4, 1.4
+	elseif kind == "grandclock" then
+		-- A grandfather clock: a tall dark case, a face near the top and a brass pendulum behind a little window. (Its
+		-- finished model, if there is one, is ServerStorage.PropModels.grandclock: a Model whose "Body" is the case,
+		-- standing on the origin, facing -Z.)
+		local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(90 * math.random(0, 3)), 0)
+		local template = game:GetService("ServerStorage"):FindFirstChild("PropModels") and game:GetService("ServerStorage").PropModels:FindFirstChild("grandclock")
+		if template then
+			for _, part in ipairs(template:GetChildren()) do
+				if part:IsA("BasePart") then
+					local copy = part:Clone()
+					copy.CFrame = cf * part.CFrame
+					copy.Anchored = true
+					copy.Parent = model
+				end
+			end
+		else
+			local wood, dark, brass = Color3.fromRGB(96, 58, 36), Color3.fromRGB(62, 38, 26), Color3.fromRGB(205, 160, 80)
+			propPart(model, "Body", block, Vector3.new(2.4, 5.6, 1.6), cf * CFrame.new(0, 2.8, 0), wood, Enum.Material.Wood)
+			propPart(model, "Hood", block, Vector3.new(2.8, 1.8, 1.9), cf * CFrame.new(0, 6.3, 0), dark, Enum.Material.Wood)
+			propPart(model, "Crest", block, Vector3.new(2.2, 0.5, 1.4), cf * CFrame.new(0, 7.45, 0), dark, Enum.Material.Wood)
+			propPart(model, "Face", cyl, Vector3.new(0.12, 1.5, 1.5), cf * CFrame.new(0, 6.3, -0.96) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(236, 224, 196), Enum.Material.SmoothPlastic)
+			propPart(model, "Window", block, Vector3.new(1.3, 2.8, 0.1), cf * CFrame.new(0, 3.2, -0.82), Color3.fromRGB(30, 22, 18), Enum.Material.Glass)
+			propPart(model, "Bob", cyl, Vector3.new(0.12, 0.8, 0.8), cf * CFrame.new(0, 2.3, -0.86) * CFrame.Angles(0, math.rad(90), 0), brass, Enum.Material.Neon)
+		end
+		prop.hx, prop.hz = 1.4, 1.4
 	elseif kind == "coffin" then
 		-- Standing upright against nothing, lid facing a random way.
 		local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(90 * math.random(0, 3)), 0)
@@ -396,6 +421,14 @@ local function freeSpot(room, rng, hx, hz)
 		local dz = (rng:NextNumber() - 0.5) * (room.d - 12)
 		local ok = not (math.abs(dx) < 9 and math.abs(dz) > room.d / 2 - 14) and not (math.abs(dz) < 9 and math.abs(dx) > room.w / 2 - 14)
 		if room.kind == "boss" and math.abs(dx) < 12 and math.abs(dz + 14) < 10 then ok = false end
+		-- (Clear of a clock set in the floor: the belfry's puzzle and its clue.)
+		for _, s in ipairs(Shared.SECRETS) do
+			if s.kind == "clock" then
+				local dial = s.room == room.id and s.dial or s.clue.room == room.id and s.clue.at
+				local r = s.room == room.id and s.dialR + 6 or s.clue.r + 2
+				if dial and math.abs(dx - dial.X) < r + hx and math.abs(dz - dial.Z) < r + hz then ok = false end
+			end
+		end
 		for _, p in ipairs(room.pillars or {}) do
 			if math.abs(dx - p[1]) < (p[3] or 4) / 2 + hx + 3 and math.abs(dz - p[2]) < (p[3] or 4) / 2 + hz + 3 then ok = false end
 		end
@@ -416,7 +449,7 @@ local function buildProps(rng)
 		if room.kind == "fight" or room.kind == "boss" then
 			-- A floor with props of its own (the cathedral) uses its counts; the Crypt (and its copies) PROP_COUNTS.
 			local own = Shared.FLOORS[room.floor].props
-			for _, kind in ipairs({ "table", "barrel", "crate", "coffin", "urn", "bones", "bell", "pew", "candelabra", "orb", "telescope" }) do
+			for _, kind in ipairs({ "table", "barrel", "crate", "coffin", "urn", "bones", "bell", "pew", "candelabra", "orb", "telescope", "grandclock" }) do
 				local count = own and own[room.kind][kind] or not own and Shared.PROP_COUNTS[kind] or 0
 				if not own and room.kind == "boss" and (kind == "crate" or kind == "coffin") then count = 0 end
 				for _ = 1, count do
@@ -427,7 +460,7 @@ local function buildProps(rng)
 					if kind == "bell" then hx, hz = 1.9, 1.9 end
 					if kind == "urn" or kind == "candelabra" then hx, hz = 1, 1 end
 					if kind == "orb" then hx, hz = 1.2, 1.2 end
-					if kind == "telescope" then hx, hz = 1.6, 1.6 end
+					if kind == "telescope" or kind == "grandclock" then hx, hz = 1.6, 1.6 end
 					if kind == "bones" then hx, hz = 1.3, 1.3 end
 					local x, z = freeSpot(room, rng, hx, hz)
 					if x then makeProp(kind, room, x, z, axis) end

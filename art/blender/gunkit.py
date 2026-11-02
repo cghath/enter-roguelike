@@ -7,7 +7,7 @@ import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Vector
 
 OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else ".")
 os.makedirs(OUT, exist_ok=True)
@@ -216,6 +216,119 @@ def blob(name, elements, mat, resolution=0.06):
     return finish(obj, mat)
 
 
+def text(name, body, size, loc, mat, rot=(0, 0, 0), depth=0.02, align="CENTER"):
+    """Raised lettering (a clock's numerals), made into a mesh: lying flat, reading from above, unless turned."""
+    curve = bpy.data.curves.new(name, "FONT")
+    curve.body = body
+    curve.size = size
+    curve.extrude = depth
+    curve.align_x = align
+    curve.align_y = "CENTER"
+    obj = bpy.data.objects.new(name, curve)
+    obj.location = loc
+    obj.rotation_euler = rot
+    scene.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    for o in scene.objects:
+        o.select_set(o == obj)
+    bpy.ops.object.convert(target="MESH")
+    obj = bpy.context.object
+    return finish(obj, mat, smooth=False)
+
+
+def lathe(name, profile, mat, loc=(0, 0, 0), steps=40):
+    """A round shape turned on a lathe (a bell): profile is (radius, height) points from bottom to top, spun round
+    the up axis."""
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    verts = [bm.verts.new((r, 0, z)) for r, z in profile]
+    for a, b in zip(verts, verts[1:]):
+        bm.edges.new((a, b))
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    scene.collection.objects.link(obj)
+    screw = obj.modifiers.new("Lathe", "SCREW")
+    screw.angle = 2 * math.pi
+    screw.steps = steps
+    screw.render_steps = steps
+    screw.use_merge_vertices = True
+    screw.use_normal_calculate = True
+    sol = obj.modifiers.new("Thick", "SOLIDIFY")
+    sol.thickness = 0.06
+    bpy.context.view_layer.objects.active = obj
+    for o in scene.objects:
+        o.select_set(o == obj)
+    bpy.ops.object.modifier_apply(modifier="Lathe")
+    bpy.ops.object.modifier_apply(modifier="Thick")
+    return finish(obj, mat)
+
+
+def gear_shape(name, r, thick, teeth, mat, loc=(0, 0, 0), rot=(0, 0, 0), hole=0.0, spokes=0, tooth=None, bevel=0.0):
+    """A gear lying flat (round faces up and down): r to the tips of its teeth, teeth of them. With spokes, the
+    middle is cut away to a rim, a hub (hole across, if any) and that many spokes."""
+    tooth = tooth or r * 0.14
+    pts = []
+    for k in range(teeth):
+        a0 = 2 * math.pi * k / teeth
+        step = 2 * math.pi / teeth
+        for frac, rr in ((0.0, r - tooth), (0.18, r), (0.5, r), (0.68, r - tooth)):
+            a = a0 + step * frac
+            pts.append((math.cos(a) * rr, math.sin(a) * rr))
+    body = prism(name, pts, -thick / 2, thick / 2, mat, bevel=bevel)
+    everything = [body]
+    if spokes:
+        # Cut the middle out down to a rim, then a hub and spokes across the hole.
+        inner = r - tooth - r * 0.12
+        _cut(body, cyl(name + "Cut", inner, thick * 3, (0, 0, 0), mat, rot=(0, 0, 0), verts=48))
+        everything.append(cyl(name + "Hub", r * 0.24, thick * 1.3, (0, 0, 0), mat, rot=(0, 0, 0), verts=24))
+        for k in range(spokes):
+            everything.append(box(name + "Spoke", (inner * 2.04, r * 0.1, thick * 0.8), (0, 0, 0), mat, rot=(0, 0, math.pi * k / spokes)))
+    if hole:
+        for obj in everything:
+            _cut(obj, cyl(name + "Hole", hole / 2, thick * 4, (0, 0, 0), mat, rot=(0, 0, 0), verts=20))
+    place = Matrix.Translation(Vector(loc)) @ Euler(rot).to_matrix().to_4x4()
+    for obj in everything:
+        obj.matrix_world = place @ obj.matrix_world
+    return everything
+
+
+def _cut(obj, cutter):
+    """Takes cutter's shape out of obj, and throws the cutter away (it was never a part)."""
+    parts.remove(cutter)
+    mod = obj.modifiers.new("Cut", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = cutter
+    bpy.context.view_layer.objects.active = obj
+    for o in scene.objects:
+        o.select_set(o == obj)
+    bpy.ops.object.modifier_apply(modifier="Cut")
+    bpy.data.objects.remove(cutter)
+
+
+# Pieces (a level kit, a creature in parts) ----------------------------------------------------------------
+# tag(piece) marks every part made since the last tag as belonging to that piece (export_pieces.py joins each piece
+# into one mesh). offset moves them over, so a kit's pieces sit apart while they're baked (they'd shade each other).
+# joint (where a creature's limb turns, in Blender's axes) and role are passed on to the rig.
+_tagged = [0]
+
+
+def tag(piece, offset=(0, 0, 0), joint=None, role=None, spin=None):
+    new = [p for p in parts[_tagged[0]:] if p.name in bpy.data.objects]
+    _tagged[0] = len(parts)
+    for p in new:
+        p["piece"] = piece
+        if joint is not None:
+            p["joint"] = joint
+        if role:
+            p["role"] = role
+        if spin is not None:
+            p["spin"] = spin
+        p.location = Vector(p.location) + Vector(offset)
+    return new
+
+
 # The photo studio -------------------------------------------------------------------------------------
 def studio(target=(0.4, 0, 0.1)):
     world = bpy.data.worlds.new("World")
@@ -269,3 +382,23 @@ def shoot(name, loc, target=(0.55, 0, 0.0)):
 def save(gun):
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, gun + ".blend"))
     print("done", len(parts), "parts")
+
+
+def showcase(prefix, target, scale):
+    """Front, side and top shots of something scale studs tall/wide around target (a creature, a set piece), lit by
+    the studio's lamps plus a sun, through a flat (orthographic) lens so sizes read true."""
+    studio(target=target)
+    sun = bpy.data.lights.new("Sun", "SUN")
+    sun.energy = 3.0
+    sun_obj = bpy.data.objects.new("Sun", sun)
+    sun_obj.rotation_euler = (math.radians(40), math.radians(10), math.radians(30))
+    scene.collection.objects.link(sun_obj)
+    cam = scene.camera
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = scale
+    scene.render.resolution_x, scene.render.resolution_y = 1000, 1000
+    t = Vector(target)
+    shoot(prefix + "_front.png", tuple(t + Vector((0, -40, 0))), target=tuple(t))
+    shoot(prefix + "_side.png", tuple(t + Vector((40, 0, 0))), target=tuple(t))
+    shoot(prefix + "_top.png", tuple(t + Vector((0, 0, 40))), target=tuple(t + Vector((0, 0.01, 0))))
+    shoot(prefix + "_3q.png", tuple(t + Vector((22, -30, 20))), target=tuple(t))

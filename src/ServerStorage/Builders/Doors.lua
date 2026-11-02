@@ -1,4 +1,4 @@
--- Turns every door in Workspace.Dungeon.Solid.Doors into a portcullis: iron bars (brass on the Observatory) and a
+-- Turns every door in Workspace.Dungeon.Solid.Doors into a portcullis: iron bars (brass on the Observatory and the Belfry) and a
 -- thin red glow behind them, welded to the door. The door part itself turns invisible (ClosedT 1, used by GServer's
 -- moveDoor) but is still what stops players and bullets; the bars and glow are only for show.
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). Run it again after any
@@ -38,7 +38,7 @@ function B.build()
 				if c:GetAttribute("Portcullis") then c:Destroy() end
 			end
 			local floor = Shared.floorAt(door.Position)
-			local metal = floor == 3 and BRASS or IRON
+			local metal = floor >= 3 and BRASS or IRON
 			-- The door's long side runs along its own X or Z.
 			local alongX = door.Size.X >= door.Size.Z
 			local width, height = alongX and door.Size.X or door.Size.Z, door.Size.Y

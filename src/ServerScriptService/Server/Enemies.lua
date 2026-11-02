@@ -181,13 +181,14 @@ local function step(e, dir, speed, dt)
 	end
 end
 
--- Fires an enemy bullet. w (radians a second) makes it curve.
-local function enemyShot(x, z, angle, speed, w)
+-- Fires an enemy bullet. w (radians a second) makes it curve; hang (seconds) keeps it frozen where it is that long
+-- before it flies (time stopped: its start time is still to come).
+local function enemyShot(x, z, angle, speed, w, hang)
 	if twistIs("storm") then speed *= 1.3 end
 	speed *= Shared.DIFFICULTY[tower.tier].speed
 	G.nextBulletId += 1
 	local a = math.rad(angle)
-	local b = { id = G.nextBulletId, x = x, z = z, vx = math.sin(a) * speed, vz = -math.cos(a) * speed, w = w, t0 = workspace:GetServerTimeNow() }
+	local b = { id = G.nextBulletId, x = x, z = z, vx = math.sin(a) * speed, vz = -math.cos(a) * speed, w = w, t0 = workspace:GetServerTimeNow() + (hang or 0) }
 	enemyBullets[b.id] = b
 	table.insert(outgoing, b)
 end
@@ -233,6 +234,8 @@ local function damageEnemy(e, amount)
 		end
 		return
 	end
+	-- A Windup Soldier standing run down takes extra damage.
+	if e.mode == "unwound" then amount *= 1.6 end
 	e.hp -= amount
 	-- While a new player is learning, a dazed weak enemy can't be shot dead by accident.
 	if e.learning and os.clock() < e.dazedUntil then e.hp = math.max(e.hp, 1) end
@@ -740,6 +743,174 @@ local function updateEnemy(e, dt, now)
 				fx("banner", "The Eclipse calls down its stars!", Color3.fromRGB(255, 220, 140), 1.6)
 				for _, side in ipairs({ -1, 0, 1 }) do
 					spawnEnemy("wisp", e.room, clampToRoom(e, Vector3.new(e.room.x + side * 28, Y, e.room.z - 28)))
+				end
+			end
+		end
+		gameState:SetAttribute("BossHP", math.max(0, math.ceil(e.hp)))
+	elseif e.kind == "cogling" then
+		-- Scurries in short dashes about you, stops, and spins out a cog: six bullets that curl as they go.
+		if e.mode == "walk" then
+			local a = math.random() * math.pi * 2
+			local d = 8 + math.random() * 8
+			e.runTo = clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+			e.mode, e.modeT = "run", 0.8
+		elseif e.mode == "run" then
+			e.modeT -= dt
+			local to = (e.runTo - e.pos) * flat
+			if to.Magnitude > 1 and e.modeT > 0 then
+				step(e, to, e.def.speed, dt)
+			else
+				e.mode, e.modeT = "spin", 0.35
+				fx("windup", e.model)
+			end
+		elseif e.mode == "spin" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.spin = (e.spin or 0) + 30
+				for i = 0, 5 do
+					enemyShot(x, z, e.spin + i * 60, 17, e.strafe * 1.3)
+				end
+				fired(e)
+				if math.random() < 0.3 then e.strafe = -e.strafe end
+				e.mode, e.modeT = "rest", 0.9 + math.random() * 0.6
+			end
+		else
+			e.modeT -= fire
+			if e.modeT <= 0 then e.mode = "walk" end
+		end
+	elseif e.kind == "cuckoo" then
+		-- Keeps its distance, sidling; then cuckoos and time stops: a fan of shots hangs frozen in front of it, then
+		-- they all fly at once. Every third call it's a ring all round it instead.
+		step(e, dist > 24 and toT or dist < 15 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
+		e.timer -= fire
+		if e.timer <= 0 then
+			e.timer = 2.8 + math.random() * 0.8
+			e.count = (e.count or 0) + 1
+			if math.random() < 0.4 then e.strafe = -e.strafe end
+			local a = angleTo(e.pos, tp)
+			if e.count % 3 == 0 then
+				for i = 0, 9 do
+					local r = math.rad(i * 36)
+					enemyShot(x + math.sin(r) * 3.5, z - math.cos(r) * 3.5, i * 36, 20, nil, 0.9)
+				end
+			else
+				for i = -2, 2 do
+					local r = math.rad(a + i * 12)
+					local out = 2.5 + math.abs(i) * 0.7
+					enemyShot(x + math.sin(r) * out, z - math.cos(r) * out, a + i * 12, 24, nil, 0.8)
+				end
+			end
+			fx("timestop", e.pos, 0.8)
+			fired(e)
+		end
+	elseif e.kind == "soldier" then
+		-- Marches at you (stopping a little way off), firing bursts while its spring is wound. When the spring runs
+		-- down it stands still, its key turning, and takes extra damage (see damageEnemy) until it's wound up again.
+		e.wind = e.wind or 5 + math.random() * 2
+		if e.mode == "unwound" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode, e.wind = "walk", 6 + math.random() * 2
+				e.model:SetAttribute("Unwound", false)
+			end
+		else
+			e.wind -= dt
+			if dist > 12 then step(e, toT, e.def.speed, dt) end
+			e.timer -= fire
+			if e.timer <= 0 then
+				e.timer = 1.4 + math.random() * 0.4
+				-- A burst of three down one line (the later ones faster, so they come in a row), a little apart.
+				local a = angleTo(e.pos, tp)
+				for k = 0, 2 do
+					enemyShot(x, z, a + (k - 1) * 3, 28 + k * 5)
+				end
+				fired(e)
+			end
+			if e.wind <= 0 then
+				e.mode, e.modeT = "unwound", 2.5
+				e.model:SetAttribute("Unwound", true)
+			end
+		end
+	elseif e.kind == "automaton" then
+		-- The Grand Automaton: lumbers about the middle and cycles its hands (two clock hands of bullets sweeping
+		-- round, the long one fast, the short one slow the other way), a time stop (a ring of frozen bullets all round
+		-- you that closes in at once) and its gears (lobbed, bursting into rings). Below half health it's faster
+		-- and strikes midnight too: twelve chimes, each a ring with a gap that moves round. Winds up Coglings at
+		-- 66% and 33%.
+		local center = Vector3.new(e.room.x, Y, e.room.z)
+		local rage = e.hp < e.max * 0.5
+		if e.mode ~= "hands" then step(e, (dist > 24 and toT or -toT).Unit * 0.5 + (center - e.pos) * 0.03, e.def.speed, dt) end
+		e.modeT -= dt
+		if e.mode == "rest" or e.mode == "walk" then
+			if e.modeT <= 0 then
+				local order = rage and { "hands", "timestop", "gears", "midnight" } or { "hands", "timestop", "gears" }
+				e.pattern = (e.pattern or 0) % #order + 1
+				e.mode = order[e.pattern]
+				e.modeT = ({ hands = 4, timestop = 2.4, gears = 2.4, midnight = 3.4 })[e.mode]
+				e.shotT, e.count = 0, 0
+				e.minA, e.hourA = angleTo(e.pos, tp) + 180, angleTo(e.pos, tp) + 90
+				e.model:SetAttribute("Pattern", e.mode)
+			end
+		elseif e.mode == "hands" then
+			e.shotT -= dt
+			e.minA += dt * (rage and 95 or 75)
+			e.hourA -= dt * (rage and 30 or 22)
+			if e.shotT <= 0 then
+				e.shotT = 0.09
+				enemyShot(x, z, e.minA, 26)
+				enemyShot(x, z, e.hourA, 16)
+				if rage then enemyShot(x, z, e.minA + 180, 26) end
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.2 end
+		elseif e.mode == "timestop" then
+			if e.count == 0 then
+				e.count = 1
+				fx("banner", "Time stops!", Color3.fromRGB(255, 225, 150), 1.1)
+				-- (Rings of frozen bullets round where you stand, aimed in at that spot: get out through a gap.)
+				for ring, r in ipairs(rage and { 13, 19 } or { 13 }) do
+					local n = ring == 1 and 12 or 16
+					for i = 0, n - 1 do
+						local a = i * 360 / n + (ring - 1) * 11
+						local p = clampToRoom(e, tp + Vector3.new(math.sin(math.rad(a)), 0, -math.cos(math.rad(a))) * r)
+						enemyShot(p.X, p.Z, angleTo(p, tp), 15, nil, 1.1 + (ring - 1) * 0.35)
+					end
+				end
+				fx("timestop", tp, 1.1)
+				fired(e)
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1 end
+		elseif e.mode == "gears" then
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				e.shotT = rage and 0.45 or 0.6
+				e.count += 1
+				local a = math.random() * math.pi * 2
+				local d = e.count == 1 and 0 or 5 + math.random() * 9
+				lobBomb(e.pos, clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)), 1, true)
+				fired(e)
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.2 end
+		elseif e.mode == "midnight" then
+			e.shotT -= dt
+			if e.shotT <= 0 and e.count < 12 then
+				e.shotT = 0.26
+				e.count += 1
+				local gap = e.count * 30
+				for i = 0, 23 do
+					local a = i * 15
+					if math.abs((a - gap + 180) % 360 - 180) > 22 then enemyShot(x, z, a, 17) end
+				end
+				fx("ding", Vector3.new(x, Y, z))
+				fired(e)
+			end
+			if e.modeT <= 0 then e.mode, e.modeT = "rest", 1.3 end
+		end
+		for _, at in ipairs({ 0.66, 0.33 }) do
+			if not e["summoned" .. at] and e.hp < e.max * at then
+				e["summoned" .. at] = true
+				fx("banner", "The Automaton winds up its Coglings!", Color3.fromRGB(255, 205, 120), 1.6)
+				for _, side in ipairs({ -1, 0, 1 }) do
+					spawnEnemy("cogling", e.room, clampToRoom(e, Vector3.new(e.room.x + side * 28, Y, e.room.z - 28)))
 				end
 			end
 		end

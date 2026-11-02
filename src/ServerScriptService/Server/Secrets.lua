@@ -15,6 +15,56 @@ function tower.secretSpot(s)
 	return spot + out, out -- (the middle of the wall's line, and the way out of the room)
 end
 
+-- A clock set in the floor at c (radius r), seen from above: a brass rim, a dark face, a mark for each hour (a gold
+-- crown at 12) and its two hands lying flat, turning about the middle. Returns the hands' parts.
+local BRASS, DARK, IVORY = Color3.fromRGB(196, 150, 72), Color3.fromRGB(30, 24, 22), Color3.fromRGB(236, 224, 196)
+local function floorClock(model, c, r, cracked)
+	local flatCyl = CFrame.Angles(0, 0, math.rad(90)) -- (a cylinder lying flat: its round faces up and down)
+	tower.part(model, "ClockRim", Vector3.new(0.16, r * 2 + 1.4, r * 2 + 1.4), CFrame.new(c + Vector3.new(0, 0.1, 0)) * flatCyl, BRASS, Enum.Material.Metal).Shape = Enum.PartType.Cylinder
+	tower.part(model, "ClockFace", Vector3.new(0.18, r * 2, r * 2), CFrame.new(c + Vector3.new(0, 0.12, 0)) * flatCyl, cracked and Color3.fromRGB(46, 40, 52) or DARK, Enum.Material.Slate).Shape = Enum.PartType.Cylinder
+	for h = 1, 12 do
+		local a = math.rad(h * 30)
+		local dir = Vector3.new(math.sin(a), 0, -math.cos(a))
+		local at = c + dir * (r - 1) + Vector3.new(0, 0.24, 0)
+		if h == 12 then
+			tower.part(model, "Crown", Vector3.new(1.4, 0.08, 1.4), CFrame.new(at) * CFrame.Angles(0, math.rad(45), 0), Color3.fromRGB(255, 210, 110), Enum.Material.Neon)
+		else
+			local long = h % 3 == 0
+			tower.part(model, "Mark", Vector3.new(long and 0.5 or 0.35, 0.08, long and 1.6 or 0.8), CFrame.lookAt(at, at + dir), IVORY, Enum.Material.SmoothPlastic)
+		end
+	end
+	if cracked then
+		-- A crack across the glass, from the rim in toward the middle: this clock stopped long ago.
+		local p, angle = c + Vector3.new(r * 0.8, 0.26, -r * 0.3), math.rad(200)
+		for _ = 1, 5 do
+			local len = r * 0.22
+			local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			tower.part(model, "Crack", Vector3.new(0.12, 0.05, len), CFrame.lookAt(p + dir * len / 2, p + dir * len), Color3.fromRGB(200, 210, 230), Enum.Material.Neon)
+			p += dir * len
+			angle += math.rad(math.random(-40, 40))
+		end
+	end
+	local hour = tower.part(model, "HourHand", Vector3.new(0.7, 0.1, r * 0.55), CFrame.new(c), Color3.fromRGB(235, 200, 120), Enum.Material.Neon)
+	local minute = tower.part(model, "MinuteHand", Vector3.new(0.4, 0.1, r * 0.85), CFrame.new(c), IVORY, Enum.Material.Neon)
+	local hub = tower.part(model, "Hub", Vector3.new(0.3, 1.1, 1.1), CFrame.new(c + Vector3.new(0, 0.32, 0)) * flatCyl, BRASS, Enum.Material.Metal)
+	hub.Shape = Enum.PartType.Cylinder
+	return hour, minute
+end
+-- Lays a clock's hands at h o'clock and q quarters past (seconds: how long they take to swing there).
+local function setHands(c, hour, minute, h, q, seconds)
+	local function at(part, degrees, y)
+		return CFrame.new(c + Vector3.new(0, y, 0)) * CFrame.Angles(0, -math.rad(degrees), 0) * CFrame.new(0, 0, -part.Size.Z / 2 + 0.4)
+	end
+	local goals = { [hour] = at(hour, h * 30, 0.28), [minute] = at(minute, q * 90, 0.3) }
+	for part, cf in pairs(goals) do
+		if seconds then
+			TweenService:Create(part, TweenInfo.new(seconds, Enum.EasingStyle.Back), { CFrame = cf }):Play()
+		else
+			part.CFrame = cf
+		end
+	end
+end
+
 function tower.buildSecrets()
 	tower.opened, tower.shrineUsed, tower.hintAt, tower.lit = {}, {}, {}, {}
 	local holder = folderIn(dungeon.Solid, "Secrets")
@@ -79,6 +129,81 @@ function tower.buildSecrets()
 					local arm = tower.part(model, "Star" .. k, Vector3.new(0.4, 0.06, 2.6), CFrame.new(c + Vector3.new(0, 0.22, 0)) * CFrame.Angles(0, math.rad(45 * r), 0), Color3.fromRGB(80, 100, 160), Enum.Material.Neon)
 					arm.CastShadow = false
 				end
+			end
+		elseif s.kind == "clock" then
+			-- A dark wooden panel fills the gap, a great brass gear on its face (it rolls aside as the secret opens).
+			local panel = tower.part(model, "GearDoor", size, CFrame.new(at + Vector3.new(0, Shared.WALL_HEIGHT / 2, 0)), Color3.fromRGB(58, 38, 28), Enum.Material.Wood, true)
+			panel:SetAttribute("Door", true)
+			local gear = Instance.new("Model")
+			gear.Name = "Gear"
+			local hubAt = face - out * 0.15 + Vector3.new(0, Shared.WALL_HEIGHT / 2, 0)
+			local spin = CFrame.lookAt(hubAt, hubAt - out) -- (facing into the room)
+			local disc = tower.part(gear, "GearDisc", Vector3.new(0.5, 7, 7), spin * CFrame.Angles(0, math.rad(90), 0), BRASS, Enum.Material.Metal)
+			disc.Shape = Enum.PartType.Cylinder
+			for k = 0, 11 do
+				tower.part(gear, "Tooth", Vector3.new(1, 1, 0.5), spin * CFrame.Angles(0, 0, k * math.pi / 6) * CFrame.new(0, 3.8, 0), BRASS, Enum.Material.Metal)
+			end
+			for k = 0, 2 do
+				tower.part(gear, "Spoke", Vector3.new(0.5, 5.6, 0.3), spin * CFrame.new(0, 0, -0.3) * CFrame.Angles(0, 0, k * math.pi / 3), Color3.fromRGB(124, 90, 42), Enum.Material.Metal)
+			end
+			tower.part(gear, "GearHub", Vector3.new(0.9, 1.6, 1.6), spin * CFrame.new(0, 0, -0.4) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(255, 210, 110), Enum.Material.Neon).Shape = Enum.PartType.Cylinder
+			gear.PrimaryPart = disc
+			gear.Parent = model
+			-- This run's time, shown by the stopped clock in the clue's room (never noon, where the hands start).
+			local h, q = math.random(1, 12), math.random(0, Shared.CLOCK_QUARTERS - 1)
+			if h == 12 and q == 0 then h = math.random(1, 11) end
+			local clueRoom = Shared.ROOM_BY_ID[s.clue.room]
+			local clueAt = Vector3.new(clueRoom.x + s.clue.at.X, 0, clueRoom.z + s.clue.at.Z)
+			local stoppedH, stoppedM = floorClock(model, clueAt, s.clue.r, true)
+			setHands(clueAt, stoppedH, stoppedM, h, q)
+			local read = tower.part(model, "ReadSpot", Vector3.new(2, 2, 2), CFrame.new(clueAt + Vector3.new(0, 1, 0)), Color3.new(), Enum.Material.SmoothPlastic)
+			read.Transparency = 1
+			local look = Instance.new("ProximityPrompt")
+			look.Name = "ReadPrompt"
+			look.ActionText = "Read"
+			look.ObjectText = "Stopped clock"
+			look.KeyboardKeyCode = Enum.KeyCode.F
+			look.MaxActivationDistance = s.clue.r + 3
+			look.RequiresLineOfSight = false
+			look.Parent = read
+			look.Triggered:Connect(function(p)
+				FxRemote:FireClient(p, "pickup", string.format("The stopped clock reads %d:%02d", h, q * 15), Color3.fromRGB(255, 220, 150))
+			end)
+			-- The great clock, its hands at noon, and a crank for each hand on either side of it.
+			local dialAt = Vector3.new(room.x + s.dial.X, 0, room.z + s.dial.Z)
+			local hourHand, minuteHand = floorClock(model, dialAt, s.dialR, false)
+			local set = { h = 12, q = 0 }
+			setHands(dialAt, hourHand, minuteHand, set.h, set.q)
+			for _, crank in ipairs({ { "hour", -1, "Turn the hour hand" }, { "minute", 1, "Turn the minute hand" } }) do
+				local base = dialAt + Vector3.new(crank[2] * (s.dialR + 4), 0, s.dialR * 0.6)
+				tower.part(model, "CrankPost", Vector3.new(1.2, 3, 1.2), CFrame.new(base + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 48, 34), Enum.Material.Wood)
+				local wheel = tower.part(model, "CrankWheel", Vector3.new(0.3, 2.2, 2.2), CFrame.new(base + Vector3.new(0, 3.2, 0)), crank[1] == "hour" and Color3.fromRGB(235, 200, 120) or IVORY, Enum.Material.Metal)
+				wheel.Shape = Enum.PartType.Cylinder
+				local prompt = Instance.new("ProximityPrompt")
+				prompt.Name = "CrankPrompt"
+				prompt.ActionText = crank[3]
+				prompt.ObjectText = "Great clock"
+				prompt.KeyboardKeyCode = Enum.KeyCode.F
+				prompt.MaxActivationDistance = 7
+				prompt.RequiresLineOfSight = false
+				prompt.Parent = wheel
+				prompt.Triggered:Connect(function(p)
+					if tower.opened[s.id] or not p:GetAttribute("InRun") or p:GetAttribute("Down") then return end
+					if crank[1] == "hour" then set.h = set.h % 12 + 1 else set.q = (set.q + 1) % Shared.CLOCK_QUARTERS end
+					setHands(dialAt, hourHand, minuteHand, set.h, set.q, 0.3)
+					wheel.CFrame *= CFrame.Angles(math.rad(60), 0, 0)
+					fx("tick", dialAt)
+					if not tower.hintAt["clock" .. p.UserId] then
+						tower.hintAt["clock" .. p.UserId] = true
+						FxRemote:FireClient(p, "pickup", "The hands turn... somewhere on this floor a clock has stopped at the right time", Color3.fromRGB(255, 220, 150))
+					end
+					if set.h == h and set.q == q then
+						local myRun = G.runId
+						task.delay(0.5, function()
+							if myRun == G.runId then tower.openSecret(s.id) end
+						end)
+					end
+				end)
 			end
 		else
 			-- A bookshelf filling the gap, and the candelabra that moves it.
@@ -178,6 +303,26 @@ function tower.openSecret(id)
 			line.CastShadow = false
 			TweenService:Create(line, TweenInfo.new(1.2), { Transparency = 0.15 }):Play()
 		end
+		fx("rumble", at)
+	elseif model and s.kind == "clock" then
+		-- The clock strikes, and the gear rolls aside along the wall, taking the panel with it.
+		local slide = (math.abs(out.Z) > 0.5 and Vector3.xAxis or Vector3.zAxis) * (Shared.SECRET_GAP + 0.5)
+		local gear, panel = model:FindFirstChild("Gear"), model:FindFirstChild("GearDoor")
+		if panel then TweenService:Create(panel, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { CFrame = panel.CFrame + slide }):Play() end
+		if gear then
+			local start = gear:GetPivot()
+			local roll = slide.Magnitude / 3.5 -- (radians: as far as a wheel this size rolls in that distance)
+			local t0 = os.clock()
+			local conn
+			conn = game:GetService("RunService").Heartbeat:Connect(function()
+				local k = math.min(1, (os.clock() - t0) / 1.6)
+				k = k * k * (3 - 2 * k)
+				-- (The gear's pivot is its disc, whose X is the axle, so turning about X rolls it.)
+				if gear.Parent then gear:PivotTo((start + slide * k) * CFrame.Angles(roll * k, 0, 0)) end
+				if k >= 1 or not gear.Parent then conn:Disconnect() end
+			end)
+		end
+		fx("chime", at)
 		fx("rumble", at)
 	elseif model then
 		-- It grinds sideways into the wall beside the gap.

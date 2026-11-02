@@ -170,9 +170,9 @@ local BADGES = {
 	buddy = 4042679031578468, -- "Buddy System": beat the Keeper with a Roblox friend in your run
 	streak = 56789648254897, -- "Night Owl": beat the daily 7 days in a row
 	collector = 1226372222953346, -- "Hall of Souls": fill the whole Bestiary
-	normal = 2717658315279017, -- "Spire Conquered": beat the Eclipse
-	hard = 422135488993286, -- "Hard Conquered": beat the Eclipse on Hard
-	nightmare = 3894415564082485, -- "Nightmare Conquered": beat the Eclipse on Nightmare
+	normal = 2717658315279017, -- "Spire Conquered": beat the top floor's boss
+	hard = 422135488993286, -- "Hard Conquered": beat the top floor's boss on Hard
+	nightmare = 3894415564082485, -- "Nightmare Conquered": beat the top floor's boss on Nightmare
 }
 local BadgeService = game:GetService("BadgeService")
 local function awardBadge(player, key)
@@ -325,6 +325,26 @@ local LOOKS = {
 		{ "Block", Vector3.new(0.8, 0.6, 0.2), Vector3.new(0.7, 3.4, -2.85), Color3.fromRGB(120, 255, 150), "Neon" },
 		{ "Block", Vector3.new(0.5, 9, 0.5), Vector3.new(4.4, 0.5, -1), Color3.fromRGB(70, 50, 35), "Wood" },
 		{ "Block", Vector3.new(4, 0.4, 1), Vector3.new(3.2, 4.8, -1.2), Color3.fromRGB(180, 190, 200), "Metal" },
+	},
+	-- The belfry's, until their finished models are in.
+	cogling = {
+		{ "Cylinder", Vector3.new(0.8, 2.6, 2.6), Vector3.new(0, 0.2, 0), Color3.fromRGB(205, 160, 80), "Metal" },
+		{ "Ball", Vector3.new(0.7, 0.7, 0.7), Vector3.new(0, 0.4, -0.6), Color3.fromRGB(255, 220, 120), "Neon" },
+	},
+	cuckoo = {
+		{ "Block", Vector3.new(2.6, 3, 2.2), Vector3.new(0, -0.3, 0), Color3.fromRGB(110, 70, 45), "Wood" },
+		{ "Ball", Vector3.new(1.5, 1.5, 1.5), Vector3.new(0, 0.6, -1.2), Color3.fromRGB(230, 190, 120), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.4, 0.3, 0.8), Vector3.new(0, 0.6, -2.1), Color3.fromRGB(255, 170, 60), "SmoothPlastic" },
+	},
+	soldier = {
+		{ "Block", Vector3.new(2, 2.6, 1.4), Vector3.new(0, -0.2, 0), Color3.fromRGB(190, 60, 60), "SmoothPlastic" },
+		{ "Block", Vector3.new(1.4, 1.6, 1.3), Vector3.new(0, 1.9, 0), Color3.fromRGB(240, 210, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(1.2, 0.3, 0.3), Vector3.new(0, 0.2, 1), Color3.fromRGB(205, 160, 80), "Metal" },
+	},
+	automaton = {
+		{ "Block", Vector3.new(7, 7, 5), Vector3.new(0, -0.5, 0), Color3.fromRGB(120, 90, 50), "Metal" },
+		{ "Cylinder", Vector3.new(0.6, 5, 5), Vector3.new(0, 4.6, -0.8), Color3.fromRGB(240, 230, 200), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.3, 0.3, 2), Vector3.new(0, 4.6, -1.3), Color3.fromRGB(40, 30, 20), "Metal" },
 	},
 }
 
@@ -954,7 +974,7 @@ RunService.Heartbeat:Connect(function(dt)
 			local ownerRoot = b.owner and rootOf(b.owner)
 			caught = Shared.guideBullet(b, serverNow, dt, enemies, ownerRoot and ownerRoot.Position)
 		end
-		local age = serverNow - b.t0
+		local age = math.max(0, serverNow - b.t0) -- (a hanging shot waits where it was fired)
 		local from = Vector3.new(b.lx or b.x, Y, b.lz or b.z)
 		local to = Vector3.new(b.x + b.vx * age, Y, b.z + b.vz * age)
 		local dead = caught or serverNow - (b.born or b.t0) > (b.life or Shared.PLAYER_BULLET_LIFE)

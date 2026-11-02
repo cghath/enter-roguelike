@@ -172,6 +172,8 @@ local SOUNDS = {
 	swing = { id = 9120972444, volume = 0.45 }, -- Censer Flail: "Wood Whoosh Slicing Air Quick Swings 1"
 	lanceShot = { id = 9120730097, volume = 0.4, speed = 1.3, cut = 0.5, fade = 0.4 }, -- Grave Lance: "Whoosh Impact 3"
 	rattle = { id = 9116361236, volume = 0.3 }, -- Bone Gatling: "Machine Gun Bursts 12"
+	-- A clock's tick (time stopping, the great clock's cranks): "Nail Gun Clicking 1", one click of it, pitched up.
+	tick = { id = 9117048518, volume = 0.5, speed = 1.5, cut = 0.12, fade = 0.08 },
 	chime = { id = 9116394545, volume = 0.3, cut = 0.5, fade = 0.4 }, -- Starcaller, Rose Window: "Magic Glows Soft Clusters Of Chiming Hits 1"
 	wisp = { id = 9125442175, volume = 0.35, cut = 0.35, fade = 0.25 }, -- Wisp Seeker: "Cloth Whooshes 9", high and short
 	throw = { id = 9120972321, volume = 0.4, speed = 1.25 }, -- Bone Boomerang: "Wood Whoosh Slicing Air Quick Swings 4"
@@ -915,7 +917,7 @@ function bulletLook.place(b, x, z, now)
 	local style = b.style
 	local dx, dz = x - (b.lx or x), z - (b.lz or z)
 	if dx * dx + dz * dz > 1e-6 then b.fx, b.fz = dx, dz end
-	local pos = Vector3.new(x, Y + (b.lift and b.lift * math.max(0, 1 - (now - (b.born or b.t0)) / 0.12) or 0), z)
+	local pos = Vector3.new(x, Y + (b.lift and b.lift * math.clamp(1 - (now - (b.born or b.t0)) / 0.12, 0, 1) or 0), z)
 	local cf = (b.fx ~= 0 or b.fz ~= 0) and CFrame.lookAt(pos, pos + Vector3.new(b.fx, 0, b.fz)) or CFrame.new(pos)
 	if style.faceCam then cf = CFrame.lookAt(pos, camera.CFrame.Position) end
 	local age = now - (b.born or b.t0)
@@ -1778,13 +1780,29 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		burst(a, Color3.fromRGB(255, 240, 190), 14, 0.6)
 		playSound("ding", 1.4)
 		shakeUntil = math.max(shakeUntil, os.clock() + 0.2)
+	elseif kind == "timestop" then
+		-- Time stops round a (a Cuckoo, the Automaton): pale rings ripple out, and the shots there hang frozen for b
+		-- seconds (they throb, see the bullet loop) with the clock ticking, then a tock as they all set off.
+		ring(a, 5, Color3.fromRGB(255, 232, 170), 0.35)
+		task.delay(0.12, function() ring(a, 11, Color3.fromRGB(200, 220, 255), 0.6) end)
+		playSound("tick")
+		task.delay(b, function() playSound("tick", 0.75) end)
+	elseif kind == "tick" then
+		-- A crank turns a hand of the great clock.
+		playSound("tick", 1.15 + math.random() * 0.1)
+	elseif kind == "chime" then
+		-- The great clock strikes the right time: the secret opens.
+		ring(a, 9, GOLD, 0.7)
+		playSound("toll", 1.25)
 	elseif kind == "boss" then
 		local hints = {
 			bell = "Slip through the gaps in its rings. Watch where it lands!",
 			eclipse = "Falling stars land in the circles: keep moving! Its crescents curve.",
+			automaton = "When time stops, get out through a gap before the ring closes in!",
 		}
 		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
-		hud.showBanner(string.upper(a), b == "bell" and GOLD or b == "eclipse" and Color3.fromRGB(255, 205, 130) or GHOST, 2.6, hint)
+		local colors = { bell = GOLD, eclipse = Color3.fromRGB(255, 205, 130), automaton = Color3.fromRGB(255, 215, 140) }
+		hud.showBanner(string.upper(a), colors[b] or GHOST, 2.6, hint)
 		hud.letterbox(2.8)
 		playSound("boss")
 		if b == "bell" then playSound("toll", 0.92) end
@@ -1933,7 +1951,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The spire is yours."), GOLD, 6)
 		playSound("victory", 1.3)
 	elseif kind == "tierlocked" then
-		hud.showToast("Beat the Eclipse on Normal to unlock " .. a, GHOST, 3)
+		hud.showToast("Beat the Grand Automaton on Normal to unlock " .. a, GHOST, 3)
 	elseif kind == "collected" then
 		hud.showToast("NEW IN YOUR BESTIARY: " .. string.upper(a), PURPLE, 2.6)
 		playSound("victory", 1.6)
@@ -1976,11 +1994,13 @@ for _, folder in ipairs({ dungeon:WaitForChild("Decor"), workspace:WaitForChild(
 		end
 	end
 end
--- Pieces of the decor that turn (the observatory's orreries): models with a Spin attribute (radians a second).
+-- Pieces of the decor that turn (the observatory's orreries, the belfry's gears): models with a Spin attribute
+-- (radians a second, about SpinAxis: straight up unless it says otherwise). With Swing too, they swing to and fro
+-- that many radians either way instead, Spin times a second (the belfry's pendulums, hung from their pivot).
 hud.spinners = {}
 for _, m in ipairs(dungeon.Decor:GetDescendants()) do
 	if m:IsA("Model") and m:GetAttribute("Spin") then
-		table.insert(hud.spinners, { model = m, base = m:GetPivot(), spin = m:GetAttribute("Spin") })
+		table.insert(hud.spinners, { model = m, base = m:GetPivot(), spin = m:GetAttribute("Spin"), swing = m:GetAttribute("Swing"), axis = m:GetAttribute("SpinAxis") or Vector3.yAxis })
 	end
 end
 
@@ -2303,7 +2323,7 @@ local function refreshCollection()
 			end
 		end
 		-- The trophies, dark until earned: Unscathed (the Keeper beaten without a hit), and one for beating the
-		-- Eclipse on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
+		-- Grand Automaton on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
 		local trophies = { { "Trophy_master", "keeper_master", "UNSCATHED", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
 		for _, t in ipairs(Shared.DIFFICULTY) do
 			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole spire, beaten on " .. t.name, t.trophy, t.color })
@@ -2422,13 +2442,17 @@ local function tryShoot(root, charge)
 		radius *= 1 + (attack.chargedRadius / attack.radius - 1) * charge
 		pierce = pierce or charge >= 0.6
 	end
+	-- (A Cuckoo's shots hang a moment before they fly; a Second Hand's leave an echo hanging that flies later.)
+	local starts = { attack.hang or 0, attack.echo }
 	local function volley(from)
 		local base = math.deg(math.atan2(dir.X, -dir.Z))
-		local t0 = workspace:GetServerTimeNow()
-		for _, off in ipairs(angles) do
-			local a = math.rad(base + off)
-			addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
-				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = player, kind = id })
+		local fired = workspace:GetServerTimeNow()
+		for _, wait in ipairs(starts) do
+			for _, off in ipairs(angles) do
+				local a = math.rad(base + off)
+				addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = fired + wait, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
+					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, owner = player, kind = id })
+			end
 		end
 	end
 	volley(origin)
@@ -5323,6 +5347,14 @@ RunService.RenderStepped:Connect(function(dt)
 				end
 			end
 			if not b.dead then
+				-- A shot frozen in time (a Cuckoo's, the Automaton's) throbs until it sets off.
+				if age < 0 and b.enemy then
+					b.frozen = true
+					b.part.Glow.Radius = b.radius * (1.3 + 0.3 * math.sin(now * 24))
+				elseif b.frozen then
+					b.frozen = nil
+					b.part.Glow.Radius = b.radius
+				end
 				table.insert(parts, b.part)
 				-- (A boomerang lies flat and spins; the rest point where they're going, see Bullet looks.)
 				table.insert(cfs, b.own and CFrame.new(x, Y, z) * CFrame.Angles(0, now * 16, 0) * CFrame.Angles(math.rad(90), 0, 0)
@@ -5441,7 +5473,8 @@ RunService.RenderStepped:Connect(function(dt)
 	for _, sp in ipairs(hud.spinners) do
 		local p = sp.base.Position
 		if math.abs(p.X - seen.X) < 160 and math.abs(p.Z - seen.Z) < 160 then
-			sp.model:PivotTo(CFrame.new(sp.base.Position) * CFrame.Angles(0, t * sp.spin, 0) * sp.base.Rotation)
+			local a = sp.swing and math.sin(t * sp.spin) * sp.swing or t * sp.spin
+			sp.model:PivotTo(CFrame.new(sp.base.Position) * CFrame.fromAxisAngle(sp.axis, a) * sp.base.Rotation)
 		end
 	end
 

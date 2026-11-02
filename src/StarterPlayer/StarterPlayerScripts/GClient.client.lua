@@ -2027,10 +2027,14 @@ end
 -- Pieces of the decor that turn (the observatory's orreries, the belfry's gears): models with a Spin attribute
 -- (radians a second, about SpinAxis: straight up unless it says otherwise). With Swing too, they swing to and fro
 -- that many radians either way instead, Spin times a second (the belfry's pendulums, hung from their pivot).
+-- The Hall of Souls' Clockwork Wing has some too.
 hud.spinners = {}
-for _, m in ipairs(dungeon.Decor:GetDescendants()) do
-	if m:IsA("Model") and m:GetAttribute("Spin") then
-		table.insert(hud.spinners, { model = m, base = m:GetPivot(), spin = m:GetAttribute("Spin"), swing = m:GetAttribute("Swing"), axis = m:GetAttribute("SpinAxis") or Vector3.yAxis })
+local clockworkWing = workspace:WaitForChild("Lobby"):WaitForChild("BestiaryHall"):FindFirstChild("ClockworkWing")
+for _, root in ipairs({ dungeon.Decor, clockworkWing }) do
+	for _, m in ipairs(root:GetDescendants()) do
+		if m:IsA("Model") and m:GetAttribute("Spin") then
+			table.insert(hud.spinners, { model = m, base = m:GetPivot(), spin = m:GetAttribute("Spin"), swing = m:GetAttribute("Swing"), axis = m:GetAttribute("SpinAxis") or Vector3.yAxis })
+		end
 	end
 end
 

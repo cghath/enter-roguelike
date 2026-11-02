@@ -217,6 +217,7 @@ end
 -- at all for the Crow Caller (its crow's dive caw is the shot). big: a fully charged Soul Charger.
 local GUN_SOUNDS = {
 	storm = { "zapShot" }, nailer = { "nailShot" }, holy = { "spray" }, censer = { "swing" }, lance = { "lanceShot" }, vulcan = { "rattle", every = 0.45 },
+	secondhand = { "tick", speed = 1.9 }, gear = { "throw", speed = 0.8 },
 	starcaller = { "chime", speed = 1.3 }, rose = { "chime", speed = 1.9 }, seeker = { "wisp", speed = 1.8 }, boomerang = { "throw" },
 	lantern = { "flame", speed = 1.6 }, blunderbell = { "ding", speed = 0.42 }, mortar = { "thump", speed = 0.6 }, crow = {},
 }
@@ -611,6 +612,35 @@ do
 			{ "egg", V(0.3, 0.3, 2.2), C(235, 210, 255) },
 			{ "egg", V(0.7, 0.7, 2.8), C(150, 80, 240), 0.45 },
 		}, trail = { w = 0.6, life = 0.15, z = 1.2, C(200, 140, 255), C(90, 40, 200) } },
+		-- The belfry's. Second Hand: a little gold clock hand, red-tipped; Gear Grinder: a spinning steel sawtooth gear.
+		secondhand = { r = 0.45, bits = {
+			{ "block", V(0.12, 0.08, 1.1), C(255, 215, 120) },
+			{ "block", V(0.32, 0.08, 0.32), C(235, 60, 50), 0, N(0, 0, -0.55) * A(0, 45, 0) },
+			{ "ball", V(0.26, 0.26, 0.26), C(255, 235, 170), 0, N(0, 0, 0.45) },
+		}, trail = { w = 0.3, life = 0.1, C(255, 220, 140), C(200, 120, 50) } },
+		gear = { r = 1, show = 1.15, spin = 14, bits = (function()
+			local bits = { { "cyl", V(0.18, 1.7, 1.7), C(200, 205, 215), 0, A(0, 0, 90) }, { "cyl", V(0.24, 0.5, 0.5), C(225, 185, 100), 0, A(0, 0, 90) } }
+			for k = 0, 9 do
+				table.insert(bits, { "block", V(0.32, 0.16, 0.3), C(190, 195, 205), 0, A(0, k * 36, 0) * N(0, 0, -0.95) })
+			end
+			return bits
+		end)(), trail = { w = 0.8, life = 0.08, C(230, 230, 240), C(140, 140, 150) } },
+		-- Bodies: a Cogling's little spinning cog, a Cuckoo's feather, a Windup Soldier's musket ball.
+		cogling = { r = 0.5, spin = 10, bits = (function()
+			local bits = { { "cyl", V(0.14, 0.9, 0.9), C(220, 175, 90), 0, A(0, 0, 90) } }
+			for k = 0, 5 do
+				table.insert(bits, { "block", V(0.22, 0.12, 0.2), C(200, 150, 70), 0, A(0, k * 60, 0) * N(0, 0, -0.5) })
+			end
+			return bits
+		end)(), trail = { w = 0.35, life = 0.1, C(240, 200, 120), C(150, 100, 40) } },
+		cuckoo = { r = 0.5, sway = 0.12, bits = {
+			{ "egg", V(0.32, 0.12, 1.1), C(150, 110, 70) },
+			{ "egg", V(0.2, 0.1, 0.4), C(240, 225, 190), 0, N(0, 0, -0.45) },
+		}, trail = { w = 0.3, life = 0.1, C(240, 220, 180), C(140, 100, 60) } },
+		soldier = { r = 0.45, bits = {
+			{ "ball", V(0.45, 0.45, 0.45), C(70, 66, 76), 0, nil, Enum.Material.Metal },
+			{ "ball", V(0.7, 0.7, 0.7), C(235, 90, 80), 0.6 },
+		}, trail = { w = 0.3, life = 0.08, C(255, 150, 120), C(160, 50, 40) } },
 	}
 	-- Four beats in a row: a glowing heart, always turned to face you (faceCam), like a sprite. (Two round lobes
 	-- and a square turned 45° for the point, plus a glint.)
@@ -2147,6 +2177,31 @@ local function animate(model, kind, dt, now, opts)
 			y += 2 + math.sin(now * 1.2 + s.seed) * 0.6
 			pitch = s.kick * math.rad(10)
 			roll = math.sin(now * 0.9 + s.seed) * math.rad(4)
+		elseif kind == "cogling" then
+			-- Scurries on quick little legs; spins up (a shudder) before it throws its cog.
+			legs.leftLeg, legs.rightLeg = swing * math.rad(45), -swing * math.rad(45)
+			arms.leftArm, arms.rightArm = -swing * math.rad(45), swing * math.rad(45)
+			if now < (s.windupUntil or 0) then roll += math.sin(now * 70) * math.rad(6) end
+		elseif kind == "cuckoo" then
+			-- Waddles; as it calls, the bird lunges out of its door and the wings fling up.
+			head = -s.kick * math.rad(35)
+			arms.leftArm, arms.rightArm = s.kick * math.rad(80), s.kick * math.rad(80)
+			pitch += math.sin(now * 2 + s.seed) * math.rad(2)
+		elseif kind == "soldier" then
+			-- A stiff toy march, legs swinging high, arms straight; run down, it stands slumped and still.
+			legs.leftLeg, legs.rightLeg = swing * math.rad(40), -swing * math.rad(40)
+			arms.leftArm, arms.rightArm = -swing * math.rad(30), math.rad(20) + s.kick * math.rad(25)
+			if model:GetAttribute("Unwound") then
+				pitch, y = math.rad(12), y - 0.2
+				head = math.rad(25)
+				arms.leftArm, arms.rightArm = math.rad(-8), math.rad(-8)
+			end
+		elseif kind == "automaton" then
+			-- A heavy, slow stomp, its whole body shaking with each step; it rears back when it strikes.
+			y += math.abs(math.sin(s.phase * 0.6)) * 0.25 * move
+			roll = math.sin(s.phase * 0.6) * math.rad(4) * move
+			pitch = s.kick * math.rad(-8)
+			arms.leftArm, arms.rightArm = arms.leftArm + s.kick * math.rad(40), arms.rightArm + s.kick * math.rad(40)
 		end
 		local flap = 0
 		if kind == "gargoyle" and not stone then
@@ -2176,8 +2231,13 @@ local function animate(model, kind, dt, now, opts)
 				l.weld.C0 = l.c0 * CFrame.Angles(head, 0, 0)
 			elseif l.role == "flame" then
 				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, math.sin(now * 6 + s.seed) * math.rad(12))
+			elseif l.role == "key" then
+				-- A Windup Soldier's key: slowly unwinding as it marches, spinning fast while it's wound back up.
+				s.key = (s.key or 0) + dt * (model:GetAttribute("Unwound") and 14 or 2.5)
+				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, s.key)
 			elseif l.role == "orbit" then
-				-- Turns about its joint (an orrery's planets, a wisp's crown of points, the Eclipse's corona).
+				-- Turns about its joint (an orrery's planets, a wisp's crown of points, the Eclipse's corona, the
+				-- Automaton's shoulder gears and clock hands).
 				l.weld.C0 = l.c0 * CFrame.Angles(0, now * (l.spin or 1.2), 0)
 			elseif l.role == "leftWing" or l.role == "rightWing" then
 				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, (l.role == "leftWing" and 1 or -1) * flap)
@@ -3613,9 +3673,24 @@ do
 		b.Activated:Connect(function() dev.remote:FireServer("gun", id) end)
 	end
 	-- (Three columns, as tall as the list needs, with the run shortcuts and the god toggle underneath.)
-	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 244)
+	dev.panel.Size = UDim2.new(0, 498, 0, 58 + math.ceil(#ids / 3) * 44 + 292)
 end
--- Run shortcuts for testing the tower: everyone to this floor's boss, and every enemy here dead (the boss too).
+-- Run shortcuts for testing the tower: up to any floor's landing (in a run), everyone to this floor's boss, and every
+-- enemy here dead (the boss too).
+for f = 2, #Shared.FLOORS do
+	local n = #Shared.FLOORS - 1
+	local b = make("TextButton", { Position = UDim2.new((f - 2) / n, f == 2 and 12 or 4, 1, -142), Size = UDim2.new(1 / n, f == 2 and -16 or -8, 0, 38), BackgroundColor3 = Color3.fromRGB(60, 70, 110),
+		Text = "FLOOR " .. f, Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+	round(b, 8)
+	make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
+	b.Activated:Connect(function()
+		if player:GetAttribute("InRun") then
+			dev.remote:FireServer("floor", f)
+		else
+			hud.showToast("Start a run first, then jump to a floor", GHOST, 2)
+		end
+	end)
+end
 for i, action in ipairs({ { "boss", "GO TO BOSS" }, { "killall", "KILL ALL" } }) do
 	local b = make("TextButton", { Position = UDim2.new((i - 1) * 0.5, i == 1 and 12 or 4, 1, -94), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(90, 50, 60), Text = action[2], Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
 	round(b, 8)
@@ -3650,7 +3725,7 @@ for i, item in ipairs({
 	{ "vip", function() dev.remote:FireServer("vip", not player:GetAttribute("VIP")) end },
 }) do
 	local left = (i - 1) % 2 == 0
-	local b = make("TextButton", { Position = UDim2.new(left and 0 or 0.5, left and 12 or 4, 1, -238 + 48 * math.floor((i - 1) / 2)), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(120, 85, 30), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+	local b = make("TextButton", { Position = UDim2.new(left and 0 or 0.5, left and 12 or 4, 1, -286 + 48 * math.floor((i - 1) / 2)), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(120, 85, 30), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
 	round(b, 8)
 	make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, b)
 	b.Activated:Connect(item[2])

@@ -16,7 +16,7 @@ local SMOOTH = Enum.SurfaceType.Smooth
 local M = Enum.Material
 local C = Color3.fromRGB
 local PAL = {
-	pit = C(16, 11, 9), soot = C(30, 22, 18), wood = C(92, 58, 38), woodDark = C(58, 36, 26), woodLight = C(132, 88, 56),
+	pit = C(16, 11, 9), soot = C(44, 32, 26), wood = C(156, 104, 64), woodDark = C(104, 66, 42), woodLight = C(186, 132, 84),
 	brass = C(200, 152, 74), brassDark = C(122, 88, 44), copper = C(184, 104, 62), iron = C(56, 52, 56),
 	ivory = C(236, 224, 196), amber = C(255, 190, 100), ember = C(255, 140, 60), glass = C(255, 214, 150),
 }
@@ -177,11 +177,19 @@ end
 local function buildFloor(f, room, style)
 	-- (Wide enough to run under the walls, so the doors waiting under the floor can't be seen past them.)
 	local base = part(f.floors, "Floor", Vector3.new(room.w + 4, 1, room.d + 4), CFrame.new(room.x, -0.5, room.z), PAL.soot, M.Wood, { solid = true })
-	if style == "glass" then base.Transparency = 1 end
-	part(f.decor, "Rim", Vector3.new(room.w + 5.4, 1.4, room.d + 5.4), CFrame.new(room.x, -1.6, room.z), PAL.brassDark, M.Metal)
-	part(f.decor, "Keel", Vector3.new(room.w - 2, 3, room.d - 2), CFrame.new(room.x, -3.8, room.z), PAL.woodDark, M.WoodPlanks, { t = style == "glass" and 1 or nil })
-	for k = -1, 1 do
-		part(f.decor, "Beam", Vector3.new(1.4, 1.6, room.d + 6), CFrame.new(room.x + k * room.w / 3, -2.4, room.z), PAL.woodDark, M.Wood)
+	if style == "glass" then
+		-- (Nothing under a glass floor but what's meant to be seen through it, and a brass frame round its edge.)
+		base.Transparency = 1
+		for _, s in ipairs({ -1, 1 }) do
+			part(f.decor, "Frame", Vector3.new(room.w + 5, 1.2, 1.4), CFrame.new(room.x, -0.7, room.z + s * (room.d / 2 + 1.8)), PAL.brassDark, M.Metal)
+			part(f.decor, "Frame", Vector3.new(1.4, 1.2, room.d + 5), CFrame.new(room.x + s * (room.w / 2 + 1.8), -0.7, room.z), PAL.brassDark, M.Metal)
+		end
+	else
+		part(f.decor, "Rim", Vector3.new(room.w + 5.4, 1.4, room.d + 5.4), CFrame.new(room.x, -1.6, room.z), PAL.brassDark, M.Metal)
+		part(f.decor, "Keel", Vector3.new(room.w - 2, 3, room.d - 2), CFrame.new(room.x, -3.8, room.z), PAL.woodDark, M.WoodPlanks)
+		for k = -1, 1 do
+			part(f.decor, "Beam", Vector3.new(1.4, 1.6, room.d + 6), CFrame.new(room.x + k * room.w / 3, -2.4, room.z), PAL.woodDark, M.Wood)
+		end
 	end
 	local n, m = math.max(1, math.floor(room.w / 6 + 0.5)), math.max(1, math.floor(room.d / 6 + 0.5))
 	local tw, td = room.w / n, room.d / m
@@ -190,7 +198,7 @@ local function buildFloor(f, room, style)
 			local x, z = room.x - room.w / 2 + tw * (i + 0.5), room.z - room.d / 2 + td * (j + 0.5)
 			local edge = i == 0 or j == 0 or i == n - 1 or j == m - 1
 			if style == "glass" then
-				part(f.floors, "Pane", Vector3.new(tw - 0.3, 0.1, td - 0.3), CFrame.new(x, 0.05, z), PAL.glass, M.Glass, { t = 0.75 })
+				part(f.floors, "Pane", Vector3.new(tw - 0.3, 0.1, td - 0.3), CFrame.new(x, 0.05, z), C(225, 230, 240), M.SmoothPlastic, { t = 0.9 }) -- (Glass blurs what's under it)
 			elseif style == "plate" then
 				part(f.floors, "Plate", Vector3.new(tw - 0.12, 0.1, td - 0.12), CFrame.new(x, 0.05, z), PAL.brass:Lerp(PAL.brassDark, rng:NextNumber(0.2, 0.6)), M.DiamondPlate)
 				for _, c in ipairs({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }) do
@@ -434,14 +442,15 @@ function DECOR.clockface(f, room)
 	buildFloor(f, room, "glass")
 	-- The walk crosses the tower clock's own face: under the glass, the great dial, lit from behind, its hands
 	-- turning (a minute a few seconds).
-	local c = Vector3.new(room.x, -1.4, room.z)
-	part(f.decor, "Backlight", Vector3.new(0.4, room.w + 2, room.w + 2), CFrame.new(c - Vector3.new(0, 1.2, 0)) * UP, PAL.amber, M.Neon, { shape = CYL, t = 0.25 })
+	-- (Sunk deep enough that its hands, as big as they are, stay under the glass.)
+	local c = Vector3.new(room.x, -3.2, room.z)
+	part(f.decor, "Backlight", Vector3.new(0.4, room.w + 2, room.w + 2), CFrame.new(c - Vector3.new(0, 1.6, 0)) * UP, PAL.amber, M.Neon, { shape = CYL, t = 0.8 })
 	clockFace(f.decor, c, room.w - 2, 3, 40, 0.25)
 	-- Outside the dial (the walk is longer than it's wide): dark plates.
 	for _, s in ipairs({ -1, 1 }) do
-		part(f.decor, "Underplate", Vector3.new(room.w + 2, 0.3, (room.d - room.w) / 2 + 2), CFrame.new(room.x, -1.6, room.z + s * (room.w / 2 + (room.d - room.w) / 4)), PAL.soot, M.Wood)
+		part(f.decor, "Underplate", Vector3.new(room.w + 2, 0.3, (room.d - room.w) / 2 + 2), CFrame.new(room.x, -2.6, room.z + s * (room.w / 2 + (room.d - room.w) / 4)), PAL.soot, M.Wood)
 	end
-	glow(f.decor, Vector3.new(room.x, -3, room.z), 0.01, PAL.amber, 40, 1.2).Transparency = 1
+	glow(f.decor, Vector3.new(room.x, 4, room.z), 0.01, C(255, 232, 196), 40, 1.1).Transparency = 1
 end
 
 function DECOR.crypt(f, room) -- The Great Mechanism (the boss room)
@@ -450,7 +459,6 @@ function DECOR.crypt(f, room) -- The Great Mechanism (the boss room)
 	-- stands, and the four corners lit.
 	local c = Vector3.new(room.x, 0, room.z)
 	part(f.decor, "RingInlay", Vector3.new(0.05, 64, 64), CFrame.new(c + Vector3.new(0, 0.1, 0)) * UP, PAL.brass, M.Metal, { shape = CYL })
-	part(f.decor, "RingInner", Vector3.new(0.06, 62, 62), CFrame.new(c + Vector3.new(0, 0.11, 0)) * UP, PAL.soot, M.Wood, { shape = CYL })
 	for k = 0, 11 do
 		local a = k * math.pi / 6
 		floorGear(f, c + Vector3.new(math.sin(a) * 38, 0, -math.cos(a) * 38), k % 3 == 0 and 7 or 4.5, (k % 2 == 0 and 1 or -1) * 0.5)
@@ -526,16 +534,12 @@ local function corridor(f, c)
 	lamp(f, at(0, 0.8) + (alongX and Vector3.new(0, 0, 5) or Vector3.new(5, 0, 0)), 16)
 end
 
--- The pit under it all: big gears turning slowly at many depths, glowing embers far below.
+-- The pit under it all: big gears turning slowly at many depths, over a dark floor far below.
 local function pit(parent)
 	local x0 = Shared.FLOORS[FLOOR].x
 	for _ = 1, 60 do
 		local p = Vector3.new(x0 + rng:NextNumber(-260, 260), rng:NextNumber(-55, -10), rng:NextNumber(-600, 70))
 		gear(parent, p, rng:NextNumber(14, 60), (rng:NextNumber() < 0.5 and -1 or 1) * rng:NextNumber(0.05, 0.25))
-	end
-	for _ = 1, 10 do
-		local s = rng:NextNumber(70, 130)
-		part(parent, "Ember", Vector3.new(0.2, s, s), CFrame.new(x0 + rng:NextNumber(-220, 220), -72, rng:NextNumber(-560, 40)) * UP, PAL.ember, M.Neon, { shape = CYL, t = 0.88 })
 	end
 	part(parent, "Depths", Vector3.new(700, 1, 800), CFrame.new(x0, -80, -265), PAL.pit, M.Slate)
 end

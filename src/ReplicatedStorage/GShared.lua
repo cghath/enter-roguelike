@@ -1188,13 +1188,13 @@ Shared.MUSIC = {
 		{ id = 9045744403, volume = 0.32 }, -- The Crypt: "Night on the Bare Mountain", orchestra and rock
 		{ id = 9046503137, volume = 0.32 }, -- The Hollow Cathedral: "Imminent Closure", organ into driving strings and brass
 		{ id = 1839889717, volume = 0.32 }, -- The Starlit Observatory: "Get Ahead", otherworldly electronica
-		{ id = 1839889717, volume = 0.32 }, -- The Clockwork Belfry: (placeholder: the observatory's until its own is picked)
+		{ id = 9041776401, volume = 0.32 }, -- The Clockwork Belfry: "Pulsating Countdown" (picked by its name: a countdown pulse)
 	},
 	bosses = {
 		keeper = { id = 9045953483, volume = 0.38 }, -- "Last Man Standing": huge trailer orchestra and choir
 		bell = { id = 9042559426, volume = 0.38 }, -- "Destiny War": menacing horns and big percussion
 		eclipse = { id = 9043171470, volume = 0.38 }, -- "Edge Of Extinction": pulsing synths into orchestra and choir
-		automaton = { id = 9043171470, volume = 0.38 }, -- (placeholder: the Eclipse's until its own is picked)
+		automaton = { id = 9040111018, volume = 0.38 }, -- "Large Scale Maneuvers": an imposing, martial drum theme
 	},
 }
 

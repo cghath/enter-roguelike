@@ -660,6 +660,8 @@ do
 			{ "ball", V(0.7, 0.7, 0.7), C(235, 90, 80), 0.6 },
 		}, trail = { w = 0.3, life = 0.08, C(255, 150, 120), C(160, 50, 40) } },
 	}
+	-- The three gears a Gear Grinder's gear breaks into (and a gearbox's): the same gear, drawn smaller (by its radius).
+	bulletLook.styles.gear_shard = bulletLook.styles.gear
 	-- Four beats in a row: a glowing heart, always turned to face you (faceCam), like a sprite. (Two round lobes
 	-- and a square turned 45° for the point, plus a glint.)
 	bulletLook.styles.rad.cool = { r = 0.56, show = 2.25, faceCam = true, bits = {
@@ -1849,6 +1851,10 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "tick" then
 		-- A crank turns a hand of the great clock.
 		playSound("tick", 1.15 + math.random() * 0.1)
+	elseif kind == "gearsplit" then
+		-- A Gear Grinder's gear breaks on a wall: a clank and a spray of brass sparks.
+		burst(a, Color3.fromRGB(235, 195, 110), 8, 0.35)
+		playSound("ehit", 1.5)
 	elseif kind == "chime" then
 		-- The great clock strikes the right time: the secret opens.
 		ring(a, 9, GOLD, 0.7)
@@ -5414,6 +5420,8 @@ RunService.RenderStepped:Connect(function(dt)
 				b.returning, b.bounce = true, 1
 				Shared.bounceBullet(b, wall, now)
 				x, z = b.x, b.z
+			elseif wall and b.kind and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].wallSplit then
+				removeBullet(b) -- a Gear Grinder's gear breaks on the wall (the server sends everyone the three it breaks into)
 			elseif wall and (b.bounce or 0) > 0 and Shared.bounceBullet(b, wall, now) then
 				x, z = b.x, b.z -- a Ricochet card bounced it off the wall
 			elseif wall then

@@ -6,7 +6,7 @@
 2	src/ServerScriptService/Server/Enemies.lua	TypeError: Type "rest" | "walk" cannot be compared with "corona"
 2	src/ServerScriptService/Server/Enemies.lua	TypeError: Type "rest" | "walk" cannot be compared with "spiral"
 2	src/ServerScriptService/Server/Enemies.lua	TypeError: Type "rest" | "walk" cannot be compared with "swing"
-4	src/ServerScriptService/Server/Guns.lua	TypeError: Key 'UserId' not found in external type 'Instance'
+8	src/ServerScriptService/Server/Guns.lua	TypeError: Key 'UserId' not found in external type 'Instance'
 1	src/ServerStorage/Builders/Cathedral.lua	TypeError: Value of type '(() -> any)?' could be nil
 1	src/ServerStorage/Builders/Clockwork.lua	TypeError: Value of type '(() -> any)?' could be nil
 1	src/ServerStorage/Builders/Observatory.lua	TypeError: Value of type '(() -> any)?' could be nil

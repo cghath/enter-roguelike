@@ -185,6 +185,30 @@ function special.split(b, _from, _to, e)
 	fx("shatter", Vector3.new(at.X, Y, at.Z))
 end
 
+-- Gear Grinder: a gear that hits a wall breaks into its wallSplit attack, three smaller gears flying on off the
+-- wall (fanned round the way it would have bounced). Everyone's screen is sent them, the shooter's too.
+function special.wallSplit(b, hit)
+	local attack = Shared.ATTACKS[b.wallSplit]
+	local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+	n = n.Magnitude > 0.01 and n.Unit or -Vector3.new(b.vx, 0, b.vz).Unit
+	local v = Vector3.new(b.vx, 0, b.vz)
+	v -= 2 * v:Dot(n) * n
+	local heading = math.deg(math.atan2(v.X, -v.Z))
+	local at = hit.Position + n * (attack.radius + 0.3)
+	local t0 = workspace:GetServerTimeNow()
+	local damage = attack.damage * (b.owner and typeof(b.owner) == "Instance" and b.owner:GetAttribute("DmgMult") or 1)
+	local list = {}
+	for _, off in ipairs(attack.angles) do
+		local a = math.rad(heading + off)
+		local s = { x = at.X, z = at.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = attack.radius, pierce = attack.pierce,
+			bounce = attack.bounce, life = attack.life, owner = b.owner, kind = b.wallSplit, hits = {} }
+		table.insert(playerBullets, s)
+		table.insert(list, { s.x, s.z, s.vx, s.vz, t0, b.wallSplit, s.radius, s.pierce, s.bounce, b.owner and typeof(b.owner) == "Instance" and b.owner.UserId or 0 })
+	end
+	table.insert(outgoingShots, { list = list })
+	fx("gearsplit", Vector3.new(at.X, Y, at.Z))
+end
+
 -- Storm Coil: a bolt that hits an enemy arcs on to the nearest enemy it hasn't touched (in reach, and not through a
 -- wall), again and again, each hit weaker (Shared.ATTACKS.storm). Screens draw the arcs (fx "arc") and the stuns.
 function special.arc(b, e)
@@ -388,7 +412,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 				local a = math.rad(base + off)
 				local b = { x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = radius, pierce = pierce, bounce = bounce,
 					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, life = attack.life, owner = player, kind = attackId, hits = {},
-					split = attack.split, puddle = attack.puddle, chain = attack.chain }
+					split = attack.split, wallSplit = attack.wallSplit, puddle = attack.puddle, chain = attack.chain }
 				table.insert(playerBullets, b)
 				table.insert(list, { b.x, b.z, b.vx, b.vz, t0, attackId, radius, pierce, bounce, player.UserId })
 			end

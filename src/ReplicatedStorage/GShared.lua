@@ -92,10 +92,11 @@ Shared.ATTACKS = {
 	-- off after it (a hanging shot is a bullet whose start time is still to come: see Shared.bulletPos).
 	secondhand = { name = "Second Hand", gun = true, floor = 4, cooldown = 0.24, speed = 95, damage = 2.2, radius = 0.45, angles = { 0 }, echo = 0.5, clip = 12, reload = 1.1, kick = 0.45, shell = Color3.fromRGB(220, 190, 120),
 		color = Color3.fromRGB(255, 228, 150), desc = "Every shot leaves its echo hanging in the air, and half a second later the echo fires too" },
-	-- Gear Grinder: a slow sawtooth gear that cuts through enemies and ricochets off walls, flying long enough to
-	-- bounce round a room.
-	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 48, damage = 4, radius = 1, angles = { 0 }, pierce = true, bounce = 5, life = 3.2, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
-		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and ricochets off walls" },
+	-- Gear Grinder (wallSplit): a slow sawtooth gear that cuts through enemies, and breaks into three smaller gears
+	-- where it hits a wall (gear_shard), flying on off the wall and bouncing round the room.
+	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 48, damage = 4, radius = 1, angles = { 0 }, pierce = true, wallSplit = "gear_shard", life = 3.2, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
+		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and breaks into three bouncing gears when it hits a wall" },
+	gear_shard = { name = "Gear Grinder", gun = true, form = true, cooldown = 1, speed = 52, damage = 2.5, radius = 0.6, angles = { -35, 0, 35 }, pierce = true, bounce = 2, life = 1.5, color = Color3.fromRGB(225, 185, 100) },
 	-- A belfry mantel clock's two hands, flung out as it breaks (see Shared.PROPS): heavy, spinning, piercing.
 	clockhand = { name = "Clock hand", gun = true, form = true, cooldown = 1, speed = 50, damage = 6, radius = 0.8, angles = { 0 }, pierce = true, life = 0.9, color = Color3.fromRGB(70, 80, 140) },
 	stardust = { name = "Starcaller", gun = true, form = true, cooldown = 1, speed = 40, damage = 2, radius = 0.45, angles = { -70, -35, 0, 35, 70 }, home = 7, life = 0.9, color = Color3.fromRGB(190, 220, 255) },
@@ -121,10 +122,12 @@ Shared.ATTACKS = {
 	soldier = { name = "Clockwork rifle", cooldown = 0.5, burst = 3, burstGap = 0.08, speed = 92, damage = 2.5, radius = 0.45, angles = { 0 }, color = Color3.fromRGB(235, 90, 80) },
 }
 
--- The split attacks (a Rose Window's shards, a Starcaller's stardust): shots that come from a hit, not a trigger pull.
+-- The split attacks (a Rose Window's shards, a Starcaller's stardust, a Gear Grinder's broken gears): shots that come
+-- from a hit, not a trigger pull.
 Shared.SPLIT_FORMS = {}
 for _, a in pairs(Shared.ATTACKS) do
 	if a.split then Shared.SPLIT_FORMS[a.split] = true end
+	if a.wallSplit then Shared.SPLIT_FORMS[a.wallSplit] = true end
 end
 
 -- The Heartbeat Revolver's active reload: while it reloads, press reload again while the bar is inside the beat
@@ -824,7 +827,7 @@ Shared.PROPS = {
 	telescope = { hp = 12 },
 	-- The belfry's: a grandfather clock (cover that comes apart in a burst of gears and springs), a mantel clock on
 	-- its stand (its two hands fly out at the nearest enemies, spinning, piercing: Shared.ATTACKS.clockhand) and a
-	-- gearbox, a brass drum full of gears (bursts into a ring of bouncing saw gears: Shared.ATTACKS.gear). Neither
+	-- gearbox, a brass drum full of gears (bursts into a ring of bouncing gears: Shared.ATTACKS.gear_shard). Neither
 	-- hurts players; both set off other props they hit.
 	grandclock = { hp = 12 },
 	mantelclock = { hp = 3 },

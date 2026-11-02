@@ -158,7 +158,7 @@ local function breakProp(prop)
 		local headings = {}
 		for k = 1, n do table.insert(headings, turn + k * 360 / n) end
 		fx("tick", pos)
-		fling("gear", pos, headings)
+		fling("gear_shard", pos, headings)
 		if math.random() < 0.3 then dropSouls(pos, math.random(1, 2)) end
 	elseif prop.kind == "pew" or prop.kind == "grandclock" then
 		if math.random() < 0.35 then dropSouls(pos, math.random(1, 2)) end

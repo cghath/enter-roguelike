@@ -1000,6 +1000,10 @@ RunService.Heartbeat:Connect(function(dt)
 					b.bounce = 1
 					Shared.bounceBullet(b, hit, serverNow)
 					to = Vector3.new(b.x, Y, b.z)
+				elseif b.wallSplit then
+					-- A Gear Grinder's gear breaks into three where it hits.
+					special.wallSplit(b, hit)
+					dead = true
 				elseif (b.bounce or 0) > 0 and Shared.bounceBullet(b, hit, serverNow) then
 					-- Ricochet cards bounce it off instead.
 					to = Vector3.new(b.x, Y, b.z)

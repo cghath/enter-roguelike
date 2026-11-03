@@ -179,6 +179,10 @@ local function clearRoom(room)
 		end
 		p:SetAttribute("Flawless", nil)
 	end
+	-- The room's last bullets go with it, so none can down someone just revived (or end a won room's run).
+	table.clear(G.enemyBullets)
+	table.clear(G.outgoing)
+	fx("clearbullets")
 	for _, p in ipairs(runners()) do
 		if p:GetAttribute("Down") then revive(p) end
 	end

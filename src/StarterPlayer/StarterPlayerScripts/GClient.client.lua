@@ -2527,6 +2527,7 @@ local function tryShoot(root, charge)
 	if attack.lob then
 		-- A lobbed bomb: the server needs how far away you aimed, and draws the arc for everyone.
 		ShootRemote:FireServer(root.Position, (aimPoint - root.Position) * flat)
+		ammo.tellServer()
 		playSound("roll", 0.8)
 		return
 	end
@@ -2584,6 +2585,7 @@ local function tryShoot(root, charge)
 		end)
 	end
 	ShootRemote:FireServer(origin, dir, charge)
+	ammo.tellServer()
 	gunFx.shot(player, attack, charge)
 	local big = charge and charge >= 0.6
 	shotSound(id, big)
@@ -2632,6 +2634,7 @@ end
 -- Your gun's clip, counted here so the HUD and reloading feel instant (the server keeps the same count). It
 -- reloads by itself when it's empty, or early with R (RB on a controller). Possessed bodies never reload.
 ammo.count = 0
+ammo.owed = nil :: boolean? -- the server is still to be told about a reload, see ammo.tellServer
 function ammo.gunAttack()
 	local id = player:GetAttribute("Gun") or "pistol"
 	return Shared.ATTACKS[id] or Shared.ATTACKS.pistol, id
@@ -2664,21 +2667,27 @@ function ammo.take()
 	if not clip then return true end
 	if ammo.reloadEnd or ammo.count <= 0 then return false end
 	ammo.count -= 1
-	if ammo.count <= 0 then ammo.reload() end
+	if ammo.count <= 0 then ammo.reload(true) end
 	return true
 end
 -- (The server is always told, even when the clip ran dry: if lag cost it a shot, its count would be one
--- behind, and this keeps the two reloading together.)
-function ammo.reload()
+-- behind, and this keeps the two reloading together. afterShot: the clip's last shot started it, so the
+-- server is told once that shot is sent, see ammo.tellServer; told first, it would turn the shot down.)
+function ammo.reload(afterShot)
 	local attack, clip = ammo.check()
 	if ammo.reloadEnd and attack.active then ammo.activePress(clip) return end
 	if not clip or ammo.reloadEnd or ammo.count >= clip or not player:GetAttribute("InRun") then return end
 	ammo.reloadLen = Shared.reloadTime(attack, player)
 	ammo.reloadEnd = os.clock() + ammo.reloadLen
 	ammo.pressed, ammo.markHit = false, nil
-	ReloadRemote:FireServer()
+	if afterShot then ammo.owed = true else ReloadRemote:FireServer() end
 	playSound("reload", math.clamp(1 / ammo.reloadLen, 0.7, 1.5))
 	if attack.recall then special.recallBlades(player) end -- (Revenant Blades: here at once; the server does the same)
+end
+function ammo.tellServer()
+	if not ammo.owed then return end
+	ammo.owed = nil
+	ReloadRemote:FireServer()
 end
 function ammo.reset()
 	ammo.gun, ammo.reloadEnd, ammo.chargeStart = nil, nil, nil
@@ -3494,7 +3503,8 @@ end)
 local camFocus
 -- Phone controls ------------------------------------------------------------------------------------
 -- Left thumb: Roblox's own movement stick. Right thumb: press anywhere on the right side and drag to aim;
--- you fire while holding, with a little aim assist. Roll, possess and blank buttons sit by the right thumb.
+-- you fire while holding, with a little aim assist. Roll, possess, ward and reload buttons sit by the right thumb
+-- (the column kept short enough for a landscape phone, and the map moved left of it, see nav.update).
 -- (Test switch: the workspace attribute EnterTestTouch shows these on a PC and lets the mouse drag the stick.)
 local touch = { active = false }
 touch.ui = make("Frame", { Name = "Touch", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, gui)
@@ -3519,9 +3529,15 @@ function touch.button(name, label, size, pos, color)
 	return b
 end
 touch.roll = touch.button("Roll", "ROLL", 96, UDim2.new(1, -72, 1, -72), Color3.fromRGB(60, 120, 200))
-touch.possess = touch.button("Possess", "POSSESS", 78, UDim2.new(1, -72, 1, -198), Color3.fromRGB(130, 70, 200))
-touch.blank = touch.button("Blank", "WARD", 66, UDim2.new(1, -72, 1, -300), Color3.fromRGB(70, 110, 150))
+touch.possess = touch.button("Possess", "POSSESS", 78, UDim2.new(1, -72, 1, -186), Color3.fromRGB(130, 70, 200))
+touch.blank = touch.button("Blank", "WARD", 66, UDim2.new(1, -72, 1, -280), Color3.fromRGB(70, 110, 150))
+-- (Reload, left of the GUN button: early reloads, Revenant Blades' recall and the Heartbeat Revolver's beat. Shown for
+-- guns with a clip.)
+touch.reload = touch.button("Reload", "RELOAD", 66, UDim2.new(1, -258, 1, -50), Color3.fromRGB(170, 120, 40))
 touch.roll.Activated:Connect(startRoll)
+touch.reload.Activated:Connect(function()
+	ammo.reload()
+end)
 touch.possess.Activated:Connect(function()
 	PossessRemote:FireServer()
 end)
@@ -4776,11 +4792,12 @@ function nav.update(root)
 	if here then nav.visited[here.id] = true end
 	local cleared = gameState:GetAttribute("Cleared") or ""
 	-- The map: its size, and the rooms' colours a few times a second.
+	-- (On phones it sits left of the button column, so a tap meant for WARD or POSSESS can't open it.)
 	local small = touch.active and 120 or 190
 	local side = nav.big and math.floor(math.min(camera.ViewportSize.X, camera.ViewportSize.Y) * 0.7) or small
 	nav.frame.Size = UDim2.fromOffset(side, side)
 	nav.frame.AnchorPoint = nav.big and Vector2.new(0.5, 0.5) or Vector2.new(1, 0)
-	nav.frame.Position = nav.big and UDim2.fromScale(0.5, 0.5) or UDim2.new(1, -16, 0, 64)
+	nav.frame.Position = nav.big and UDim2.fromScale(0.5, 0.5) or UDim2.new(1, touch.active and -128 or -16, 0, 64)
 	local now = os.clock()
 	if now >= nav.nextPaint then
 		nav.nextPaint = now + 0.25
@@ -5591,6 +5608,7 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Phone buttons: POSSESS lights up when a weakened enemy is in reach (and becomes LEAVE inside a body).
 	touch.possess.Visible = inRun
 	touch.blank.Visible = inRun
+	touch.reload.Visible = inRun and clip ~= nil and (player:GetAttribute("Body") or "") == ""
 	-- The "[E] possess" tag over a weakened enemy names the button for phones and controllers.
 	local tagText = touch.active and "POSSESS!" or ("[" .. pad.key("Y", "E") .. "] possess")
 	for _, m in ipairs(enemyFolder:GetChildren()) do
@@ -5614,6 +5632,10 @@ RunService.RenderStepped:Connect(function(dt)
 		touch.possess.TextTransparency = lit and 0 or 0.45
 		touch.blank.Text = "WARD " .. blanks
 		touch.blank.BackgroundTransparency = blanks > 0 and 0.2 or 0.75
+		local attack = ammo.gunAttack()
+		local beat = ammo.reloadEnd and attack.active
+		touch.reload.Text = beat and "BEAT" or attack.recall and "RECALL" or "RELOAD"
+		touch.reload.BackgroundTransparency = (beat or (clip and ammo.count < clip and not ammo.reloadEnd)) and 0.2 or 0.7
 	end
 	tip.update(inRun and root or nil)
 	tip.lobby(not inRun and root or nil)

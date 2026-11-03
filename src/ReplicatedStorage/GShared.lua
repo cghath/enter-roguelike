@@ -895,9 +895,9 @@ Shared.CARDS = {
 	{ id = "siphon", rarity = "rare", icon = "💜", name = "Soul Siphon", text = "Leaving a body heals half a heart" },
 	{ id = "brutal", rarity = "rare", icon = "💪", name = "Brutal Hosts", text = "Possessed bodies' attacks do 50% more damage" },
 	-- Risky: strong, with a catch
-	{ id = "cracked", rarity = "rare", risky = true, icon = "💀", name = "Cracked Skull", text = "All your damage x1.5, but -1 max heart" },
+	{ id = "cracked", rarity = "rare", risky = true, icon = "💀", name = "Cracked Skull", text = "All your damage x1.5, but -1 max heart", once = true },
 	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Your gun does +2 damage, but rolls recharge 0.5s slower" },
-	{ id = "hungry", rarity = "rare", risky = true, icon = "🍖", name = "Hungry Hosts", text = "Bodies hit twice as hard, but wear out twice as fast" },
+	{ id = "hungry", rarity = "rare", risky = true, icon = "🍖", name = "Hungry Hosts", text = "Bodies hit twice as hard, but wear out twice as fast", once = true },
 	-- Legendary
 	{ id = "triple", rarity = "legendary", icon = "≡", name = "Triple Barrel", text = "Your gun fires two extra shots", once = true },
 	{ id = "phoenix", rarity = "legendary", icon = "🕊", name = "Phoenix Feather", text = "The next time you'd go down, you get back up with a heart" },

@@ -946,7 +946,8 @@ RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
 	local serverNow = workspace:GetServerTimeNow()
 
-	-- Soul orbs drift to the nearest player close by, and count when they arrive.
+	-- Soul orbs drift to the nearest player close by, and count when they arrive: for every runner still up, so a
+	-- party doesn't split a run's souls (four players each earn what one would alone).
 	if #souls > 0 then
 		local alive = alivePlayers()
 		for i = #souls, 1, -1 do
@@ -959,7 +960,7 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 			if best and now - s.born > 0.4 then
 				if bestD < 2 then
-					addSouls(best, 1)
+					for _, p in ipairs(alive) do addSouls(p, 1) end
 					FxRemote:FireClient(best, "soul")
 					s.part:Destroy()
 					table.remove(souls, i)

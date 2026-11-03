@@ -16,8 +16,11 @@ local cards = {
 	remote = remote("Card"),
 	hands = {}, -- player -> { cards = { id, id, id }, run } while they're choosing
 }
-local function mult(player, name, k)
-	player:SetAttribute(name, (player:GetAttribute(name) or 1) * k)
+-- (limit: how far a card taken again can push it, a floor when k shrinks it and a ceiling when k grows it.)
+local function mult(player, name, k, limit)
+	local v = (player:GetAttribute(name) or 1) * k
+	if limit then v = k < 1 and math.max(v, limit) or math.min(v, limit) end
+	player:SetAttribute(name, v)
 end
 local function add(player, name, n)
 	player:SetAttribute(name, (player:GetAttribute(name) or 0) + n)
@@ -27,26 +30,26 @@ cards.effects = {
 	mend = function(p) p:SetAttribute("HP", p:GetAttribute("MaxHP")) end,
 	blank = function(p) add(p, "Blanks", 2) end,
 	hot = function(p) add(p, "PistolDmg", 1) end,
-	rapid = function(p) mult(p, "FireRate", 0.85) end,
+	rapid = function(p) mult(p, "FireRate", 0.85, 0.6) end,
 	big = function(p) mult(p, "ShotSize", 1.4) end,
 	swift = function(p) mult(p, "SpeedMult", 1.15) end,
 	longroll = function(p) mult(p, "RollMult", 1.35) end,
 	sturdy = function(p) mult(p, "BodyMult", 1.5) end,
 	reach = function(p) add(p, "Reach", 5) end,
-	burst = function(p) mult(p, "EjectPower", 2.5) end,
+	burst = function(p) add(p, "EjectPower", 1.5) end, -- (x2.5 the first time, then +1.5 more each)
 	quickhands = function(p) mult(p, "ReloadMult", 0.6) end,
 	pockets = function(p) mult(p, "ClipMult", 1.5) end,
 	pierce = function(p) p:SetAttribute("Pierce", true) end,
 	bounce = function(p) add(p, "Bounce", 1) end,
 	siphon = function(p) add(p, "EjectHeal", 1) end,
-	brutal = function(p) mult(p, "HostDmg", 1.5) end,
+	brutal = function(p) mult(p, "HostDmg", 1.5, 3) end,
 	cracked = function(p)
 		mult(p, "DmgMult", 1.5)
 		p:SetAttribute("MaxHP", math.max(2, p:GetAttribute("MaxHP") - 2))
 		p:SetAttribute("HP", math.min(p:GetAttribute("HP"), p:GetAttribute("MaxHP")))
 	end,
 	berserk = function(p) add(p, "PistolDmg", 2) add(p, "RollDelay", 0.5) end,
-	hungry = function(p) mult(p, "HostDmg", 2) mult(p, "DecayMult", 2) end,
+	hungry = function(p) mult(p, "HostDmg", 2, 3) mult(p, "DecayMult", 2) end, -- (bodies hit at most 3x as hard, see brutal)
 	triple = function(p) add(p, "ExtraShots", 2) end,
 	phoenix = function(p) p:SetAttribute("Phoenix", true) end,
 	everlasting = function(p) p:SetAttribute("DecayMult", 0) end,

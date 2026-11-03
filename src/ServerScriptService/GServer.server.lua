@@ -1152,7 +1152,8 @@ RunService.Heartbeat:Connect(function(dt)
 			for _, q in ipairs(liveProps) do
 				if not q.dead and math.abs(p.X - q.x) < q.hx + margin and math.abs(p.Z - q.z) < q.hz + margin then
 					enemyBullets[id] = nil
-					if q.kind ~= "barrel" and q.kind ~= "bell" and q.kind ~= "orb" then damageProp(q, Shared.PROP_ENEMY_HIT) end -- (it's for you to set those off)
+					-- (It's for you to set those off.)
+					if q.kind ~= "barrel" and q.kind ~= "bell" and q.kind ~= "orb" and not Shared.PROPS[q.kind].yours then damageProp(q, Shared.PROP_ENEMY_HIT) end
 					break
 				end
 			end

@@ -291,7 +291,7 @@ local function lobBomb(from, to, flight, byEnemy, damage, blast)
 	task.delay(flight, function()
 		if myRun ~= G.runId then return end
 		fx("blast", to, byEnemy, blast)
-		G.blastProps(to, blast or 3.5, 10) -- (an enemy's bomb has no blast size; screens draw it at 3.5)
+		G.blastProps(to, blast or 3.5, 10, byEnemy) -- (an enemy's bomb has no blast size; screens draw it at 3.5)
 		if byEnemy then
 			local spin = math.random() * 45
 			for i = 0, 7 do
@@ -591,7 +591,7 @@ local function updateEnemy(e, dt, now)
 				for _, p in ipairs(alivePlayers()) do
 					if ((rootOf(p).Position - e.pos) * flat).Magnitude < 7 then G.hurtPlayer(p, 1) end
 				end
-				G.blastProps(e.pos, 8, 20)
+				G.blastProps(e.pos, 8, 20, true)
 				if e.count < 2 then e.mode = "slam" else e.mode, e.modeT = "rest", 1.4 end
 			end
 		end

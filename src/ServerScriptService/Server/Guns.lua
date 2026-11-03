@@ -135,7 +135,7 @@ special.lanternRemote.OnServerEvent:Connect(function(player, action, data)
 end)
 
 -- A shot was just fired: a Crow Caller's adds a crow to the flock; every toll-th pull of a Bell Blunderbuss tolls;
--- a Censer Flail's swing leaves smoke.
+-- every Shared.SMOKE.every-th swing of a Censer Flail leaves smoke.
 function special.onShoot(player, attack)
 	if attack.crow then special.addCrow(player) end
 	local i, root = info[player], rootOf(player)
@@ -150,7 +150,9 @@ function special.onShoot(player, attack)
 		end
 		player:SetAttribute("Tolls", i.tolls)
 	end
-	if attack.smoke then
+	i.swings = attack.smoke and (i.swings or 0) + 1 or 0
+	if attack.smoke and i.swings >= Shared.SMOKE.every then
+		i.swings = 0
 		local S = Shared.SMOKE
 		table.insert(special.smokes, { pos = root.Position, untilT = os.clock() + S.life })
 		fx("smoke", root.Position, S.radius, S.life)

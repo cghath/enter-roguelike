@@ -195,10 +195,10 @@ local function damageProp(prop, amount)
 end
 
 -- Damages the props in a blast (enemy bombs, your bombs, barrels).
-function G.blastProps(pos, radius, amount)
+function G.blastProps(pos, radius, amount, byEnemy)
 	tower.blastSecrets(pos, radius)
 	for _, q in ipairs(props) do
-		if not q.dead and q.solid and math.abs(q.x - pos.X) < radius + q.hx and math.abs(q.z - pos.Z) < radius + q.hz then
+		if not q.dead and q.solid and not (byEnemy and Shared.PROPS[q.kind].yours) and math.abs(q.x - pos.X) < radius + q.hx and math.abs(q.z - pos.Z) < radius + q.hz then
 			damageProp(q, amount)
 		end
 	end

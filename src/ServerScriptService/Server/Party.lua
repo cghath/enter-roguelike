@@ -119,34 +119,55 @@ function party.arrive(player)
 	elseif data and party.expected and not party.started then
 		party.expected.ids[player.UserId] = true -- (a Studio test's second player)
 	end
-	if party.started then
-		-- Came after the run began (a slow load): straight down to the others.
-		if G.runActive and not G.runOver then
-			player:SetAttribute("InRun", true)
-			player:LoadCharacter()
-		end
-	else
-		FxRemote:FireClient(player, "partywait")
+	-- (Arriving after the run began, a slow load, they wait too: party.update sends them down once their save is in.)
+	FxRemote:FireClient(player, "partywait")
+end
+-- (A run server) a party member whose save loaded after the run began: down to the others, set up as the rest
+-- were (their own starting gun), or straight home if the run is already over.
+party.joined = {} -- player -> true once they've gone down (or home)
+function party.lateJoin(player)
+	party.joined[player] = true
+	if not G.runActive or G.runOver then
+		FxRemote:FireClient(player, "partyhome")
+		task.delay(4, function() party.sendBack({ player }, party.expected and party.expected.from) end)
+		return
 	end
+	player:SetAttribute("InRun", true)
+	G.resetPlayer(player)
+	stats.started[player] = os.clock()
+	player:LoadCharacter() -- (setupCharacter puts them beside the others)
+	FxRemote:FireClient(player, "runstart", G.runMode, G.daily and G.daily.twist.name, G.daily and G.daily.twist.desc, tower.tier)
 end
 -- (A run server) starts the run once the whole party has arrived and loaded, or when the wait is up.
+-- After that, anyone in the party who was still loading joins as soon as they're ready (party.lateJoin).
 function party.update()
 	local want = party.expected
-	if party.started or not want then return end
+	if not want then return end
 	local ready, missing = {}, 0
 	for id in pairs(want.ids) do
 		local p = Players:GetPlayerByUserId(id)
 		local prof = p and profiles[p]
 		if p and prof and prof.ready and rootOf(p) then table.insert(ready, p) else missing += 1 end
 	end
-	if #ready > 0 and (missing == 0 or os.clock() > want.deadline) then
+	if party.started then
+		for _, p in ipairs(ready) do
+			if not party.joined[p] then party.lateJoin(p) end
+		end
+	elseif #ready > 0 and (missing == 0 or os.clock() > want.deadline) then
 		party.started = true
+		for _, p in ipairs(ready) do party.joined[p] = true end
 		startRun(want.mode, ready, want.tier)
 	end
 end
--- (A run server) the run is over: everyone back to their lobby (or any lobby, if theirs has gone or filled up).
-function party.home(group)
+-- (A run server) the run is over: everyone back to their lobby (or any lobby, if theirs has gone or filled up). That's
+-- everyone on the server, not just the runners: a party member who never made it down isn't left behind.
+function party.home()
 	task.spawn(party.cast, { id = string.sub(game.JobId, 1, 12), over = true }) -- (off the lobbies' mirrors)
+	local group = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if party.watchers[p] == nil then table.insert(group, p) end
+		party.joined[p] = true -- (anyone whose save loads from here on goes straight home, see party.lateJoin)
+	end
 	for _, p in ipairs(group) do FxRemote:FireClient(p, "partyhome") end
 	for p in pairs(party.watchers) do FxRemote:FireClient(p, "partyhome") end
 	task.delay(4, function()
@@ -233,6 +254,7 @@ remote("WatchLeave").OnServerEvent:Connect(function(player)
 end)
 Players.PlayerRemoving:Connect(function(player)
 	party.watchers[player] = nil
+	party.joined[player] = nil
 end)
 task.spawn(function()
 	while party.isRunServer do

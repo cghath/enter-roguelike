@@ -259,7 +259,7 @@ function G.endRun()
 	gameState:SetAttribute("RunTier", 1)
 	gameState:SetAttribute("RunActive", false)
 	gameState:SetAttribute("RunMode", "")
-	if party.isRunServer then party.home(group) end
+	if party.isRunServer then party.home() end
 end
 
 -- (For the other parts.)

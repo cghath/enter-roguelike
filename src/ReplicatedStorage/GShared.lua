@@ -81,8 +81,9 @@ Shared.ATTACKS = {
 	rose_shard = { name = "Rose Window", gun = true, form = true, cooldown = 1, speed = 62, damage = 2, radius = 0.4, angles = { -30, 0, 30 }, life = 0.35, color = Color3.fromRGB(120, 200, 255) },
 	-- Holy Water Sprayer (puddle): where each drop lands it leaves a burning puddle (Shared.PUDDLE).
 	holy = { name = "Holy Water Sprayer", gun = true, floor = 2, cooldown = 0.08, speed = 46, damage = 0.9, radius = 0.5, angles = { 0 }, spread = 7, life = 0.36, pierce = true, puddle = true, clip = 40, reload = 1.6, kick = 0.15, color = Color3.fromRGB(150, 225, 255), desc = "A short stream of holy water that soaks through enemies and leaves puddles that burn them" },
-	-- Censer Flail (smoke): a swing all the way round you, and a puff of smoke there that swallows enemy bullets.
-	censer = { name = "Censer Flail", gun = true, floor = 2, cooldown = 0.55, speed = 26, damage = 4, radius = 1.3, ring = 10, life = 0.28, pierce = true, smoke = true, kick = 0.9, color = Color3.fromRGB(215, 200, 170), desc = "Swings a smoking censer all around you. Its smoke swallows enemy bullets" },
+	-- Censer Flail (smoke): a swing all the way round you, and every third a puff of smoke there that swallows enemy
+	-- bullets (Shared.SMOKE).
+	censer = { name = "Censer Flail", gun = true, floor = 2, cooldown = 0.55, speed = 26, damage = 4, radius = 1.3, ring = 10, life = 0.28, pierce = true, smoke = true, kick = 0.9, color = Color3.fromRGB(215, 200, 170), desc = "Swings a smoking censer all around you. Every third swing puffs smoke that swallows enemy bullets" },
 	-- The Starlit Observatory's guns (floor = 3).
 	-- Meteor Mortar (lob): a meteor that arcs over cover to where you aim and bursts there (like a Digger's bombs).
 	-- (speed is only for the bestiary's range bar: range / flight.)
@@ -138,11 +139,12 @@ for _, a in pairs(Shared.ATTACKS) do
 end
 
 -- The Heartbeat Revolver's active reload: while it reloads, press reload again while the bar is inside the beat
--- (mark, as a share of the bar). Each beat hit in a row multiplies its damage (damage[level + 1], then x1.15 a level
--- past the list), makes the next reload quicker (reload) and its shots 10% bigger a level (up to 8). A miss, or
+-- (mark, as a share of the bar). Each beat hit in a row multiplies its damage (damage[level + 1], staying at the
+-- last past the list), makes the next reload quicker (reload) and its shots 10% bigger a level (up to 8). A miss, or
 -- letting a reload finish by itself, starts the count over, and so does a reload after max beats in a row.
+-- (A perfect streak tops out at x2.5, about 17 damage a second: best in its shop row for the skill, not x8 of it.)
 Shared.RAD = {
-	damage = { 1, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4, 5.3, 6.3 },
+	damage = { 1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.4, 2.5 },
 	-- (The beat is 40% of the bar, and quicker reloads stop at 0.6 s, so even a long streak leaves a quarter second to hit it.)
 	reload = { 1, 0.9, 0.8, 0.75, 0.7, 0.65, 0.6 },
 	mark = { 0.35, 0.75 },
@@ -152,7 +154,7 @@ Shared.RAD = {
 }
 function Shared.radDamage(level)
 	local list = Shared.RAD.damage
-	return level < #list and list[level + 1] or list[#list] * 1.15 ^ (level - #list + 1)
+	return list[math.min(level + 1, #list)]
 end
 
 -- Special guns -----------------------------------------------------------------------------------
@@ -178,9 +180,10 @@ end
 -- bullets' damage, times mult) and wipes out enemy bullets there.
 Shared.CLASH = { radius = 7, mult = 2 }
 -- Holy Water Sprayer puddles: each lasts life seconds and burns enemies within radius for damage every tick
--- seconds (at most max at once a player). Censer Flail smoke: swallows enemy bullets within radius for life seconds.
+-- seconds (at most max at once a player). Censer Flail smoke: every few swings (every), swallows enemy bullets
+-- within radius for life seconds. (A puff a swing for longer than the gap between swings was a bullet-proof bubble.)
 Shared.PUDDLE = { radius = 3.4, life = 3, tick = 0.4, damage = 1.4, max = 10 }
-Shared.SMOKE = { radius = 6.5, life = 1.6 }
+Shared.SMOKE = { radius = 4.5, life = 0.8, every = 3 }
 
 -- The gun a player is firing right now and its attack id: the Two-Faced Revolver's wailing face while TrickForm is set.
 -- (Bodies' attacks are separate; clips always go by the Gun attribute.)
@@ -836,10 +839,11 @@ Shared.PROPS = {
 	-- The belfry's: a grandfather clock (cover that comes apart in a burst of gears and springs), a mantel clock on
 	-- its stand (its two hands fly out at the nearest enemies, spinning, piercing: Shared.ATTACKS.clockhand) and a
 	-- gearbox, a brass drum full of gears (bursts into a ring of bouncing gears: Shared.ATTACKS.gear_shard). Neither
-	-- hurts players; both set off other props they hit.
+	-- hurts players; both set off other props they hit. (yours: only players' shots and blasts break those two, or
+	-- the Automaton's bullets and bombs would set them off at itself.)
 	grandclock = { hp = 12 },
-	mantelclock = { hp = 3 },
-	gearbox = { hp = 5, gears = 8 },
+	mantelclock = { hp = 3, yours = true },
+	gearbox = { hp = 5, gears = 8, yours = true },
 }
 Shared.PROP_COUNTS = { barrel = 2, crate = 2, table = 2, coffin = 1, urn = 4, bones = 2 } -- per room (the Crypt gets no crates or coffins)
 Shared.URN_SOUL = 0.35 -- chance an urn holds a soul

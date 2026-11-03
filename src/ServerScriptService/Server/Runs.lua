@@ -42,7 +42,7 @@ function G.killEnemy(e, possessed)
 	-- (A body someone took over pays its souls too: possessing is the game, not a way to lose out.)
 	dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
 	if not possessed then
-		fx("edie", e.pos, e.def.color, e.def.boss, e.kind)
+		fx("edie", e.pos, e.def.color, e.def.boss, e.kind, e.shotBy and e.shotBy.UserId) -- (a shot that finished it: its shooter's kill effect)
 		if not e.def.boss and math.random() < 0.06 then dropHeart(e.pos) end
 		retire(e.model)
 	else

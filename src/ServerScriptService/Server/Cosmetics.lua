@@ -120,6 +120,10 @@ shop.remote.OnServerEvent:Connect(function(player, slot, id)
 		shop.buy(player, id)
 		return
 	end
+	if slot == "range" then
+		shop.rangeGun(player, id)
+		return
+	end
 	if not Shared.STYLE_SLOTS[slot] then return end
 	if id ~= nil then
 		local c = type(id) == "string" and Shared.COSMETIC_BY_ID[id]
@@ -129,6 +133,18 @@ shop.remote.OnServerEvent:Connect(function(player, slot, id)
 	p.dirty = true
 	shop.refresh(player)
 end)
+-- The Firing Range's gun (Shared.RANGE): one you own goes in your hand while you stand on the range, so the muzzle
+-- flashes where everyone sees it; nil (stepping off) hands back your starting gun. Runs set their own gun anyway.
+function shop.rangeGun(player, id)
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if player:GetAttribute("InRun") or not root then return end
+	if id == nil then
+		id = player:GetAttribute("DevGun") or player:GetAttribute("StartGun") or "pistol"
+	elseif type(id) ~= "string" or not Shared.rangeGun(id) or not Shared.ownsGun(player, id) or not Shared.inRange(root.Position) then
+		return
+	end
+	player:SetAttribute("Gun", id)
+end
 -- Buying a gun skin with souls: it goes on straight away.
 function shop.buy(player, id)
 	local p = profiles[player]
@@ -354,6 +370,137 @@ local function buildForge()
 	sub.Parent = board
 end
 buildForge()
+
+-- The Firing Range (Shared.RANGE), east of the Forge through a gate cut in the east fence: a flagstone yard with low
+-- walls, a backstop, lanterns, a line to shoot from and three straw dummies. Everything on it happens on each
+-- player's own screen (see the range in GClient); the dummies here are only what's drawn.
+local function buildRange()
+	local old = workspace:FindFirstChild("Range")
+	if old then old:Destroy() end
+	local R = Shared.RANGE
+	local folder = Instance.new("Folder")
+	folder.Name = "Range"
+	local function part(name, size, cf, color, material, parent, shape)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = material
+		p.Anchored = true
+		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		if shape then p.Shape = shape end
+		p.Parent = parent or folder
+		return p
+	end
+	local stone, wood = Color3.fromRGB(88, 84, 96), Color3.fromRGB(92, 66, 46)
+	local cx, cz = (R.x1 + R.x2) / 2, (R.z1 + R.z2) / 2
+	-- The gate: the fence's rails cut and its posts taken out between two pillars, like the west gate's.
+	local decor = workspace.Lobby:FindFirstChild("Decor")
+	local gateZ, half = 201.25, 6
+	for _, p in ipairs(decor and decor:GetChildren() or {}) do
+		if p:IsA("BasePart") and math.abs(p.Position.X - 60) < 0.6 then
+			if (p.Name == "FencePost" or p.Name == "FenceTip") and math.abs(p.Position.Z - gateZ) < half + 0.5 then
+				p:Destroy()
+			elseif p.Name == "FenceRail" and p.Size.Z > 30 and math.abs(p.Position.Z - gateZ) < p.Size.Z / 2 then
+				local lo, hi = p.Position.Z - p.Size.Z / 2, p.Position.Z + p.Size.Z / 2
+				local north = p:Clone()
+				north.Size = Vector3.new(p.Size.X, p.Size.Y, gateZ - half - lo)
+				north.Position = Vector3.new(p.Position.X, p.Position.Y, (lo + gateZ - half) / 2)
+				north.Parent = decor
+				p.Size = Vector3.new(p.Size.X, p.Size.Y, hi - gateZ - half)
+				p.Position = Vector3.new(p.Position.X, p.Position.Y, (gateZ + half + hi) / 2)
+			end
+		end
+	end
+	local pillar, cap = Color3.fromRGB(70, 66, 78), Color3.fromRGB(96, 90, 104)
+	for _, z in ipairs({ gateZ - half, gateZ + half }) do
+		part("GatePillar", Vector3.new(2.4, 8, 2.4), CFrame.new(60, 4, z), pillar, Enum.Material.Slate)
+		part("GateCap", Vector3.new(3, 0.7, 3), CFrame.new(60, 8.35, z), cap, Enum.Material.Slate)
+	end
+	part("GateArch", Vector3.new(1, 0.8, half * 2 + 1), CFrame.new(60, 8.6, gateZ), pillar, Enum.Material.Slate)
+	-- The yard: flagstones, a path in from the gate, low walls north and south, and a tall backstop to the east.
+	local floor = part("Floor", Vector3.new(R.x2 - 60, 0.3, R.z2 - R.z1), CFrame.new((60 + R.x2) / 2, 0.03, cz), Color3.fromRGB(70, 68, 78), Enum.Material.Slate)
+	floor.CanQuery = false
+	for _, z in ipairs({ R.z1 - 0.6, R.z2 + 0.6 }) do
+		part("Wall", Vector3.new(R.x2 - 60 + 1.2, 3, 1.2), CFrame.new((60 + R.x2) / 2, 1.5, z), stone, Enum.Material.Cobblestone)
+	end
+	local solid = Instance.new("Folder")
+	solid.Name = "Solid" -- (shots stop on it, on players' screens)
+	solid.Parent = folder
+	part("Backstop", Vector3.new(2, 7, R.z2 - R.z1 + 2.4), CFrame.new(R.x2 + 1, 3.5, cz), stone, Enum.Material.Cobblestone, solid)
+	for z = R.z1 + 4, R.z2 - 4, 8 do
+		part("Bale", Vector3.new(2.6, 2.4, 6), CFrame.new(R.x2 - 1.4, 1.2, z), Color3.fromRGB(196, 168, 96), Enum.Material.Sand)
+	end
+	-- The line to shoot from, glowing faintly.
+	local line = part("Line", Vector3.new(0.4, 0.08, R.z2 - R.z1 - 2), CFrame.new(cx - 12, 0.22, cz), Color3.fromRGB(255, 190, 90), Enum.Material.Neon)
+	line.Transparency, line.CanCollide, line.CanQuery = 0.65, false, false
+	-- Lanterns at the corners and by the dummies (the lobby's night is too dark to see hits in).
+	for _, at in ipairs({ Vector3.new(R.x1 + 1, 0, R.z1 + 1), Vector3.new(R.x1 + 1, 0, R.z2 - 1), Vector3.new(R.x2 - 6, 0, R.z1 + 1), Vector3.new(R.x2 - 6, 0, R.z2 - 1) }) do
+		part("LanternPost", Vector3.new(0.6, 7, 0.6), CFrame.new(at + Vector3.new(0, 3.5, 0)), Color3.fromRGB(30, 28, 34), Enum.Material.Metal)
+		local glow = part("Lantern", Vector3.new(1.1, 1.4, 1.1), CFrame.new(at + Vector3.new(0, 7.4, 0)), Color3.fromRGB(255, 200, 120), Enum.Material.Neon)
+		glow.CanCollide = false
+		local light = Instance.new("PointLight")
+		light.Color, light.Brightness, light.Range, light.Shadows = Color3.fromRGB(255, 205, 140), 2.2, 30, false
+		light.Parent = glow
+	end
+	-- The dummies: a stake, a cross-piece for arms, a stuffed sack of a body and a head with stitched eyes.
+	local dummies = Instance.new("Folder")
+	dummies.Name = "Dummies"
+	dummies.Parent = folder
+	local straw, sack, dark = Color3.fromRGB(214, 184, 112), Color3.fromRGB(176, 140, 92), Color3.fromRGB(40, 28, 22)
+	for i, at in ipairs(R.dummies) do
+		local m = Instance.new("Model")
+		m.Name = "Dummy"
+		local face = CFrame.lookAt(at, Vector3.new(R.x1, 0, at.Z)) -- (facing the shooting line)
+		local function bit(name, size, off, color, material, shape)
+			local p = part(name, size, face * off, color, material, m, shape)
+			p.CanCollide = false
+			return p
+		end
+		bit("Stand", Vector3.new(3, 0.4, 3), CFrame.new(0, 0.2, 0), wood, Enum.Material.Wood)
+		bit("Stake", Vector3.new(0.45, 6.2, 0.45), CFrame.new(0, 3.1, 0), wood, Enum.Material.Wood)
+		bit("Arms", Vector3.new(4.6, 0.4, 0.4), CFrame.new(0, 4.4, 0), wood, Enum.Material.Wood)
+		local body = bit("Body", Vector3.new(2.4, 3, 1.6), CFrame.new(0, 3.5, 0), sack, Enum.Material.Fabric)
+		bit("Belt", Vector3.new(2.5, 0.35, 1.7), CFrame.new(0, 2.6, 0), dark, Enum.Material.Fabric)
+		bit("Head", Vector3.new(1.9, 1.9, 1.9), CFrame.new(0, 5.9, 0), straw, Enum.Material.Fabric, Enum.PartType.Ball)
+		for _, x in ipairs({ -0.4, 0.4 }) do
+			bit("Eye", Vector3.new(0.4, 0.1, 0.1), CFrame.new(x, 6.1, -0.92) * CFrame.Angles(0, 0, math.rad(45)), dark, Enum.Material.SmoothPlastic)
+			bit("Eye", Vector3.new(0.4, 0.1, 0.1), CFrame.new(x, 6.1, -0.92) * CFrame.Angles(0, 0, math.rad(-45)), dark, Enum.Material.SmoothPlastic)
+		end
+		bit("Mouth", Vector3.new(0.8, 0.08, 0.1), CFrame.new(0, 5.55, -0.93), dark, Enum.Material.SmoothPlastic)
+		for k, x in ipairs({ -2.5, 2.5 }) do
+			bit("Straw", Vector3.new(0.7, 0.5, 0.5), CFrame.new(x, 4.4, 0) * CFrame.Angles(0, 0, math.rad(k == 1 and 20 or -20)), straw, Enum.Material.Sand)
+		end
+		m.PrimaryPart = body
+		m:SetAttribute("Radius", R.radius)
+		m:SetAttribute("Index", i)
+		m.Parent = dummies
+	end
+	-- A floor plaque inside the gate.
+	local sign = part("RangeSign", Vector3.new(3.6, 0.12, 10), CFrame.new(R.x1 + 3, 0.22, cz) * CFrame.Angles(0, -math.pi / 2, 0), Color3.fromRGB(56, 40, 30), Enum.Material.Slate)
+	sign.CanCollide, sign.CanQuery = false, false
+	local board = Instance.new("SurfaceGui")
+	board.Face = Enum.NormalId.Top
+	board.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	board.PixelsPerStud = 40
+	board.LightInfluence = 0.3
+	board.Parent = sign
+	for k, t in ipairs({ { "FIRING RANGE", Color3.fromRGB(255, 200, 110), Enum.Font.GothamBlack }, { "Try any gun you own, and any shot style", Color3.fromRGB(235, 220, 200), Enum.Font.GothamBold } }) do
+		local l = Instance.new("TextLabel")
+		l.Position = UDim2.new(0, 0, k == 1 and 0 or 0.6, 0)
+		l.Size = UDim2.new(1, 0, k == 1 and 0.6 or 0.4, 0)
+		l.BackgroundTransparency = 1
+		l.Font = t[3]
+		l.TextScaled = true
+		l.TextColor3 = t[2]
+		l.TextStrokeTransparency = 0.25
+		l.Text = t[1]
+		l.Parent = board
+	end
+	folder.Parent = workspace
+end
+buildRange()
 
 -- The Hall of Arms through the lobby's south gate (Workspace.Lobby.GunHall): every gun on a pedestal, with a
 -- plaque. Players' screens only show the ones they own (a veiled shape and "???" until then; see the gun book).

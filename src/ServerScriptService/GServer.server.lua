@@ -1046,7 +1046,9 @@ RunService.Heartbeat:Connect(function(dt)
 					dead = true
 					break
 				end
+				e.shotBy = typeof(b.owner) == "Instance" and b.owner or nil -- (whose shot style plays if it dies, see killEnemy)
 				damageEnemy(e, b.damage)
+				e.shotBy = nil
 				if b.split then special.split(b, from, to, e) end -- (a Rose Window shard shatters)
 				if b.chain then
 					b.chain = nil -- (a Storm Coil bolt arcs on from the first enemy it hits, once)

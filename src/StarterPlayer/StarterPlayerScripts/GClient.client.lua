@@ -422,6 +422,7 @@ make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0
 UserInputService.MouseIconEnabled = false
 
 local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
+local range = { on = false, hp = {}, down = {}, try = nil :: any, picked = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
 local special = {} -- crows, the lantern and soul bursts (see Special guns below)
 
 -- Bullets ------------------------------------------------------------------------------------
@@ -826,6 +827,30 @@ do
 end
 
 bulletLook.movers = {} -- root -> its moving bits (wings that flap, points that turn), bent every frame
+bulletLook.strands = {} -- root -> the streaks of its strands (see bulletLook.build)
+
+-- A streak behind a part (t: w wide and z back, life seconds long, fading from colour t[1] to t[2]), off until the
+-- shot starts moving.
+function bulletLook.ribbon(part, t, s)
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(-t.w / 2, 0, (t.z or 0)) * s
+	a0.Parent = part
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(t.w / 2, 0, (t.z or 0)) * s
+	a1.Parent = part
+	local trail = Instance.new("Trail")
+	trail.Attachment0, trail.Attachment1 = a0, a1
+	trail.FaceCamera = true
+	trail.Lifetime = t.life
+	trail:SetAttribute("Life", t.life) -- (the full length; perf trims it)
+	trail.LightEmission = 1
+	trail.Color = ColorSequence.new(t[1], t[2])
+	trail.Transparency = NumberSequence.new(t.fade or 0.25, 1)
+	trail.WidthScale = NumberSequence.new(1, 0.2)
+	trail.Enabled = false
+	trail.Parent = part
+	return trail
+end
 
 function bulletLook.build(style, s)
 	local root = Instance.new("Part")
@@ -848,23 +873,29 @@ function bulletLook.build(style, s)
 		p.Anchored, p.Massless, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, true, false, false, false, false
 		offset = offset or CFrame.identity
 		p.CFrame = CFrame.new(offset.Position * s) * offset.Rotation
-		if bit.wing or bit.turn then
+		if bit.wing or bit.turn or bit.roll then
 			-- A moving bit hangs on a Weld, so its C0 can be bent each frame (bulletLook.animate).
 			local weld = Instance.new("Weld")
 			weld.Part0, weld.Part1 = root, p
 			weld.C0 = p.CFrame
 			weld.Parent = p
 			bulletLook.movers[root] = bulletLook.movers[root] or {}
-			table.insert(bulletLook.movers[root], { weld = weld, base = weld.C0, side = bit.wing, hinge = CFrame.new((bit.hinge or Vector3.zero) * s), elbow = bit.elbow and CFrame.new(bit.elbow * s), amp = bit.amp or 1, turn = bit.turn })
+			table.insert(bulletLook.movers[root], { weld = weld, base = weld.C0, side = bit.wing, hinge = CFrame.new((bit.hinge or Vector3.zero) * s), elbow = bit.elbow and CFrame.new(bit.elbow * s), amp = bit.amp or 1, turn = bit.turn, roll = bit.roll })
 		else
 			local weld = Instance.new("WeldConstraint")
 			weld.Part0, weld.Part1 = root, p
 			weld.Parent = p
 		end
 		p.Parent = root
+		if bit.strand then
+			-- (A strand: a bit with a thin streak of its own, which twists round the shot when the bit rolls.)
+			bulletLook.strands[root] = bulletLook.strands[root] or {}
+			table.insert(bulletLook.strands[root], bulletLook.ribbon(p, bit.strand, s))
+		end
 	end
 	if style.sparkle then
 		local e = Instance.new("ParticleEmitter")
+		e.Name = "Sparkle"
 		e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		e.Color = ColorSequence.new(style.sparkle.color)
 		e.LightEmission = 1
@@ -876,27 +907,7 @@ function bulletLook.build(style, s)
 		e.SpreadAngle = Vector2.new(180, 180)
 		e.Parent = root
 	end
-	local t = style.trail
-	local trail
-	if t then
-		local a0 = Instance.new("Attachment")
-		a0.Position = Vector3.new(-t.w / 2, 0, (t.z or 0)) * s
-		a0.Parent = root
-		local a1 = Instance.new("Attachment")
-		a1.Position = Vector3.new(t.w / 2, 0, (t.z or 0)) * s
-		a1.Parent = root
-		trail = Instance.new("Trail")
-		trail.Attachment0, trail.Attachment1 = a0, a1
-		trail.FaceCamera = true
-		trail.Lifetime = t.life
-		trail:SetAttribute("Life", t.life) -- (the full length; perf trims it)
-		trail.LightEmission = 1
-		trail.Color = ColorSequence.new(t[1], t[2])
-		trail.Transparency = NumberSequence.new(t.fade or 0.25, 1)
-		trail.WidthScale = NumberSequence.new(1, 0.2)
-		trail.Enabled = false
-		trail.Parent = root
-	end
+	local trail = style.trail and bulletLook.ribbon(root, style.trail, s)
 	root.Parent = bulletFolder
 	return root, trail
 end
@@ -915,15 +926,18 @@ function bulletLook.give(b, style)
 	b.phase = math.random() * math.pi * 2
 	b.fx, b.fz = b.vx, b.vz
 	root.CFrame = bulletLook.place(b, b.x, b.z, workspace:GetServerTimeNow())
-	if trail then
-		trail:Clear() -- (and it's switched on once it starts moving, so it doesn't streak from the pool)
-		trail.Lifetime = (trail:GetAttribute("Life") or trail.Lifetime) * (perf.level == 1 and 0.5 or 1)
+	local streaks = table.clone(bulletLook.strands[root] or {})
+	if trail then table.insert(streaks, trail) end
+	for _, t in ipairs(streaks) do
+		t:Clear() -- (and it's switched on once it starts moving, so it doesn't streak from the pool)
+		t.Lifetime = (t:GetAttribute("Life") or t.Lifetime) * (perf.level == 1 and 0.5 or 1)
 	end
 	-- (Trimmed to the effects level: fewer sparkles, and no halo round a trail shot below the top level.)
-	local sparkle = root:FindFirstChildOfClass("ParticleEmitter")
-	if sparkle then
-		sparkle.Rate = perf.n(sparkle:GetAttribute("Rate") or sparkle.Rate, 0.35, 0)
-		sparkle.Enabled = sparkle.Rate > 0
+	for _, e in ipairs(root:GetChildren()) do
+		if e:IsA("ParticleEmitter") then
+			e.Rate = perf.n(e:GetAttribute("Rate") or e.Rate, 0.35, 0)
+			e.Enabled = e.Rate > 0
+		end
 	end
 	local halo = root:FindFirstChild("Halo")
 	if halo then halo.Transparency = perf.level >= 3 and 0.8 or 1 end
@@ -941,8 +955,10 @@ end
 
 function bulletLook.drop(b)
 	if b.trail then b.trail.Enabled = false end
-	local sparkle = b.part:FindFirstChildOfClass("ParticleEmitter")
-	if sparkle then sparkle.Enabled = false end
+	for _, t in ipairs(bulletLook.strands[b.part] or {}) do t.Enabled = false end
+	for _, e in ipairs(b.part:GetChildren()) do
+		if e:IsA("ParticleEmitter") then e.Enabled = false end
+	end
 	b.part.CFrame = CFrame.new(0, -500, 0)
 	-- selene: allow(shadowing)
 	local pool = bulletLook.pools[b.poolKey]
@@ -952,7 +968,7 @@ function bulletLook.drop(b)
 	end
 	-- (A pool keeps 60 at most: past a burst that needed more, the spares go.)
 	if #pool >= 60 then
-		bulletLook.movers[b.part] = nil
+		bulletLook.movers[b.part], bulletLook.strands[b.part] = nil, nil
 		b.part:Destroy()
 	else
 		table.insert(pool, b.part)
@@ -1029,6 +1045,10 @@ function bulletLook.place(b, x, z, now)
 	if style.sway then cf *= CFrame.new(math.sin(now * 12 + b.phase) * style.sway, 0, 0) end
 	if style.flicker and math.random() < 0.5 then cf *= CFrame.Angles(0, 0, math.pi) end -- (a Storm Coil bolt's zigzag jumps)
 	if b.trail and b.lx and not b.trail.Enabled then b.trail.Enabled = true end
+	local strands = bulletLook.strands[b.part]
+	if strands and b.lx and not strands[1].Enabled then
+		for _, t in ipairs(strands) do t.Enabled = true end
+	end
 	if bulletLook.movers[b.part] then
 		bulletLook.animate(b.part, style.flap and math.sin(now * style.flap[1] + b.phase) * style.flap[2] or 0, now + b.phase)
 	end
@@ -1043,6 +1063,10 @@ function bulletLook.animate(root, flap, t)
 			m.weld.C0 = m.hinge * CFrame.Angles(0, 0, m.side * flap) * m.hinge:Inverse() * m.elbow * CFrame.Angles(0, 0, m.side * flap * (m.amp - 1)) * m.elbow:Inverse() * m.base
 		elseif m.side then
 			m.weld.C0 = m.hinge * CFrame.Angles(0, 0, m.side * flap * m.amp) * m.hinge:Inverse() * m.base
+		elseif m.roll then
+			-- (Round the way it flies. t is server time, billions of seconds: the angle's wrapped here, in full
+			-- precision, as CFrame would lose it.)
+			m.weld.C0 = CFrame.Angles(0, 0, (t * m.roll) % (math.pi * 2)) * m.base
 		else
 			m.weld.C0 = CFrame.Angles(0, t * m.turn, 0) * m.base
 		end
@@ -1076,10 +1100,29 @@ function bulletLook.skin(style, c)
 	local t = style.trail
 	skin.trail = { w = style.skinW or math.max(t and t.w or 0, style.r * 2.2) * 1.2, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
 	-- (About 2.6 studs across however big the look is drawn, so a big look like the censer's doesn't get a huge one.)
-	if not style.skinW then table.insert(skin.bits, { "ball", Vector3.one * 2.6 / (style.show or bulletLook.SHOW), glow, 0.8, name = "Halo" }) end
-	skin.sparkle = { color = glow, rate = (c.sparkle or 18) * (style.skinW and 0.35 or 1) }
+	local show = style.show or bulletLook.SHOW
+	if c.spiral then
+		-- A spiral style: a thin bright line, and two strands twisting round it (from up where the camera is, a
+		-- braid). Sizes in studs, however big the look is drawn.
+		skin.trail = { w = 0.45 / show, life = 0.4, z = t and t.z, fade = 0, core, glow }
+		for k, side in ipairs({ 1, -1 }) do
+			table.insert(skin.bits, { "ball", Vector3.one * 0.32 / show, k == 1 and core or glow, 0, CFrame.new(side * 1.7 / show, 0, 0), roll = 55,
+				strand = { w = 0.3 / show, life = 0.45, fade = 0, k == 1 and core or glow, k == 1 and glow or tail } })
+		end
+	elseif not style.skinW then
+		table.insert(skin.bits, { "ball", Vector3.one * 2.6 / show, glow, 0.8, name = "Halo" })
+	end
+	skin.sparkle = { color = glow, rate = (c.sparkle or (c.spiral and 6 or 18)) * (style.skinW and 0.35 or 1) }
+	skin.glow = glow -- (what its hits and muzzle flashes burst in)
 	bulletLook.skins[key] = skin
 	return skin
+end
+
+-- The shot style someone's shots wear (Shared.TRAILS): their Trail, or yours on the Firing Range, the one you're
+-- trying there (none for plain shots).
+function range.styleOf(p)
+	if p == player and range.on and range.try ~= nil then return range.try or nil end
+	return Shared.COSMETIC_BY_ID[p:GetAttribute("Trail") or ""]
 end
 
 local function addBullet(b)
@@ -1108,8 +1151,11 @@ local function addBullet(b)
 		local held = b.owner and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and b.owner.Character and b.owner.Character:FindFirstChild("HeldGun")
 		local heldPart = held and held:FindFirstChildWhichIsA("BasePart")
 		if heldPart then b.lift = math.clamp(heldPart.Position.Y - Y, 0, 2) end
-		local trail = b.owner and Shared.COSMETIC_BY_ID[b.owner:GetAttribute("Trail") or ""]
-		if trail and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and not style.flap then style = bulletLook.skin(style, trail) end
+		local trail = b.owner and range.styleOf(b.owner)
+		if trail and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and not style.flap then
+			style = bulletLook.skin(style, trail)
+			b.cos = trail -- (its hits and kills play the style's effects)
+		end
 		bulletLook.give(b, style)
 		bulletLook.fade(b.part, b.owner ~= nil and b.owner ~= player)
 		b.lx, b.lz = b.x, b.z
@@ -1240,6 +1286,59 @@ local function burst(pos, color, count, size)
 		local goal = pos + Vector3.new(math.cos(a), 0.3, math.sin(a)) * (4 + math.random() * 4)
 		TweenService:Create(p, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.new(goal) * CFrame.Angles(math.random() * 3, math.random() * 3, 0), Transparency = 1 }):Play()
 		task.delay(0.45, function() p:Destroy() end)
+	end
+end
+
+-- A puff of particles at pos: sparks flying out, or a burst of flame that rises. One emitter per kind and colour,
+-- kept and moved to each puff (a colour change would recolour the puffs still in the air).
+bulletLook.puffs = {}
+function bulletLook.puff(pos, color, n, kind)
+	if n < 1 then return end
+	local key = kind .. color:ToHex()
+	local e = bulletLook.puffs[key]
+	if not e then
+		local holder = make("Part", { Name = "Puff", Size = Vector3.one * 0.2, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		e = make("ParticleEmitter", { Rate = 0, Color = ColorSequence.new(color), LightEmission = kind == "flame" and 0.55 or 1, LightInfluence = 0, SpreadAngle = Vector2.new(180, 180), Rotation = NumberRange.new(0, 360) }, holder)
+		if kind == "flame" then
+			e.Texture = "rbxasset://textures/particles/fire_main.dds"
+			e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(0.3, 3.4), NumberSequenceKeypoint.new(1, 0) })
+			e.Transparency = NumberSequence.new(0.1, 1)
+			e.Lifetime = NumberRange.new(0.35, 0.65)
+			e.Speed = NumberRange.new(6, 13)
+			e.Drag = 4
+			e.Acceleration = Vector3.new(0, 14, 0)
+			e.RotSpeed = NumberRange.new(-150, 150)
+		else
+			e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			e.Size = NumberSequence.new(1.3, 0)
+			e.Lifetime = NumberRange.new(0.14, 0.3)
+			e.Speed = NumberRange.new(14, 26)
+			e.Drag = 6
+		end
+		bulletLook.puffs[key] = e
+	end
+	e.Parent.CFrame = CFrame.new(pos)
+	e:Emit(n)
+end
+
+-- Where a player's shot hits something (an enemy, a dummy, a wall): every shot sparks in its colour (yours with a
+-- quick flash too), and a shot style bursts as it says (Shared.TRAILS impact). Teammates' are smaller.
+function bulletLook.impact(b, pos)
+	if not b.style or b.enemy then return end
+	local mine = b.owner == player
+	local color = b.style.glow or b.color
+	local at = Vector3.new(pos.X, Y, pos.Z)
+	bulletLook.puff(at, color, perf.n(mine and 6 or 3, 0.5, 0), "spark")
+	if mine and perf.level >= 2 then
+		local flash = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * 1.6, CFrame = CFrame.new(at), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+			Material = Enum.Material.Neon, Color = color, Transparency = 0.15 }, fxFolder)
+		TweenService:Create(flash, TweenInfo.new(0.1), { Size = Vector3.one * 3.6, Transparency = 1 }):Play()
+		task.delay(0.11, function() flash:Destroy() end)
+	end
+	local c = b.cos
+	if c and c.impact == "flame" then
+		bulletLook.puff(at, color, perf.n(mine and 9 or 4, 0.6, 0.3), "flame")
+		if mine and perf.level >= 2 and not prefs.calm then ring(at, 4.5, color, 0.25) end
 	end
 end
 
@@ -1376,6 +1475,52 @@ function cosmetic.possess(id, pos)
 			cosmetic.fade(e, 0.8 + math.random() * 0.5, { CFrame = CFrame.new(goal) * CFrame.Angles(math.random() * 3, math.random() * 3, 0), Size = Vector3.one * 0.1 })
 		end
 		ring(base, 9, Color3.fromRGB(255, 150, 50), 0.45)
+	end
+end
+-- A shot style's kill (Shared.TRAILS kill), over an enemy (or a range dummy) its shot finished.
+function cosmetic.kill(c, pos)
+	local base = Vector3.new(pos.X, Y, pos.Z)
+	if c.kill == "ghost" then
+		-- Soul-flame bursts where it stood and a ghost rises out of it, swaying and wailing, its face turned up to
+		-- the camera, and fades.
+		-- (Drawn big, like the bullet looks, to read from up where the camera is.)
+		local glow, k = c.glow, 1.9
+		bulletLook.puff(base, glow, perf.n(22, 0.6, 0.3), "flame")
+		ring(base, 9, glow, 0.55)
+		local flash = cosmetic.bit(Vector3.one * 3, CFrame.new(base), WHITE, Enum.PartType.Ball)
+		cosmetic.fade(flash, 0.2, { Size = Vector3.one * 8 })
+		local head = cosmetic.bit(Vector3.one * 2.1 * k, CFrame.new(base), glow, Enum.PartType.Ball)
+		local body = cosmetic.bit(Vector3.new(2, 2.8, 1.6) * k, CFrame.new(base), glow)
+		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, body)
+		local tail = cosmetic.bit(Vector3.new(1.1, 1.8, 0.9) * k, CFrame.new(base), glow)
+		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, tail)
+		local dark = Color3.fromRGB(10, 30, 18)
+		local face = {
+			{ cosmetic.bit(Vector3.new(0.42, 0.62, 0.3) * k, CFrame.new(base), dark, Enum.PartType.Ball), CFrame.new(-0.42 * k, 0.2 * k, -0.92 * k) },
+			{ cosmetic.bit(Vector3.new(0.42, 0.62, 0.3) * k, CFrame.new(base), dark, Enum.PartType.Ball), CFrame.new(0.42 * k, 0.2 * k, -0.92 * k) },
+			{ cosmetic.bit(Vector3.new(0.5, 0.7, 0.3) * k, CFrame.new(base), dark, Enum.PartType.Ball), CFrame.new(0, -0.5 * k, -0.92 * k) },
+		}
+		for _, f in ipairs(face) do f[1].Material = Enum.Material.SmoothPlastic end
+		local parts = { head, body, tail, face[1][1], face[2][1], face[3][1] }
+		playSound("dieGhost", 0.8)
+		task.spawn(function()
+			local t0, life = os.clock(), 1.6
+			while os.clock() - t0 < life do
+				local t = os.clock() - t0
+				local u = t / life
+				local at = base + Vector3.new(math.sin(t * 5) * 1.2, 2 + (1 - (1 - u) ^ 2) * 12, 0)
+				local cf = CFrame.lookAt(at, at + Vector3.new(0, 1.1, 1)) * CFrame.Angles(0, 0, math.sin(t * 5) * 0.2)
+				head.CFrame = cf
+				body.CFrame = cf * CFrame.new(0, -1.5 * k, 0.3 * k)
+				tail.CFrame = cf * CFrame.new(math.sin(t * 9) * 0.25 * k, -3 * k, 0.6 * k)
+				for _, f in ipairs(face) do f[1].CFrame = cf * f[2] end
+				local fade = math.clamp((u - 0.55) / 0.45, 0, 1)
+				head.Transparency, body.Transparency, tail.Transparency = 0.1 + fade * 0.9, 0.3 + fade * 0.7, 0.5 + fade * 0.5
+				for _, f in ipairs(face) do f[1].Transparency = fade end
+				task.wait()
+			end
+			for _, p in ipairs(parts) do p:Destroy() end
+		end)
 	end
 end
 local debris = {
@@ -1831,6 +1976,10 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			playSound("edie", c and 0.7 or nil)
 		end
 		if c then shakeUntil = math.max(shakeUntil, os.clock() + 0.6) end -- (a boss going down)
+		-- (e: who shot it dead, for their shot style's kill.)
+		local killer = e and Players:GetPlayerByUserId(e)
+		local style = killer and range.styleOf(killer)
+		if style and style.kill then cosmetic.kill(style, a) end
 	elseif kind == "weak" then
 		playSound("weak")
 	elseif kind == "windup" then
@@ -2565,6 +2714,7 @@ local function tryShoot(root, charge)
 	local cooldown = attack.cooldown * (attack.gun and (player:GetAttribute("FireRate") or 1) or 1)
 	local now = os.clock()
 	if now - lastShot < cooldown then return end
+	if range.on and (attack.lob or attack.lantern or attack.crow) then return end -- (the server draws its shots: the range swaps it for a pistol)
 	if attack.gun and not ammo.take() then return end -- empty, or reloading
 	lastShot = now
 	if attack.lob then
@@ -2627,8 +2777,10 @@ local function tryShoot(root, charge)
 			end
 		end)
 	end
-	ShootRemote:FireServer(origin, dir, charge)
-	ammo.tellServer()
+	if not range.on then -- (the Firing Range's shots stay on this screen)
+		ShootRemote:FireServer(origin, dir, charge)
+		ammo.tellServer()
+	end
 	gunFx.shot(player, attack, charge)
 	local big = charge and charge >= 0.6
 	shotSound(id, big)
@@ -2719,11 +2871,17 @@ end
 function ammo.reload(afterShot)
 	local attack, clip = ammo.check()
 	if ammo.reloadEnd and attack.active then ammo.activePress(clip) return end
-	if not clip or ammo.reloadEnd or ammo.count >= clip or not player:GetAttribute("InRun") or player:GetAttribute("Down") then return end
+	if not clip or ammo.reloadEnd or ammo.count >= clip or not (player:GetAttribute("InRun") or range.on) or player:GetAttribute("Down") then return end
 	ammo.reloadLen = Shared.reloadTime(attack, player)
 	ammo.reloadEnd = os.clock() + ammo.reloadLen
 	ammo.pressed, ammo.markHit = false, nil
-	if afterShot then ammo.owed = true else ReloadRemote:FireServer() end
+	if range.on then
+		ammo.owed = nil -- (the range's shots are this screen's own: nothing to tell the server)
+	elseif afterShot then
+		ammo.owed = true
+	else
+		ReloadRemote:FireServer()
+	end
 	playSound("reload", math.clamp(1 / ammo.reloadLen, 0.7, 1.5))
 	if attack.recall then special.recallBlades(player) end -- (Revenant Blades: here at once; the server does the same)
 end
@@ -2743,7 +2901,7 @@ function ammo.activePress(clip)
 	ammo.pressed = true
 	local k = 1 - (ammo.reloadEnd - os.clock()) / ammo.reloadLen
 	local hit = k >= Shared.RAD.mark[1] and k <= Shared.RAD.mark[2]
-	ReloadRemote:FireServer("active", hit)
+	if not range.on then ReloadRemote:FireServer("active", hit) end
 	ammo.markHit = hit
 	if hit then
 		ammo.count, ammo.reloadEnd = clip, nil
@@ -2823,10 +2981,14 @@ function gunFx.shot(p, attack, charge)
 	local part, forward = gunFx.muzzle(model)
 	if not part then return end
 	local size = 0.7 + (charge or 0) * 1.2
+	-- (A shot style's muzzle flashes in its glow, and a flame style's spits fire.)
+	local style = range.styleOf(p)
+	local glow = style and (style.glow or Color3.fromHSV(bulletLook.hue / 8, 0.9, 1))
 	local flash = make("Part", {
 		Shape = Enum.PartType.Ball, Size = Vector3.one * size, CFrame = CFrame.new(part.Position + forward * (gunFx.reach(part) + size / 3)),
-		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = attack.color, Transparency = 0.1,
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = glow or attack.color, Transparency = 0.1,
 	}, fxFolder)
+	if style and style.impact == "flame" then bulletLook.puff(flash.Position, glow, perf.n(p == player and 4 or 2, 0.6, 0), "flame") end
 	TweenService:Create(flash, TweenInfo.new(0.09), { Size = Vector3.one * size * 1.8, Transparency = 1 }):Play()
 	task.delay(0.1, function() flash:Destroy() end)
 	if attack.chain then
@@ -4461,6 +4623,157 @@ for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "GunSkin", "Souls", "VIP"
 		if wardrobe.open then wardrobe.refresh() end
 	end)
 end
+-- The Firing Range (Shared.RANGE) ---------------------------------------------------------------------------------
+-- Stand on it and you aim and shoot as in a run, at straw dummies that fall after enough hits and stand back up. It's
+-- all on this screen: the shots aren't sent anywhere, and the server only puts the gun you pick in your hand. A bar
+-- at the top picks the gun (any you own that can fire here) and steps through every shot style to try, owned or not,
+-- with the Style panel's button to buy or wear it.
+range.bar = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 60), Size = UDim2.new(0.94, 0, 0, 108), BackgroundColor3 = PANEL, BackgroundTransparency = 0.08, Visible = false, Active = true, ZIndex = 30 }, gui)
+round(range.bar, 12)
+make("UIStroke", { Color = GOLD, Thickness = 2 }, range.bar)
+make("UISizeConstraint", { MaxSize = Vector2.new(620, 108) }, range.bar)
+text(range.bar, { Position = UDim2.new(0, 12, 0, 6), Size = UDim2.new(1, -24, 0, 18), Text = "FIRING RANGE  <font color=\"#a89cb8\">pick a gun and a shot style to try</font>", RichText = true, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31 })
+range.guns = make("ScrollingFrame", { Position = UDim2.new(0, 10, 0, 28), Size = UDim2.new(1, -20, 0, 34), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollingDirection = Enum.ScrollingDirection.X,
+	AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 31 }, range.bar)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, range.guns)
+range.prev = make("TextButton", { Position = UDim2.new(0, 10, 1, -40), Size = UDim2.new(0, 34, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 58, 96), Text = "◀", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, range.bar)
+range.next = make("TextButton", { Position = UDim2.new(0.62, -40, 1, -40), Size = UDim2.new(0, 34, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 58, 96), Text = "▶", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, range.bar)
+range.name = text(range.bar, { Position = UDim2.new(0, 50, 1, -40), Size = UDim2.new(0.62, -96, 0, 32), Text = "", RichText = true, Font = Enum.Font.GothamBlack, TextColor3 = WHITE, ZIndex = 31 })
+range.action = make("TextButton", { Position = UDim2.new(0.62, 0, 1, -40), Size = UDim2.new(0.38, -10, 0, 32), Text = "", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, range.bar)
+for _, b in ipairs({ range.prev, range.next, range.action }) do
+	round(b, 8)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, b)
+end
+range.gunButtons = {}
+
+-- The gun buttons: every gun you own that can fire here.
+function range.fill()
+	for _, b in pairs(range.gunButtons) do b:Destroy() end
+	range.gunButtons = {}
+	for i, id in ipairs(Shared.gunList()) do
+		if Shared.rangeGun(id) and Shared.ownsGun(player, id) then
+			local attack = Shared.ATTACKS[id]
+			local b = make("TextButton", { LayoutOrder = i, Size = UDim2.new(0, 104, 1, -4), AutomaticSize = Enum.AutomaticSize.None, BackgroundColor3 = Color3.fromRGB(48, 40, 64), Text = attack.name, Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = attack.color, ZIndex = 32 }, range.guns)
+			round(b, 8)
+			make("UIPadding", { PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, b)
+			make("UIStroke", { Color = GOLD, Thickness = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+			make("UITextSizeConstraint", { MaxTextSize = 16 }, b)
+			b.Activated:Connect(function() range.choose(id) end)
+			range.gunButtons[id] = b
+		end
+	end
+	range.refresh()
+end
+function range.choose(id)
+	if player:GetAttribute("Gun") == id then return end
+	remotes:WaitForChild("Style"):FireServer("range", id)
+	range.picked = true
+	playSound("reload", 1.4)
+end
+
+-- The style picker: plain shots, then every shot style (Shared.TRAILS).
+function range.refresh()
+	local held = player:GetAttribute("Gun")
+	for id, b in pairs(range.gunButtons) do
+		b:FindFirstChildOfClass("UIStroke").Thickness = id == held and 2 or 0
+		b.BackgroundColor3 = id == held and Color3.fromRGB(80, 64, 40) or Color3.fromRGB(48, 40, 64)
+	end
+	local c = range.try or nil
+	if not c then
+		range.name.Text = "PLAIN SHOTS"
+		range.action.Text, range.action.BackgroundColor3 = "◀ ▶ TRY A STYLE", Color3.fromRGB(70, 62, 86)
+		return
+	end
+	local color = c.glow and c.glow:ToHex() or "ffffff"
+	range.name.Text = "<font color=\"#" .. color .. "\">" .. string.upper(c.name) .. "</font>"
+	local label, bg = wardrobe.state({ item = c, kind = "trail" })
+	range.action.Text, range.action.BackgroundColor3 = label, bg
+end
+function range.step(k)
+	local i = ((range.try and table.find(Shared.TRAILS, range.try) or 0) + k) % (#Shared.TRAILS + 1)
+	range.try = Shared.TRAILS[i] or false
+	range.refresh()
+	playSound("pickup", 2)
+end
+range.prev.Activated:Connect(function() range.step(-1) end)
+range.next.Activated:Connect(function() range.step(1) end)
+range.action.Activated:Connect(function()
+	if range.try then wardrobe.press({ item = range.try, kind = "trail" }) end
+end)
+for _, attr in ipairs({ "Gun", "Owned", "Trail", "VIP" }) do
+	player:GetAttributeChangedSignal(attr):Connect(function()
+		if range.on then range.refresh() end
+	end)
+end
+player:GetAttributeChangedSignal("Guns"):Connect(function()
+	if range.on then range.fill() end
+end)
+
+-- Every frame: on the range or not. Stepping on starts you with what you wear and hold (a gun that can't fire here
+-- swapped for the pistol); stepping off (not into a run, which picks its own gun) hands your starting gun back.
+function range.update(root, inRun, watching)
+	local on = root ~= nil and not inRun and not watching and Shared.inRange(root.Position)
+	if on == range.on then return end
+	range.on = on
+	range.bar.Visible = on
+	if on then
+		local folder = workspace:FindFirstChild("Range")
+		local solid = folder and folder:FindFirstChild("Solid")
+		if solid and not table.find(rayParams.FilterDescendantsInstances, solid) then
+			rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid"), solid } -- (its backstop stops shots)
+		end
+		range.try = Shared.COSMETIC_BY_ID[player:GetAttribute("Trail") or ""] or false
+		if not Shared.rangeGun(player:GetAttribute("Gun") or "pistol") then range.choose("pistol") end
+		range.fill()
+	else
+		range.try = nil
+		if range.picked and not inRun then remotes:WaitForChild("Style"):FireServer("range", nil) end
+		range.picked = nil
+		for m in pairs(range.down) do range.stand(m) end
+		table.clear(range.hp)
+	end
+end
+
+-- The dummies, as targets for your shots (see the bullet loop), while they're standing.
+function range.addTargets(targets)
+	local folder = workspace:FindFirstChild("Range")
+	local dummies = folder and folder:FindFirstChild("Dummies")
+	for _, m in ipairs(dummies and dummies:GetChildren() or {}) do
+		local body = m.PrimaryPart
+		if body and not range.down[m] then
+			table.insert(targets, { model = m, dummy = m, pos = Vector3.new(body.Position.X, Y, body.Position.Z), look = body.CFrame.LookVector, radius = m:GetAttribute("Radius") or Shared.RANGE.radius })
+		end
+	end
+end
+-- A shot hit a dummy: a flash and a thud, and once it's taken enough it falls (the shot's style plays its kill).
+function range.hit(m, b)
+	if range.down[m] then return end
+	local attack = Shared.ATTACKS[b.kind or ""]
+	local hp = (range.hp[m] or Shared.RANGE.hp) - (attack and attack.damage or 2)
+	range.hp[m] = hp
+	flashModel(m, WHITE, 0.07)
+	playSound("ehit")
+	if hp > 0 then return end
+	range.down[m], range.hp[m] = true, nil
+	local pos = m.PrimaryPart.Position
+	burst(Vector3.new(pos.X, Y, pos.Z), Color3.fromRGB(214, 184, 112), 10, 0.5)
+	playSound("edie")
+	if b.cos and b.cos.kill then cosmetic.kill(b.cos, pos) end
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") and p.Name ~= "Stand" then p.LocalTransparencyModifier = 1 end
+	end
+	task.delay(Shared.RANGE.respawn, function()
+		if range.down[m] then range.stand(m) end
+	end)
+end
+function range.stand(m)
+	range.down[m] = nil
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") then p.LocalTransparencyModifier = 0 end
+	end
+	if range.on and m.PrimaryPart then ring(m.PrimaryPart.Position, 3.5, Color3.fromRGB(214, 184, 112), 0.35) end
+end
+
 -- VIPs get a gold tag in chat.
 game:GetService("TextChatService").OnIncomingMessage = function(message)
 	local who = message.TextSource and Players:GetPlayerByUserId(message.TextSource.UserId)
@@ -5404,13 +5717,16 @@ RunService.RenderStepped:Connect(function(dt)
 	local inRun = player:GetAttribute("InRun") == true
 	local watchRoot = lob.watch.on and lob.watchTarget() or nil
 	local focus = watchRoot or root
-	-- In the lobby (and not watching) the camera is Roblox's normal over-the-shoulder one, with the mouse free.
-	local lobbyCam = not inRun and not watchRoot
+	-- In the lobby (and not watching) the camera is Roblox's normal over-the-shoulder one, with the mouse free; on the
+	-- Firing Range it's a run's, and you aim and shoot (playing).
+	range.update(root, inRun, watchRoot)
+	local playing = inRun or range.on
+	local lobbyCam = not playing and not watchRoot
 	dev.update()
 	book.update()
-	UserInputService.MouseIconEnabled = not inRun or cards.open or dev.open or book.open
-	hud.cross.Visible = inRun and not touch.active and not cards.open and not dev.open and not book.open
-	touch.ui.Visible = touch.active and inRun
+	UserInputService.MouseIconEnabled = not playing or cards.open or dev.open or book.open or wardrobe.open
+	hud.cross.Visible = playing and not touch.active and not cards.open and not dev.open and not book.open and not wardrobe.open
+	touch.ui.Visible = touch.active and playing
 	book.button.Visible = not (inRun and touch.active)
 	music.button.Visible = book.button.Visible
 	-- (On phones in a run the ⚙ moves up beside the minimap, out of the left thumb's way.)
@@ -5561,9 +5877,10 @@ RunService.RenderStepped:Connect(function(dt)
 		if r then
 			local cf = m:GetPivot()
 			local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
-			table.insert(targets, { pos = cf.Position, look = cf.LookVector, radius = r, shield = def and def.shield and not m:FindFirstChild("Weak") })
+			table.insert(targets, { model = m, pos = cf.Position, look = cf.LookVector, radius = r, shield = def and def.shield and not m:FindFirstChild("Weak") })
 		end
 	end
+	if range.on then range.addTargets(targets) end
 	local parts, cfs = {}, {}
 	gunFx.out = {}
 	for i = #bullets, 1, -1 do
@@ -5600,10 +5917,12 @@ RunService.RenderStepped:Connect(function(dt)
 				Shared.stickBullet(b, wall.Position.X + wall.Normal.X * 0.4, wall.Position.Z + wall.Normal.Z * 0.4, now)
 				x, z = b.x, b.z
 			elseif wall and b.kind and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].wallSplit then
+				bulletLook.impact(b, wall.Position)
 				removeBullet(b) -- a Gear Grinder's gear breaks on the wall (the server sends everyone the three it breaks into)
 			elseif wall and (b.bounce or 0) > 0 and Shared.bounceBullet(b, wall, now) then
 				x, z = b.x, b.z -- a Ricochet card bounced it off the wall
 			elseif wall then
+				bulletLook.impact(b, wall.Position)
 				removeBullet(b)
 			elseif b.enemy then
 				local moving = to - from
@@ -5633,11 +5952,20 @@ RunService.RenderStepped:Connect(function(dt)
 					-- (A quick distance check first; the exact one only for enemies that are close.)
 					if math.abs(t.pos.X - to.X) < reach + stepLen and math.abs(t.pos.Z - to.Z) < reach + stepLen
 						and segDist(t.pos, from, to) < reach then
-						-- Piercing shots go through, except into a Shield Knight's shield.
+						-- Piercing shots go through, except into a Shield Knight's shield. (A piercing shot bursts on
+						-- each one it goes through, once.)
 						local shielded = t.shield and stepLen > 0.001 and step.Unit:Dot(t.look) < -0.35
 						if not b.pierce or shielded then
+							bulletLook.impact(b, to)
+							if t.dummy then range.hit(t.dummy, b) end
 							removeBullet(b)
 							break
+						end
+						b.struck = b.struck or {}
+						if not b.struck[t.model] then
+							b.struck[t.model] = true
+							bulletLook.impact(b, to)
+							if t.dummy then range.hit(t.dummy, b) end
 						end
 					end
 				end

@@ -1065,6 +1065,25 @@ Shared.PARTY_SIZE = 4 -- the most players one portal takes down together (more s
 Shared.LOBBY_SPRINT = 28 -- walk speed while holding Shift in the lobby (phones always get it there)
 Shared.LOBBY_JUMP = 45 -- jumping is allowed in the lobby only
 Shared.PORTAL_RADIUS = 6.5
+-- The Firing Range, through the gate in the lobby's east fence by the Soul Forge: stand on it and you aim and shoot as
+-- in a run, at straw dummies, with any gun you own and any shot style (owned or not, to try it). It's all on your
+-- own screen: nobody else sees those shots, and the server only swaps the gun in your hand. guns: the ones that
+-- can't fire there (the server draws their shots) are left out.
+Shared.RANGE = {
+	x1 = 63, x2 = 112, z1 = 182, z2 = 218, -- the floor
+	dummies = { Vector3.new(97, 0, 190), Vector3.new(101, 0, 200), Vector3.new(97, 0, 210) },
+	hp = 40, -- a dummy's health, then it falls and stands back up
+	respawn = 1.4,
+	radius = 1.7,
+}
+function Shared.inRange(pos)
+	local r = Shared.RANGE
+	return pos.X > r.x1 and pos.X < r.x2 and pos.Z > r.z1 and pos.Z < r.z2
+end
+function Shared.rangeGun(id)
+	local a = Shared.ATTACKS[id]
+	return a ~= nil and a.gun and not a.form and not a.lob and not a.lantern and not a.crow
+end
 
 -- The daily challenge: a twist and a fixed setup that change every day (days are counted in UTC).
 Shared.TWISTS = {
@@ -1140,9 +1159,12 @@ Shared.DIFFICULTY = {
 Shared.VIP = { name = "VIP", pass = 2053631485, robux = 199, desc = "A gold VIP tag over your head and in chat, plus the Regal trail" }
 Shared.TIP = { name = "Tip jar", product = 0, pass = 2054213420, robux = 25, desc = "Just a tip to support the developer. It gives no items or perks" }
 -- Trails recolour your shots for everyone: core is a shot's bright centre, glow the rest of it, and the streak behind
--- it fades to tail.
+-- it fades to tail (and the muzzle flashes glow). A full shot style does more, all of it from the start: spiral
+-- swaps the wide streak for a thin line with two strands twisting round it, impact is what bursts where it hits,
+-- and kill what plays over an enemy you finish.
 Shared.TRAILS = {
-	{ id = "ghostfire", name = "Ghostfire", pass = 2052359478, robux = 49, desc = "Green soul-flame",
+	{ id = "ghostfire", name = "Ghostfire", pass = 2052359478, robux = 49, spiral = true, impact = "flame", kill = "ghost",
+		desc = "Soul-flame shots that burst on hit. Your kills rise as ghosts",
 		core = Color3.fromRGB(225, 255, 230), glow = Color3.fromRGB(60, 255, 120), tail = Color3.fromRGB(20, 150, 70) },
 	{ id = "bloodmoon", name = "Blood Moon", pass = 2052413480, robux = 49, desc = "Deep red, trailing dark",
 		core = Color3.fromRGB(255, 215, 205), glow = Color3.fromRGB(210, 25, 45), tail = Color3.fromRGB(80, 0, 15) },

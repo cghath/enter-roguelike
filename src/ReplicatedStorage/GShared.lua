@@ -1158,24 +1158,38 @@ Shared.DIFFICULTY = {
 -- the product wins if both are set.
 Shared.VIP = { name = "VIP", pass = 2053631485, robux = 199, desc = "A gold VIP tag over your head and in chat, plus the Regal trail" }
 Shared.TIP = { name = "Tip jar", product = 0, pass = 2054213420, robux = 25, desc = "Just a tip to support the developer. It gives no items or perks" }
--- Trails recolour your shots for everyone: core is a shot's bright centre, glow the rest of it, and the streak behind
--- it fades to tail (and the muzzle flashes glow). A full shot style does more, all of it from the start: spiral
--- swaps the wide streak for a thin line with two strands twisting round it, impact is what bursts where it hits,
--- and kill what plays over an enemy you finish.
+-- Shot styles, for your shots as everyone sees them: core is a shot's bright centre, glow the rest of it, and tail
+-- what its streak fades to. Each leaves a thin line (line studs across) with its own pattern of strands round it
+-- (r studs out, w across, life seconds long, phase radians round, rolling roll radians a second round the way it
+-- flies, or still), and its burst: a 64-frame flipbook made in Blender (art/blender/fx_trails.py, uploaded as an
+-- image) that plays where it hits, at the muzzle, big over what it finishes, and small along the way (drops: rate a
+-- second, size studs). kill adds something more over what it finishes; dark keeps it from glowing (smoke, blood).
+-- (A thin line and strands stay sharp from up where the camera is; a texture laid along a streak blurs away.)
 Shared.TRAILS = {
-	{ id = "ghostfire", name = "Ghostfire", pass = 2052359478, robux = 49, spiral = true, impact = "flame", kill = "ghost",
-		desc = "Soul-flame shots that burst on hit. Your kills rise as ghosts",
+	{ id = "ghostfire", name = "Ghostfire", pass = 2052359478, robux = 49, kill = "ghost",
+		burst = 71920849737613, line = 0.4, drops = { rate = 18, size = 1.8 },
+		strands = { { r = 1.7, roll = 55 }, { r = 1.7, roll = 55, phase = math.pi } }, desc = "Soul-flame shots that burst on hit. Your kills rise as ghosts",
 		core = Color3.fromRGB(225, 255, 230), glow = Color3.fromRGB(60, 255, 120), tail = Color3.fromRGB(20, 150, 70) },
-	{ id = "bloodmoon", name = "Blood Moon", pass = 2052413480, robux = 49, desc = "Deep red, trailing dark",
+	{ id = "bloodmoon", name = "Blood Moon", pass = 2052413480, robux = 49, desc = "Beaded blood that splashes on every hit",
+		burst = 132109101255384, line = 0.7, drops = { rate = 28, size = 1.6 }, dark = true,
 		core = Color3.fromRGB(255, 215, 205), glow = Color3.fromRGB(210, 25, 45), tail = Color3.fromRGB(80, 0, 15) },
-	{ id = "starlight", name = "Starlight", pass = 2052581521, robux = 79, desc = "White-gold, shedding sparkles", sparkle = 14,
+	{ id = "starlight", name = "Starlight", pass = 2052581521, robux = 79, desc = "A trail of stars that flares on every hit", sparkle = 10,
+		burst = 87749317709778, line = 0.3, drops = { rate = 24, size = 2.2 },
 		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(255, 225, 140), tail = Color3.fromRGB(140, 170, 255) },
-	{ id = "prism", name = "Prism", pass = 2055377414, robux = 99, desc = "Every shot a new colour of the rainbow", rainbow = true },
-	{ id = "regal", name = "Regal", vip = true, desc = "Gold and glittering", sparkle = 10,
+	{ id = "prism", name = "Prism", pass = 2055377414, robux = 99, desc = "Cut crystal in every colour, shattering on hit", rainbow = true,
+		burst = 105157343053650, line = 0.35, drops = { rate = 12, size = 1.8 },
+		strands = { { r = 0.7, w = 0.22, life = 0.35 }, { r = 0.7, w = 0.22, life = 0.35, phase = math.pi } } },
+	{ id = "regal", name = "Regal", vip = true, desc = "A golden braid that bursts into a starburst", sparkle = 8,
+		burst = 75802806405087, line = 0.35, drops = { rate = 10, size = 1.8 },
+		strands = { { r = 1.4, roll = 40, w = 0.24 }, { r = 1.4, roll = 40, w = 0.24, phase = math.pi * 2 / 3 }, { r = 1.4, roll = 40, w = 0.24, phase = math.pi * 4 / 3 } },
 		core = Color3.fromRGB(255, 250, 225), glow = Color3.fromRGB(255, 195, 50), tail = Color3.fromRGB(190, 110, 10) },
-	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Beat the Keeper unscathed", desc = "Silver-white",
+	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Beat the Keeper unscathed", desc = "Speed lines, and a shockwave on every hit",
+		burst = 103503514883913, line = 0.5, drops = { rate = 10, size = 2 },
+		strands = { { r = 1, w = 0.18, life = 0.22 }, { r = 1, w = 0.18, life = 0.22, phase = math.pi } },
 		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(200, 230, 255), tail = Color3.fromRGB(110, 150, 255) },
-	{ id = "nightmare", name = "Nightmare", earn = "beat_nightmare", how = "Conquer Nightmare", desc = "Crimson and black",
+	{ id = "nightmare", name = "Nightmare", earn = "beat_nightmare", how = "Conquer Nightmare", desc = "Coiling smoke. Watch for the eyes",
+		burst = 105318391941927, line = 0.5, drops = { rate = 22, size = 2.6 }, dark = true,
+		strands = { { r = 2.2, roll = 18, w = 0.35, life = 0.5 } },
 		core = Color3.fromRGB(255, 130, 150), glow = Color3.fromRGB(150, 0, 40), tail = Color3.fromRGB(25, 0, 10) },
 }
 -- Possession effects play when you take a body, over the usual purple ring. icon is the Style panel's picture.

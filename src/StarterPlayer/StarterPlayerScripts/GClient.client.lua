@@ -907,6 +907,25 @@ function bulletLook.build(style, s)
 		e.SpreadAngle = Vector2.new(180, 180)
 		e.Parent = root
 	end
+	if style.drops then
+		-- A shot style's burst in miniature, left behind along the way (and staying where it was left).
+		local d = style.drops
+		local e = Instance.new("ParticleEmitter")
+		e.Name = "Drops"
+		e.Texture = "rbxassetid://" .. d.burst
+		e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+		e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+		e.Color = ColorSequence.new(d.glow, d.tail)
+		e.LightEmission = d.dark and 0.55 or 1 -- (dark smoke and blood would vanish on a dark floor)
+		e.LightInfluence = 0
+		e.Size = NumberSequence.new(d.size)
+		e.Lifetime = NumberRange.new(0.45)
+		e.Rate = d.rate
+		e:SetAttribute("Rate", d.rate) -- (the full rate; perf trims it)
+		e.Speed = NumberRange.new(0)
+		e.Rotation = NumberRange.new(0, 360)
+		e.Parent = root
+	end
 	local trail = style.trail and bulletLook.ribbon(root, style.trail, s)
 	root.Parent = bulletFolder
 	return root, trail
@@ -935,7 +954,7 @@ function bulletLook.give(b, style)
 	-- (Trimmed to the effects level: fewer sparkles, and no halo round a trail shot below the top level.)
 	for _, e in ipairs(root:GetChildren()) do
 		if e:IsA("ParticleEmitter") then
-			e.Rate = perf.n(e:GetAttribute("Rate") or e.Rate, 0.35, 0)
+			e.Rate = perf.n(e:GetAttribute("Rate") or e.Rate, 0.35, e.Name == "Drops" and 0.3 or 0)
 			e.Enabled = e.Rate > 0
 		end
 	end
@@ -1099,20 +1118,23 @@ function bulletLook.skin(style, c)
 	-- halo and fewer sparkles.)
 	local t = style.trail
 	skin.trail = { w = style.skinW or math.max(t and t.w or 0, style.r * 2.2) * 1.2, life = 0.32, z = t and t.z, fade = 0, core:Lerp(glow, 0.35), tail }
-	-- (About 2.6 studs across however big the look is drawn, so a big look like the censer's doesn't get a huge one.)
 	local show = style.show or bulletLook.SHOW
-	if c.spiral then
-		-- A spiral style: a thin bright line, and two strands twisting round it (from up where the camera is, a
-		-- braid). Sizes in studs, however big the look is drawn.
-		skin.trail = { w = 0.45 / show, life = 0.4, z = t and t.z, fade = 0, core, glow }
-		for k, side in ipairs({ 1, -1 }) do
-			table.insert(skin.bits, { "ball", Vector3.one * 0.32 / show, k == 1 and core or glow, 0, CFrame.new(side * 1.7 / show, 0, 0), roll = 55,
-				strand = { w = 0.3 / show, life = 0.45, fade = 0, k == 1 and core or glow, k == 1 and glow or tail } })
+	if c.burst then
+		-- A shot style: a thin bright line, its strands round it (each a bit with a streak of its own, rolling round
+		-- the way it flies or not), and its burst in miniature left along the way. Sizes in studs, however big the
+		-- look is drawn. No halo.
+		skin.trail = { w = (c.line or 0.4) / show, life = 0.4, z = t and t.z, fade = 0, core, glow }
+		for k, sd in ipairs(c.strands or {}) do
+			local from, to = k % 2 == 1 and core or glow, k % 2 == 1 and glow or tail
+			table.insert(skin.bits, { "ball", Vector3.one * 0.3 / show, from, 0, CFrame.Angles(0, 0, sd.phase or 0) * CFrame.new(sd.r / show, 0, 0), roll = sd.roll,
+				strand = { w = (sd.w or 0.3) / show, life = sd.life or 0.45, fade = 0, from, to } })
 		end
+		skin.drops = c.drops and { burst = c.burst, rate = c.drops.rate, size = c.drops.size, dark = c.dark, glow = glow, tail = tail }
 	elseif not style.skinW then
+		-- (About 2.6 studs across however big the look is drawn, so a big look like the censer's doesn't get a huge one.)
 		table.insert(skin.bits, { "ball", Vector3.one * 2.6 / show, glow, 0.8, name = "Halo" })
 	end
-	skin.sparkle = { color = glow, rate = (c.sparkle or (c.spiral and 6 or 18)) * (style.skinW and 0.35 or 1) }
+	skin.sparkle = { color = glow, rate = (c.sparkle or (c.burst and 6 or 18)) * (style.skinW and 0.35 or 1) }
 	skin.glow = glow -- (what its hits and muzzle flashes burst in)
 	bulletLook.skins[key] = skin
 	return skin
@@ -1289,25 +1311,25 @@ local function burst(pos, color, count, size)
 	end
 end
 
--- A puff of particles at pos: sparks flying out, or a burst of flame that rises. One emitter per kind and colour,
--- kept and moved to each puff (a colour change would recolour the puffs still in the air).
+-- A puff of particles at pos: sparks flying out ("spark"), or a shot style's burst ("burst", c: the style, its
+-- 64-frame flipbook played once, size studs across). One emitter per kind, colour and size, kept and moved to each
+-- puff (a change would change the puffs still in the air).
 bulletLook.puffs = {}
-function bulletLook.puff(pos, color, n, kind)
+function bulletLook.puff(pos, color, n, kind, c, size)
 	if n < 1 then return end
-	local key = kind .. color:ToHex()
+	local key = kind .. color:ToHex() .. (c and c.id or "") .. (size or "")
 	local e = bulletLook.puffs[key]
 	if not e then
 		local holder = make("Part", { Name = "Puff", Size = Vector3.one * 0.2, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
-		e = make("ParticleEmitter", { Rate = 0, Color = ColorSequence.new(color), LightEmission = kind == "flame" and 0.55 or 1, LightInfluence = 0, SpreadAngle = Vector2.new(180, 180), Rotation = NumberRange.new(0, 360) }, holder)
-		if kind == "flame" then
-			e.Texture = "rbxasset://textures/particles/fire_main.dds"
-			e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.6), NumberSequenceKeypoint.new(0.3, 3.4), NumberSequenceKeypoint.new(1, 0) })
-			e.Transparency = NumberSequence.new(0.1, 1)
-			e.Lifetime = NumberRange.new(0.35, 0.65)
-			e.Speed = NumberRange.new(6, 13)
-			e.Drag = 4
-			e.Acceleration = Vector3.new(0, 14, 0)
-			e.RotSpeed = NumberRange.new(-150, 150)
+		e = make("ParticleEmitter", { Rate = 0, Color = ColorSequence.new(color), LightEmission = 1, LightInfluence = 0, SpreadAngle = Vector2.new(180, 180), Rotation = NumberRange.new(0, 360) }, holder)
+		if kind == "burst" then
+			e.Texture = "rbxassetid://" .. c.burst
+			e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+			e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+			e.Size = NumberSequence.new(size)
+			e.Lifetime = NumberRange.new(0.5)
+			e.Speed = NumberRange.new(0)
+			e.LightEmission = c.dark and 0.55 or 1
 		else
 			e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 			e.Size = NumberSequence.new(1.3, 0)
@@ -1336,10 +1358,7 @@ function bulletLook.impact(b, pos)
 		task.delay(0.11, function() flash:Destroy() end)
 	end
 	local c = b.cos
-	if c and c.impact == "flame" then
-		bulletLook.puff(at, color, perf.n(mine and 9 or 4, 0.6, 0.3), "flame")
-		if mine and perf.level >= 2 and not prefs.calm then ring(at, 4.5, color, 0.25) end
-	end
+	if c and c.burst and (mine or perf.level >= 2) then bulletLook.puff(at, color, 1, "burst", c, mine and 5 or 3.5) end
 end
 
 -- A crackling bolt of lightning from a to b (the Storm Coil's arcs, sparks on what it stuns, its muzzle): a jagged
@@ -1477,16 +1496,20 @@ function cosmetic.possess(id, pos)
 		ring(base, 9, Color3.fromRGB(255, 150, 50), 0.45)
 	end
 end
--- A shot style's kill (Shared.TRAILS kill), over an enemy (or a range dummy) its shot finished.
+-- A shot style's kill, over an enemy (or a range dummy) its shot finished: its burst, big, and its kill if it has
+-- one (Shared.TRAILS).
 function cosmetic.kill(c, pos)
 	local base = Vector3.new(pos.X, Y, pos.Z)
+	local glow = c.glow or Color3.fromHSV(bulletLook.hue / 8, 0.9, 1)
+	if c.burst then
+		bulletLook.puff(base, glow, 1, "burst", c, 13)
+		ring(base, 9, glow, 0.55)
+	end
 	if c.kill == "ghost" then
 		-- Soul-flame bursts where it stood and a ghost rises out of it, swaying and wailing, its face turned up to
 		-- the camera, and fades.
 		-- (Drawn big, like the bullet looks, to read from up where the camera is.)
-		local glow, k = c.glow, 1.9
-		bulletLook.puff(base, glow, perf.n(22, 0.6, 0.3), "flame")
-		ring(base, 9, glow, 0.55)
+		local k = 1.9
 		local flash = cosmetic.bit(Vector3.one * 3, CFrame.new(base), WHITE, Enum.PartType.Ball)
 		cosmetic.fade(flash, 0.2, { Size = Vector3.one * 8 })
 		local head = cosmetic.bit(Vector3.one * 2.1 * k, CFrame.new(base), glow, Enum.PartType.Ball)
@@ -1979,7 +2002,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		-- (e: who shot it dead, for their shot style's kill.)
 		local killer = e and Players:GetPlayerByUserId(e)
 		local style = killer and range.styleOf(killer)
-		if style and style.kill then cosmetic.kill(style, a) end
+		if style and style.burst then cosmetic.kill(style, a) end
 	elseif kind == "weak" then
 		playSound("weak")
 	elseif kind == "windup" then
@@ -2988,7 +3011,7 @@ function gunFx.shot(p, attack, charge)
 		Shape = Enum.PartType.Ball, Size = Vector3.one * size, CFrame = CFrame.new(part.Position + forward * (gunFx.reach(part) + size / 3)),
 		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = glow or attack.color, Transparency = 0.1,
 	}, fxFolder)
-	if style and style.impact == "flame" then bulletLook.puff(flash.Position, glow, perf.n(p == player and 4 or 2, 0.6, 0), "flame") end
+	if style and style.burst and (p == player or perf.level >= 2) then bulletLook.puff(flash.Position, glow, 1, "burst", style, 2.6) end
 	TweenService:Create(flash, TweenInfo.new(0.09), { Size = Vector3.one * size * 1.8, Transparency = 1 }):Play()
 	task.delay(0.1, function() flash:Destroy() end)
 	if attack.chain then
@@ -4758,7 +4781,7 @@ function range.hit(m, b)
 	local pos = m.PrimaryPart.Position
 	burst(Vector3.new(pos.X, Y, pos.Z), Color3.fromRGB(214, 184, 112), 10, 0.5)
 	playSound("edie")
-	if b.cos and b.cos.kill then cosmetic.kill(b.cos, pos) end
+	if b.cos and b.cos.burst then cosmetic.kill(b.cos, pos) end
 	for _, p in ipairs(m:GetDescendants()) do
 		if p:IsA("BasePart") and p.Name ~= "Stand" then p.LocalTransparencyModifier = 1 end
 	end

@@ -1,7 +1,8 @@
 # Textures for the shot styles (Shared.TRAILS), drawn with Blender's shader nodes: for each style a ribbon that
 # tiles along a trail (1024x256) and a 64-frame burst for its hits and kills (an 8x8 flipbook, 1024x1024, in
 # Roblox's order: left to right, top to bottom). Both are white on transparent with the brightness in grey, so the
-# game tints them with the style's colours. Then preview.png: each style's ribbon and four of its frames, tinted.
+# game tints them with the style's colours. Drawn bold: from the game's camera a ribbon is only some 30 pixels
+# across, so nothing in one is thinner than about a tenth of its height. Then preview.png: each style's ribbon and four of its frames, tinted.
 #   blender -b --factory-startup -P fx_trails.py -- <out folder> [style ...]
 import math
 import os
@@ -190,7 +191,7 @@ def sprite_mat(kind):
         r = g.pw(g.add(g.mul(px, px), g.mul(py, py)), 0.5)
         if kind == "star":
             ax, ay = g.ab(px), g.ab(py)
-            shape = g.mx(g.ramp(r, 0, 0.3, 1, 0), g.mul(g.ramp(ay, 0, 0.07, 1, 0), g.ramp(ax, 0, 1, 1, 0)), g.mul(g.ramp(ax, 0, 0.07, 1, 0), g.ramp(ay, 0, 1, 1, 0)))
+            shape = g.mx(g.ramp(r, 0, 0.36, 1, 0), g.mul(g.ramp(ay, 0, 0.13, 1, 0), g.ramp(ax, 0, 1, 1, 0)), g.mul(g.ramp(ax, 0, 0.13, 1, 0), g.ramp(ay, 0, 1, 1, 0)))
         else:
             shape = g.ramp(r, 0.15, 1, 1, 0)
         b = g.attr("b")
@@ -233,9 +234,9 @@ class Ghostfire:
         wob = g.noise(g.vec(x, y, 0), 1.6, 3, 0.5, 0.3)
         y0 = g.add(0.5, g.mul(g.sub(wob, 0.5), 0.35))
         dy = g.ab(g.sub(v, y0))
-        width = g.add(0.05, g.mul(g.noise(g.vec(x, y, 0), 2.2, 2, 0.5, 1.7), 0.16))
+        width = g.add(0.11, g.mul(g.noise(g.vec(x, y, 0), 2.2, 2, 0.5, 1.7), 0.18))
         core = g.ramp(dy, 0, width, 1, 0)
-        lick = g.noise(tiled(g, u, v, 0.8, 11), 2.0, 8, 0.6, 4.2, 0.3)
+        lick = g.noise(tiled(g, u, v, 0.55, 5), 2.0, 4, 0.5, 4.2, 0.3)
         licks = g.mul(g.ramp(lick, 0.46, 0.66, 0, 1), g.ramp(dy, 0.02, 0.42, 1, 0))
         g.out(g.mx(core, licks), g.ramp(dy, 0, 0.3, 1, 0.55))
 
@@ -254,8 +255,8 @@ class Ghostfire:
 
     @staticmethod
     def sprites_ribbon(add, rng):
-        for _ in range(26):  # embers drifting off the flame
-            add("dot", rng.uniform(-2, 2), rng.gauss(0, 0.16), rng.uniform(0.02, 0.045), rng.uniform(0.5, 1))
+        for _ in range(12):  # embers drifting off the flame
+            add("dot", rng.uniform(-2, 2), rng.gauss(0, 0.2), rng.uniform(0.08, 0.13), rng.uniform(0.6, 1))
 
     @staticmethod
     def sprites_burst(add, rng, t):
@@ -271,21 +272,21 @@ class BloodMoon:
         u, v = g.uv()
         x, y, _ = ring(g, u, 1.0)
         n = g.noise(g.vec(x, y, 0), 2.0, 3, 0.5, 2.0)
-        core = g.ramp(across(g, v), 0, g.add(0.07, g.mul(n, 0.07)), 1, 0)
+        core = g.ramp(across(g, v), 0, g.add(0.12, g.mul(n, 0.08)), 1, 0)
         bx, by, _ = ring(g, u, 1.8)
         d, _ = g.cells(g.vec(bx, by, g.mul(g.sub(v, 0.5), 1.2)), 2.0, w=0.7)
         beads = g.mul(g.ramp(d, 0.07, 0.2, 1, 0), g.ramp(across(g, v), 0, 0.3, 1, 0))
-        dx, dyy, _ = ring(g, u, 3.0)
+        dx, dyy, _ = ring(g, u, 1.4)
         drip = g.noise(g.vec(dx, dyy, g.mul(v, 0.5)), 4.0, 2, 0.4, 5.0)
-        drips = g.mul(g.mul(g.ramp(drip, 0.6, 0.72, 0, 1), g.ramp(v, 0.1, 0.5, 0, 1)), g.ramp(v, 0.5, 0.62, 1, 0))
+        drips = g.mul(g.mul(g.ramp(drip, 0.56, 0.66, 0, 1), g.ramp(v, 0.1, 0.5, 0, 1)), g.ramp(v, 0.5, 0.62, 1, 0))
         g.out(g.mx(core, beads, g.mul(drips, 0.8)), g.ramp(v, 0.4, 0.5, 1, 0.7))
 
     @staticmethod
     def sprites_ribbon(add, rng):
-        for _ in range(16):  # beads of blood along the core
-            add("dot", rng.uniform(-2, 2), rng.gauss(0, 0.035), rng.uniform(0.06, 0.12), 0.95)
-        for _ in range(12):  # drops falling from it
-            add("dot", rng.uniform(-2, 2), -rng.uniform(0.14, 0.38), rng.uniform(0.025, 0.04), 0.85, math.pi / 2, 2.2)
+        for _ in range(9):  # beads of blood along the core
+            add("dot", rng.uniform(-2, 2), rng.gauss(0, 0.03), rng.uniform(0.2, 0.32), 0.95)
+        for _ in range(7):  # drops falling from it
+            add("dot", rng.uniform(-2, 2), -rng.uniform(0.2, 0.36), rng.uniform(0.09, 0.12), 0.9, math.pi / 2, 1.8)
 
     @staticmethod
     def burst(g):
@@ -314,7 +315,7 @@ class Starlight:
     def ribbon(g):
         u, v = g.uv()
         band = g.ramp(across(g, v), 0, 0.2, 0.4, 0)
-        thread = g.ramp(across(g, v), 0, 0.02, 1, 0)
+        thread = g.ramp(across(g, v), 0, 0.06, 1, 0)
         d, rnd = g.cells(tiled(g, u, v, 2.2, 2), 3.0, w=1.3)
         size = g.add(0.025, g.mul(rnd, 0.06))
         stars = g.mul(g.ramp(d, 0, size, 1, 0), g.ramp(across(g, v), 0.2, 0.45, 1, 0))
@@ -322,8 +323,8 @@ class Starlight:
 
     @staticmethod
     def sprites_ribbon(add, rng):
-        for _ in range(46):  # stars of every size, most near the thread
-            size = math.exp(rng.uniform(math.log(0.03), math.log(0.16)))
+        for _ in range(16):  # stars of every size, most near the thread
+            size = math.exp(rng.uniform(math.log(0.16), math.log(0.42)))
             add("star", rng.uniform(-2, 2), max(-0.42, min(0.42, rng.gauss(0, 0.15))), size, rng.uniform(0.55, 1), rng.choice((0, math.pi / 4)))
 
     @staticmethod
@@ -353,11 +354,11 @@ class Prism:
     @staticmethod
     def ribbon(g):
         u, v = g.uv()
-        d, rnd = g.cells(tiled(g, u, v, 1.6, 2.2), 2.5, "DISTANCE_TO_EDGE", w=0.9)
-        edges = g.ramp(d, 0, 0.05, 1, 0)
+        d, rnd = g.cells(tiled(g, u, v, 0.9, 1.3), 2.0, "DISTANCE_TO_EDGE", w=0.9)
+        edges = g.ramp(d, 0, 0.1, 1, 0)
         face = g.mul(g.add(0.15, g.mul(rnd if rnd is not None else 0.5, 0.25)), 1.0)
         env = g.ramp(across(g, v), 0.2, 0.45, 1, 0)
-        line = g.ramp(across(g, v), 0, 0.025, 1, 0)
+        line = g.ramp(across(g, v), 0, 0.06, 1, 0)
         g.out(g.mx(g.mul(g.mx(edges, face), env), line), g.mx(edges, 0.55))
 
     @staticmethod
@@ -386,9 +387,9 @@ class Regal:
     @staticmethod
     def ribbon(g):
         u, v = g.uv()
-        wave = g.sin(g.mul(u, 2 * math.pi * 4))
+        wave = g.sin(g.mul(u, 2 * math.pi * 2))
         c1, c2 = g.add(0.5, g.mul(wave, 0.22)), g.sub(0.5, g.mul(wave, 0.22))
-        threads = g.mx(g.ramp(g.ab(g.sub(v, c1)), 0, 0.028, 1, 0), g.ramp(g.ab(g.sub(v, c2)), 0, 0.028, 1, 0))
+        threads = g.mx(g.ramp(g.ab(g.sub(v, c1)), 0, 0.07, 1, 0), g.ramp(g.ab(g.sub(v, c2)), 0, 0.07, 1, 0))
         band = g.ramp(across(g, v), 0, 0.25, 0.3, 0)
         d, rnd = g.cells(tiled(g, u, v, 3.0, 3), 2.0, w=2.1)
         glints = g.mul(g.ramp(d, 0, g.add(0.02, g.mul(rnd, 0.04)), 1, 0), g.ramp(across(g, v), 0.2, 0.4, 1, 0))
@@ -396,10 +397,10 @@ class Regal:
 
     @staticmethod
     def sprites_ribbon(add, rng):
-        for k in range(9):  # a jewel where the threads cross
-            add("star", -2 + k * 0.5, 0, 0.13, 1, math.pi / 4)
-        for _ in range(18):
-            add("star", rng.uniform(-2, 2), rng.gauss(0, 0.14), rng.uniform(0.03, 0.06), rng.uniform(0.6, 1))
+        for k in range(5):  # a jewel where the threads cross
+            add("star", -2 + k * 1.0, 0, 0.36, 1, math.pi / 4)
+        for _ in range(7):
+            add("star", rng.uniform(-2, 2), rng.gauss(0, 0.16), rng.uniform(0.14, 0.2), rng.uniform(0.7, 1))
 
     @staticmethod
     def burst(g):
@@ -427,9 +428,9 @@ class Untouchable:
     @staticmethod
     def ribbon(g):
         u, v = g.uv()
-        lines = [g.ramp(across(g, v), 0, 0.03, 1, 0)]
-        for i, (y, th) in enumerate(((0.36, 0.012), (0.64, 0.012), (0.25, 0.008), (0.75, 0.008), (0.44, 0.006), (0.56, 0.006))):
-            x, yy, _ = ring(g, u, 1.6)
+        lines = [g.ramp(across(g, v), 0, 0.08, 1, 0)]
+        for i, (y, th) in enumerate(((0.3, 0.045), (0.7, 0.045), (0.14, 0.035), (0.86, 0.035))):
+            x, yy, _ = ring(g, u, 0.9)
             gate = g.ramp(g.noise(g.vec(x, yy, i * 3.1), 2.5, 1, 0.5, i * 0.7), 0.47, 0.53, 0, 1)
             lines.append(g.mul(g.ramp(g.ab(g.sub(v, y)), 0, th, 1, 0), gate))
         g.out(g.mx(*lines), 1.0)
@@ -452,7 +453,7 @@ class Nightmare:
     @staticmethod
     def ribbon(g):
         u, v = g.uv()
-        n = g.noise(tiled(g, u, v, 1.3, 2.5), 2.0, 10, 0.7, 0.6, 0.8)
+        n = g.noise(tiled(g, u, v, 0.7, 1.5), 2.0, 5, 0.6, 0.6, 0.8)
         band = g.ramp(g.add(across(g, v), g.mul(g.sub(n, 0.5), 0.4)), 0, 0.3, 1, 0)
         wisps = g.mul(g.ramp(n, 0.55, 0.7, 0, 1), g.ramp(across(g, v), 0, 0.48, 1, 0))
         g.out(g.mx(g.mul(band, g.ramp(n, 0.3, 0.7, 0.4, 1)), wisps), g.ramp(n, 0.3, 0.8, 0.3, 1))

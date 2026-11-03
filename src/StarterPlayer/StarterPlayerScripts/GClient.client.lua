@@ -1401,34 +1401,51 @@ end
 
 -- The Heartbeat Revolver's heart monitor (Shared.RAD.ecg): its shots lay a trace behind them, one beat at a time,
 -- end to end. With no streak it's a weak flutter; each beat in a row makes the pulse stronger, the beats longer and
--- the trace hotter, from a dark red to white-hot pink. One emitter per streak level, each beat a particle turned to
--- the way the shot flies (the camera looks straight down the screen, so screen and world turn alike).
-bulletLook.ecgs = {}
+-- the trace hotter, from a dark red to white-hot pink. Each beat is the picture laid flat in the world along the way
+-- the shot flies (on the top of a thin hidden part, unlit), so beats join end to end whichever way the shot goes and
+-- however the camera is turned (a camera-facing particle only lined up when the camera looked straight down).
+bulletLook.ecgPool, bulletLook.ecgLive = {}, {}
 function bulletLook.ecg(b, pos)
 	local level = math.min(b.ecg, Shared.RAD.max)
 	local len = 3.2 + level * 0.65
 	b.ecgFrom = b.ecgFrom or pos
 	if ((pos - b.ecgFrom) * flat).Magnitude < len then return end
-	local e = bulletLook.ecgs[level]
-	if not e then
-		local k = level / Shared.RAD.max
-		local color = k < 0.5 and Color3.fromRGB(150, 10, 35):Lerp(Color3.fromRGB(255, 45, 85), k * 2) or Color3.fromRGB(255, 45, 85):Lerp(Color3.fromRGB(255, 210, 230), k * 2 - 1)
-		local list = Shared.RAD.ecg
-		local strength = level == 0 and 1 or level == 1 and 2 or level <= 3 and 3 or level <= 6 and 4 or 5
-		local holder = make("Part", { Name = "Ecg", Size = Vector3.one * 0.2, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
-		e = make("ParticleEmitter", { Texture = "rbxassetid://" .. list[math.min(strength, #list)], Rate = 0, Color = ColorSequence.new(color), LightEmission = 1, LightInfluence = 0,
-			Size = NumberSequence.new(len), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.6, 0.15), NumberSequenceKeypoint.new(1, 1) }),
-			Lifetime = NumberRange.new(0.35 + level * 0.04), Speed = NumberRange.new(0) }, holder)
-		bulletLook.ecgs[level] = e
-	end
+	local k = level / Shared.RAD.max
+	local color = k < 0.5 and Color3.fromRGB(150, 10, 35):Lerp(Color3.fromRGB(255, 45, 85), k * 2) or Color3.fromRGB(255, 45, 85):Lerp(Color3.fromRGB(255, 210, 230), k * 2 - 1)
+	local list = Shared.RAD.ecg
+	local strength = level == 0 and 1 or level == 1 and 2 or level <= 3 and 3 or level <= 6 and 4 or 5
 	local dir = ((pos - b.ecgFrom) * flat).Unit
-	e.Rotation = NumberRange.new(math.deg(math.atan2(dir.Z, dir.X)))
 	while ((pos - b.ecgFrom) * flat).Magnitude >= len do
-		e.Parent.CFrame = CFrame.new(b.ecgFrom + dir * len / 2)
-		e:Emit(1)
+		local beat = table.remove(bulletLook.ecgPool)
+		if not beat then
+			local part = make("Part", { Name = "Ecg", Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+			local surface = make("SurfaceGui", { Face = Enum.NormalId.Top, SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, CanvasSize = Vector2.new(256, 256), LightInfluence = 0, Brightness = 1.6 }, part)
+			beat = { part = part, gui = surface, image = make("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, surface) }
+		end
+		beat.part.Size = Vector3.new(len, 0.05, len)
+		beat.part.CFrame = CFrame.lookAt(b.ecgFrom + dir * len / 2, b.ecgFrom + dir * len) -- (a top face's picture runs along the part's length)
+		beat.image.Image = "rbxassetid://" .. list[math.min(strength, #list)]
+		beat.image.ImageColor3, beat.image.ImageTransparency = color, 0
+		beat.gui.Enabled = true
+		beat.born, beat.life = os.clock(), 0.35 + level * 0.04
+		table.insert(bulletLook.ecgLive, beat)
 		b.ecgFrom += dir * len
 	end
 end
+-- (Every frame: each beat holds, then fades out over its life, and goes back to the pool.)
+RunService.RenderStepped:Connect(function()
+	local live = bulletLook.ecgLive
+	for i = #live, 1, -1 do
+		local beat = live[i]
+		local t = (os.clock() - beat.born) / beat.life
+		if t >= 1 then
+			beat.gui.Enabled = false
+			table.insert(bulletLook.ecgPool, table.remove(live, i))
+		else
+			beat.image.ImageTransparency = t < 0.6 and t * 0.25 or 0.15 + (t - 0.6) / 0.4 * 0.85
+		end
+	end
+end)
 
 -- Where a player's shot hits something (an enemy, a dummy, a wall): every shot sparks in its colour (yours with a
 -- quick flash too), and a shot style bursts as it says (Shared.TRAILS impact). Teammates' are smaller.

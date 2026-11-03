@@ -1400,18 +1400,18 @@ function bulletLook.puff(pos, color, n, kind, c, size)
 end
 
 -- The Heartbeat Revolver's heart monitor (Shared.RAD.ecg): its shots lay a trace behind them, one beat at a time,
--- end to end. With no streak it's a weak flutter; each beat in a row makes the pulse stronger, the beats longer and
--- the trace hotter, from a dark red to white-hot pink. Each beat is the picture laid flat in the world along the way
+-- end to end. With no streak it's a small, plain beat (still easy to see); each beat in a row makes the pulse stronger, the beats longer and
+-- the trace hotter, from a bright red to white-hot pink. Each beat is the picture laid flat in the world along the way
 -- the shot flies (on the top of a thin hidden part, unlit), so beats join end to end whichever way the shot goes and
 -- however the camera is turned (a camera-facing particle only lined up when the camera looked straight down).
 bulletLook.ecgPool, bulletLook.ecgLive = {}, {}
 function bulletLook.ecg(b, pos)
 	local level = math.min(b.ecg, Shared.RAD.max)
-	local len = 3.2 + level * 0.65
+	local len = 5 + level * 0.5
 	b.ecgFrom = b.ecgFrom or pos
 	if ((pos - b.ecgFrom) * flat).Magnitude < len then return end
 	local k = level / Shared.RAD.max
-	local color = k < 0.5 and Color3.fromRGB(150, 10, 35):Lerp(Color3.fromRGB(255, 45, 85), k * 2) or Color3.fromRGB(255, 45, 85):Lerp(Color3.fromRGB(255, 210, 230), k * 2 - 1)
+	local color = k < 0.5 and Color3.fromRGB(255, 60, 90):Lerp(Color3.fromRGB(255, 45, 85), k * 2) or Color3.fromRGB(255, 45, 85):Lerp(Color3.fromRGB(255, 210, 230), k * 2 - 1)
 	local list = Shared.RAD.ecg
 	local strength = level == 0 and 1 or level == 1 and 2 or level <= 3 and 3 or level <= 6 and 4 or 5
 	local dir = ((pos - b.ecgFrom) * flat).Unit
@@ -1419,7 +1419,7 @@ function bulletLook.ecg(b, pos)
 		local beat = table.remove(bulletLook.ecgPool)
 		if not beat then
 			local part = make("Part", { Name = "Ecg", Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
-			local surface = make("SurfaceGui", { Face = Enum.NormalId.Top, SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, CanvasSize = Vector2.new(256, 256), LightInfluence = 0, Brightness = 1.6 }, part)
+			local surface = make("SurfaceGui", { Face = Enum.NormalId.Top, SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, CanvasSize = Vector2.new(256, 256), LightInfluence = 0, Brightness = 2.2 }, part)
 			beat = { part = part, gui = surface, image = make("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, surface) }
 		end
 		beat.part.Size = Vector3.new(len, 0.05, len)
@@ -1427,7 +1427,7 @@ function bulletLook.ecg(b, pos)
 		beat.image.Image = "rbxassetid://" .. list[math.min(strength, #list)]
 		beat.image.ImageColor3, beat.image.ImageTransparency = color, 0
 		beat.gui.Enabled = true
-		beat.born, beat.life = os.clock(), 0.35 + level * 0.04
+		beat.born, beat.life = os.clock(), 0.5 + level * 0.03
 		table.insert(bulletLook.ecgLive, beat)
 		b.ecgFrom += dir * len
 	end

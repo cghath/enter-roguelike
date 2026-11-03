@@ -186,6 +186,17 @@ task.spawn(function()
 		sound.SoundId = "rbxassetid://" .. s.id
 		table.insert(list, sound)
 	end
+	-- (And the shot styles' bursts and the heart monitor's traces: a particle image is only fetched the first time
+	-- one's shown, so the first beats of a streak would draw nothing.)
+	local images = table.clone(Shared.RAD.ecg)
+	for _, c in ipairs(Shared.TRAILS) do
+		if c.burst then table.insert(images, c.burst) end
+	end
+	for _, id in ipairs(images) do
+		local decal = Instance.new("Decal")
+		decal.Texture = "rbxassetid://" .. id
+		table.insert(list, decal)
+	end
 	pcall(function() ContentProvider:PreloadAsync(list) end)
 end)
 local function playSound(name, speed)
@@ -1071,6 +1082,7 @@ function bulletLook.place(b, x, z, now)
 	if bulletLook.movers[b.part] then
 		bulletLook.animate(b.part, style.flap and math.sin(now * style.flap[1] + b.phase) * style.flap[2] or 0, now + b.phase)
 	end
+	if b.ecg then bulletLook.ecg(b, Vector3.new(x, Y, z)) end
 	return cf
 end
 
@@ -1168,6 +1180,7 @@ local function addBullet(b)
 		if style.charged and b.radius >= style.r * 1.8 then style = style.charged end
 		local level = style.cool and b.owner and b.owner:GetAttribute("RadLevel") or 0
 		if level >= 4 then style = level >= 8 and style.cool.hot or style.cool end
+		if b.kind == "rad" then b.ecg = level end -- (a heart monitor's trace behind it, see bulletLook.ecg)
 		-- The shooter's trail, on gun shots (not a possessed body's, and never the Crow Caller's birds).
 		-- A gun shot starts level with the shooter's gun and drops to the bullets' height in its first moment.
 		local held = b.owner and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and b.owner.Character and b.owner.Character:FindFirstChild("HeldGun")
@@ -1341,6 +1354,37 @@ function bulletLook.puff(pos, color, n, kind, c, size)
 	end
 	e.Parent.CFrame = CFrame.new(pos)
 	e:Emit(n)
+end
+
+-- The Heartbeat Revolver's heart monitor (Shared.RAD.ecg): its shots lay a trace behind them, one beat at a time,
+-- end to end. With no streak it's a weak flutter; each beat in a row makes the pulse stronger, the beats longer and
+-- the trace hotter, from a dark red to white-hot pink. One emitter per streak level, each beat a particle turned to
+-- the way the shot flies (the camera looks straight down the screen, so screen and world turn alike).
+bulletLook.ecgs = {}
+function bulletLook.ecg(b, pos)
+	local level = math.min(b.ecg, Shared.RAD.max)
+	local len = 3.2 + level * 0.65
+	b.ecgFrom = b.ecgFrom or pos
+	if ((pos - b.ecgFrom) * flat).Magnitude < len then return end
+	local e = bulletLook.ecgs[level]
+	if not e then
+		local k = level / Shared.RAD.max
+		local color = k < 0.5 and Color3.fromRGB(150, 10, 35):Lerp(Color3.fromRGB(255, 45, 85), k * 2) or Color3.fromRGB(255, 45, 85):Lerp(Color3.fromRGB(255, 210, 230), k * 2 - 1)
+		local list = Shared.RAD.ecg
+		local strength = level == 0 and 1 or level == 1 and 2 or level <= 3 and 3 or level <= 6 and 4 or 5
+		local holder = make("Part", { Name = "Ecg", Size = Vector3.one * 0.2, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		e = make("ParticleEmitter", { Texture = "rbxassetid://" .. list[math.min(strength, #list)], Rate = 0, Color = ColorSequence.new(color), LightEmission = 1, LightInfluence = 0,
+			Size = NumberSequence.new(len), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.6, 0.15), NumberSequenceKeypoint.new(1, 1) }),
+			Lifetime = NumberRange.new(0.35 + level * 0.04), Speed = NumberRange.new(0) }, holder)
+		bulletLook.ecgs[level] = e
+	end
+	local dir = ((pos - b.ecgFrom) * flat).Unit
+	e.Rotation = NumberRange.new(math.deg(math.atan2(dir.Z, dir.X)))
+	while ((pos - b.ecgFrom) * flat).Magnitude >= len do
+		e.Parent.CFrame = CFrame.new(b.ecgFrom + dir * len / 2)
+		e:Emit(1)
+		b.ecgFrom += dir * len
+	end
 end
 
 -- Where a player's shot hits something (an enemy, a dummy, a wall): every shot sparks in its colour (yours with a
@@ -2876,6 +2920,7 @@ function ammo.check()
 	if ammo.reloadEnd and os.clock() >= ammo.reloadEnd then
 		ammo.count, ammo.reloadEnd = clip or 0, nil
 		playSound("ehit", 2.2)
+		if range.on and attack.active then player:SetAttribute("RadLevel", nil) end -- (it reloaded by itself: the streak's over)
 	end
 	return attack, clip
 end
@@ -2924,7 +2969,13 @@ function ammo.activePress(clip)
 	ammo.pressed = true
 	local k = 1 - (ammo.reloadEnd - os.clock()) / ammo.reloadLen
 	local hit = k >= Shared.RAD.mark[1] and k <= Shared.RAD.mark[2]
-	if not range.on then ReloadRemote:FireServer("active", hit) end
+	if not range.on then
+		ReloadRemote:FireServer("active", hit)
+	else
+		-- (On the Firing Range this screen keeps the count itself, as the server does in a run: only here, and
+		-- cleared on the way out.)
+		player:SetAttribute("RadLevel", hit and math.min((player:GetAttribute("RadLevel") or 0) + 1, Shared.RAD.max) or nil)
+	end
 	ammo.markHit = hit
 	if hit then
 		ammo.count, ammo.reloadEnd = clip, nil
@@ -4750,6 +4801,7 @@ function range.update(root, inRun, watching)
 		range.fill()
 	else
 		range.try = nil
+		if not inRun then player:SetAttribute("RadLevel", nil) end -- (the range's own beat count)
 		if range.picked and not inRun then remotes:WaitForChild("Style"):FireServer("range", nil) end
 		range.picked = nil
 		for m in pairs(range.down) do range.stand(m) end

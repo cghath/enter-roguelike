@@ -151,6 +151,9 @@ Shared.RAD = {
 	max = 10,
 	words = { "BEAT", "PULSE", "ALIVE!" },
 	miss = "FLATLINE",
+	-- Its shots lay a heart monitor's trace behind them, one beat after another: a weak flutter with no streak, the
+	-- pulse stronger (these images, made in Blender: art/blender/fx_ecg.py), longer and brighter with each beat in a row.
+	ecg = { 93814469879319, 103201887556576, 87804562955470, 90618405994071, 71200415609090 },
 }
 function Shared.radDamage(level)
 	local list = Shared.RAD.damage

@@ -17,6 +17,7 @@
 6	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'close' not found in table 'cards'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'crowDive' not found in table 'special'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'crowRise' not found in table 'special'
+1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'ecg' not found in table 'bulletLook'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'flourish' not found in table '{...}'
 3	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'gun' not found in table '{...}'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'input' not found in table 'touch'

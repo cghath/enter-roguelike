@@ -152,8 +152,28 @@ function tower.landing()
 		p:SetAttribute("HP", math.min(p:GetAttribute("MaxHP"), p:GetAttribute("HP") + Shared.LANDING_HEAL))
 	end
 	fx("landing", f, Shared.FLOORS[f].name, Shared.LANDING_HEAL / 2)
+	tower.clearBelow(f)
 	tower.buildMerchant(room)
 	task.spawn(cards.deal, room, {})
+end
+
+-- Everyone's up on floor f now, so the souls and pickups still lying on the floors below can never be reached: gone.
+function tower.clearBelow(f)
+	local function below(pos)
+		local r = Shared.roomAt(pos)
+		return r ~= nil and r.floor < f
+	end
+	for k = #G.souls, 1, -1 do
+		local s = G.souls[k]
+		if below(s.part.Position) then
+			s.part:Destroy()
+			table.remove(G.souls, k)
+		end
+	end
+	for _, thing in ipairs(lootFolder:GetChildren()) do
+		local pos = thing:IsA("BasePart") and thing.Position or thing:IsA("Model") and thing:GetPivot().Position
+		if pos and below(pos) then thing:Destroy() end
+	end
 end
 
 -- The ghost merchant: a stall by the landing's east wall, one of each ware per player per landing. (The wares
@@ -196,6 +216,7 @@ function tower.buildMerchant(room)
 	title.TextStrokeTransparency = 0.3
 	title.Parent = sign
 	for i, item in ipairs(Shared.MERCHANT) do
+		local cost = Shared.merchantCost(item, room.floor)
 		local ware = tower.part(model, "Ware", Vector3.one * 1.5, CFrame.new(cx, 3.9, cz + (i - 2) * gap), item.color, Enum.Material.Neon)
 		ware.Shape = Enum.PartType.Ball
 		local tag = Instance.new("BillboardGui")
@@ -206,7 +227,7 @@ function tower.buildMerchant(room)
 		local words = Instance.new("TextLabel")
 		words.Size = UDim2.new(1, 0, 1, 0)
 		words.BackgroundTransparency = 1
-		words.Text = item.name .. "\n" .. item.cost .. " souls"
+		words.Text = item.name .. "\n" .. cost .. " souls"
 		words.Font = Enum.Font.GothamBold
 		words.TextScaled = true
 		words.TextColor3 = Color3.fromRGB(240, 235, 255)
@@ -214,7 +235,7 @@ function tower.buildMerchant(room)
 		words.Parent = tag
 		local prompt = Instance.new("ProximityPrompt")
 		prompt.ActionText = "Buy"
-		prompt.ObjectText = item.name .. ": " .. item.text .. " (" .. item.cost .. " souls)"
+		prompt.ObjectText = item.name .. ": " .. item.text .. " (" .. cost .. " souls)"
 		prompt.KeyboardKeyCode = Enum.KeyCode.F
 		prompt.HoldDuration = 0.25
 		prompt.MaxActivationDistance = 5
@@ -237,12 +258,13 @@ function tower.buy(p, item)
 		FxRemote:FireClient(p, "pickup", "Your hearts are already full")
 		return
 	end
-	if prof.souls < item.cost then
-		FxRemote:FireClient(p, "notenough", item.cost - prof.souls)
+	local cost = Shared.merchantCost(item, tower.floor)
+	if prof.souls < cost then
+		FxRemote:FireClient(p, "notenough", cost - prof.souls)
 		return
 	end
-	prof.souls -= item.cost
-	stats.souls(p, false, item.cost, prof.souls, item.id, true)
+	prof.souls -= cost
+	stats.souls(p, false, cost, prof.souls, item.id, true)
 	prof.dirty = true
 	syncProfile(p)
 	task.spawn(G.saveProfile, p)

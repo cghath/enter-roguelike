@@ -181,6 +181,14 @@ function special.wipe(pos, radius)
 	end
 end
 
+-- The damage of shots a gun's shot breaks into (Rose Window shards, Gear Grinder gears): the shooter's cards carry
+-- on into them, Berserker's bonus, Hot Rounds and Cracked Skull. (Ownerless ones, from props, get none.)
+function special.formDamage(attack, owner)
+	if not owner or typeof(owner) ~= "Instance" then return attack.damage end
+	local bonus = (owner:GetAttribute("PistolDmg") or Shared.ATTACKS.pistol.damage) - Shared.ATTACKS.pistol.damage
+	return (attack.damage + bonus) * (owner:GetAttribute("DmgMult") or 1) * (owner:GetAttribute("GunMult") or 1)
+end
+
 -- Rose Window: a shard that hits an enemy shatters into its split attack, flying on from there (and not
 -- hitting that enemy again). Everyone's screen is sent the new shards, the shooter's too.
 function special.split(b, _from, _to, e)
@@ -188,7 +196,7 @@ function special.split(b, _from, _to, e)
 	local heading = math.deg(math.atan2(b.vx, -b.vz))
 	local at = e.pos - Vector3.new(b.vx, 0, b.vz).Unit * e.radius * 0.5
 	local t0 = workspace:GetServerTimeNow()
-	local damage = attack.damage * (b.owner and typeof(b.owner) == "Instance" and b.owner:GetAttribute("DmgMult") or 1)
+	local damage = special.formDamage(attack, b.owner)
 	local list = {}
 	for _, off in ipairs(attack.angles) do
 		local a = math.rad(heading + off)
@@ -212,12 +220,13 @@ function special.wallSplit(b, hit)
 	local heading = math.deg(math.atan2(v.X, -v.Z))
 	local at = hit.Position + n * (attack.radius + 0.3)
 	local t0 = workspace:GetServerTimeNow()
-	local damage = attack.damage * (b.owner and typeof(b.owner) == "Instance" and b.owner:GetAttribute("DmgMult") or 1)
+	local damage = special.formDamage(attack, b.owner)
 	local list = {}
 	for _, off in ipairs(attack.angles) do
 		local a = math.rad(heading + off)
 		local s = { x = at.X, z = at.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = attack.radius, pierce = attack.pierce,
-			bounce = attack.bounce, life = attack.life, owner = b.owner, kind = b.wallSplit, hits = {} }
+			bounce = (attack.bounce or 0) + (b.owner and typeof(b.owner) == "Instance" and b.owner:GetAttribute("Bounce") or 0), life = attack.life,
+			owner = b.owner, kind = b.wallSplit, hits = {} }
 		table.insert(playerBullets, s)
 		table.insert(list, { s.x, s.z, s.vx, s.vz, t0, b.wallSplit, s.radius, s.pierce, s.bounce, b.owner and typeof(b.owner) == "Instance" and b.owner.UserId or 0 })
 	end

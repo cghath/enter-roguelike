@@ -731,9 +731,9 @@ local function startFight(room, trigger)
 	local rs = rooms[room.id]
 	rs.status = "fighting"
 	rs.wave = 0
-	-- Unscathed: everyone starts the fight unhit (see hurtPlayer and clearRoom).
+	-- Unscathed: everyone starts the fight unhit (see hurtPlayer and clearRoom). A ghost can't be hit, so not them.
 	for _, p in ipairs(runners()) do
-		p:SetAttribute("Flawless", true)
+		p:SetAttribute("Flawless", not p:GetAttribute("Down") or nil)
 	end
 	-- Everyone else is pulled into the room.
 	for _, p in ipairs(runners()) do
@@ -792,7 +792,7 @@ function clips.startReload(player, i, attack)
 	-- Two-Faced Revolver: every reload turns its face, weeping to wailing and back (holdGun swaps the model).
 	if attack.trick then player:SetAttribute("TrickForm", not player:GetAttribute("TrickForm") or nil) end
 	-- Revenant Blades: every blade this player has out comes flying home, hitting harder (everyone's screen too).
-	local root = attack.recall and rootOf(player)
+	local root = attack.recall and not player:GetAttribute("Down") and rootOf(player) -- (not a downed player's)
 	if root then
 		local now = workspace:GetServerTimeNow()
 		for _, b in ipairs(playerBullets) do
@@ -841,7 +841,7 @@ clips.remote.OnServerEvent:Connect(function(player, press, hit)
 		return
 	end
 	local clip = attack and Shared.clipOf(attack, player)
-	if not i or not clip or i.reloadEnd or i.ammoGun ~= gunId or i.ammo >= clip or not player:GetAttribute("InRun") then return end
+	if not i or not clip or i.reloadEnd or i.ammoGun ~= gunId or i.ammo >= clip or not player:GetAttribute("InRun") or player:GetAttribute("Down") then return end
 	clips.startReload(player, i, attack)
 end)
 

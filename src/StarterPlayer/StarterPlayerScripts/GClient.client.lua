@@ -39,7 +39,7 @@ end
 -- The player's own settings (the ⚙ panel, under Settings): music and sound-effect volume (0 to 1), effects quality
 -- (0 automatic, or 1 low, 2 medium, 3 high, held there) and calm (fewer screen flashes and less shaking). Every sound
 -- plays in one of two SoundGroups, so the volumes reach all of them.
-local prefs = { music = 1, sfx = 1, quality = 0, calm = false, assist = true }
+local prefs = { music = 1, sfx = 1, quality = 0, calm = false, assist = true, shake = 2 } -- (shake: 0 off, 1 low, 2 full)
 prefs.effectsGroup = Instance.new("SoundGroup")
 prefs.effectsGroup.Name = "Effects"
 prefs.effectsGroup.Parent = game:GetService("SoundService")
@@ -205,6 +205,10 @@ local function playSound(name, speed)
 	if s.solo then s.current = sound end
 	sound:Play()
 	sound.Ended:Connect(function() sound:Destroy() end)
+	-- (One that never loads never ends either: gone after a while all the same.)
+	task.delay(8, function()
+		if sound.Parent and not sound.IsPlaying then sound:Destroy() end
+	end)
 	if s.cut then
 		task.delay(s.cut, function()
 			if sound.Parent then TweenService:Create(sound, TweenInfo.new(s.fade or 0.8), { Volume = 0 }):Play() end
@@ -247,11 +251,13 @@ local function make(class, props, parent)
 	inst.Parent = parent
 	return inst
 end
--- (Scaled text never shrinks below 13 where its box has room for it, or a phone's small screen makes it unreadable.)
+-- (On a phone, scaled text never shrinks below 13 where its box has room for it, or the small screen makes it
+-- unreadable. Not on a PC, where long one-line labels like the controls hint need to shrink to fit.)
+local phoneText = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local function text(parent, props)
 	local l = make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextColor3 = WHITE, TextScaled = true }, parent)
 	for k, v in pairs(props) do l[k] = v end
-	if l.TextScaled and l.Size.Y.Scale == 0 and l.Size.Y.Offset >= 16 and not l:FindFirstChildOfClass("UITextSizeConstraint") then
+	if phoneText and l.TextScaled and l.Size.Y.Scale == 0 and l.Size.Y.Offset >= 16 and not l:FindFirstChildOfClass("UITextSizeConstraint") then
 		make("UITextSizeConstraint", { MinTextSize = 13 }, l)
 	end
 	return l
@@ -294,7 +300,8 @@ round(hud.bodyFill, 6)
 hud.bodyHint = text(hud.body, { Position = UDim2.new(0, 12, 0, 50), Size = UDim2.new(1, -24, 0, 16), Text = "[E] leave the body early", TextColor3 = Color3.fromRGB(180, 170, 200) })
 
 -- The boss's health, top centre.
-hud.boss = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.new(0, 520, 0, 50), BackgroundTransparency = 1, Visible = false }, gui)
+hud.boss = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.new(0.45, 0, 0, 50), BackgroundTransparency = 1, Visible = false }, gui)
+make("UISizeConstraint", { MaxSize = Vector2.new(520, 50) }, hud.boss) -- (narrower on a phone, clear of the hearts)
 hud.bossName = text(hud.boss, { Size = UDim2.new(1, 0, 0, 22), Text = "", TextColor3 = GHOST, TextStrokeTransparency = 0.2 })
 hud.bossTrack = make("Frame", { Position = UDim2.new(0, 0, 0, 28), Size = UDim2.new(1, 0, 0, 14), BackgroundColor3 = Color3.fromRGB(40, 30, 50), BorderSizePixel = 0 }, hud.boss)
 round(hud.bossTrack, 6)
@@ -302,13 +309,21 @@ hud.bossFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = 
 round(hud.bossFill, 6)
 
 -- Big centre banner, and a smaller toast above it.
-hud.banner = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.3, 0), Size = UDim2.new(0, 760, 0, 80), Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0.1, TextStrokeColor3 = DARK, Text = "", Visible = false, ZIndex = 3 })
+hud.banner = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.3, 0), Size = UDim2.new(0.94, 0, 0, 80), Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0.1, TextStrokeColor3 = DARK, Text = "", Visible = false, ZIndex = 3 })
+make("UISizeConstraint", { MaxSize = Vector2.new(760, 80) }, hud.banner) -- (as wide as a phone allows, up to 760)
 hud.bannerScale = make("UIScale", {}, hud.banner)
-hud.sub = text(hud.banner, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.new(0, 640, 0, 24), Text = "", TextStrokeTransparency = 0.3, ZIndex = 3 })
-hud.toast = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.17, 0), Size = UDim2.new(0, 600, 0, 34), Text = "", TextColor3 = GOLD, TextStrokeTransparency = 0.2, Visible = false, ZIndex = 3 })
+hud.sub = text(hud.banner, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 4), Size = UDim2.new(0.84, 0, 0, 24), Text = "", TextStrokeTransparency = 0.3, ZIndex = 3 })
+hud.toast = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.17, 0), Size = UDim2.new(0.9, 0, 0, 34), Text = "", TextColor3 = GOLD, TextStrokeTransparency = 0.2, Visible = false, ZIndex = 3 })
+make("UISizeConstraint", { MaxSize = Vector2.new(600, 34) }, hud.toast)
 hud.bannerToken, hud.toastToken = 0, 0
 
+-- (Words stay up long enough to read: at least a second plus a twentieth a letter, so a long clue or hint isn't gone
+-- before it's read, whatever time the caller asked for.)
+function hud.readTime(seconds, words)
+	return math.max(seconds or 2, 1 + #words * 0.05)
+end
 function hud.showBanner(words, color, seconds, sub)
+	seconds = hud.readTime(seconds, words .. (sub or ""))
 	hud.bannerToken += 1
 	local token = hud.bannerToken
 	hud.banner.Text = words
@@ -382,6 +397,7 @@ function hud.loadingScreen(words)
 	pcall(function() game:GetService("TeleportService"):SetTeleportGui(screen) end)
 end
 function hud.showToast(words, color, seconds)
+	seconds = hud.readTime(seconds, words)
 	hud.toastToken += 1
 	local token = hud.toastToken
 	hud.toast.Text = words
@@ -887,8 +903,9 @@ end
 
 -- Gives a bullet its look, from the pool if one was used before (one pool per look and size).
 function bulletLook.give(b, style)
-	local s = math.clamp(b.radius / style.r, 0.5, 3) * (style.show or bulletLook.SHOW)
-	local key = tostring(style) .. math.floor(s * 20 + 0.5)
+	-- (Sizes go in steps of an eighth, so a Soul Charger's many charge sizes share a few pools, not dozens.)
+	local s = math.floor(math.clamp(b.radius / style.r, 0.5, 3) * (style.show or bulletLook.SHOW) * 8 + 0.5) / 8
+	local key = tostring(style) .. s * 8
 	-- selene: allow(shadowing)
 	local pool = bulletLook.pools[key]
 	local root = pool and table.remove(pool)
@@ -933,7 +950,13 @@ function bulletLook.drop(b)
 		pool = {}
 		bulletLook.pools[b.poolKey] = pool
 	end
-	table.insert(pool, b.part)
+	-- (A pool keeps 60 at most: past a burst that needed more, the spares go.)
+	if #pool >= 60 then
+		bulletLook.movers[b.part] = nil
+		b.part:Destroy()
+	else
+		table.insert(pool, b.part)
+	end
 end
 
 -- What some shots leave where they end, fading away (30 at most at once, fewer on a lower effects level): a Heartbeat
@@ -1116,10 +1139,13 @@ local function addBullet(b)
 			glow = make("SphereHandleAdornment", { Name = "Glow", Adornee = p, Color3 = b.color, Transparency = 0.35, ZIndex = 1 }, p)
 			ring = make("CylinderHandleAdornment", { Name = "Ring", Adornee = p, Color3 = Color3.fromRGB(12, 6, 20), Transparency = 0.15, Height = 0.08, ZIndex = 0 }, p)
 		end
-		p.Size = Vector3.one * b.radius * 1.1
+		-- (On a small screen they're drawn a third bigger, so the shots you must dodge aren't the smallest things on it.
+		-- Only drawn: what hits you is the same size.)
+		local k = camera.ViewportSize.Y < 520 and 1.35 or 1
+		p.Size = Vector3.one * b.radius * 1.1 * k
 		p.Color = Color3.fromRGB(255, 230, 240)
-		glow.Radius = b.radius
-		ring.Radius = b.radius * 1.5
+		glow.Radius = b.radius * k
+		ring.Radius = b.radius * 1.5 * k
 		ring.CFrame = CFrame.new(0, -b.radius * 0.9, 0) * CFrame.Angles(math.rad(90), 0, 0)
 	end
 	if glow then
@@ -1880,9 +1906,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		-- A crank turns a hand of the great clock.
 		playSound("tick", 1.15 + math.random() * 0.1)
 	elseif kind == "recall" then
-		-- Revenant Blades: player a reloaded, and every blade they have out comes flying home (yours already did).
+		-- Revenant Blades: player a reloaded, and every blade they have out comes flying home. (Yours usually already
+		-- did, and blades on their way home are left be; but a reload the server starts itself, swapping back to an empty
+		-- Revenant, only shows here.)
 		local owner = Players:GetPlayerByUserId(a)
-		if owner and owner ~= player then special.recallBlades(owner) end
+		if owner then special.recallBlades(owner) end
 	elseif kind == "gearsplit" then
 		-- A Gear Grinder's gear breaks on a wall: a clank and a spray of brass sparks.
 		burst(a, Color3.fromRGB(235, 195, 110), 8, 0.35)
@@ -2691,7 +2719,7 @@ end
 function ammo.reload(afterShot)
 	local attack, clip = ammo.check()
 	if ammo.reloadEnd and attack.active then ammo.activePress(clip) return end
-	if not clip or ammo.reloadEnd or ammo.count >= clip or not player:GetAttribute("InRun") then return end
+	if not clip or ammo.reloadEnd or ammo.count >= clip or not player:GetAttribute("InRun") or player:GetAttribute("Down") then return end
 	ammo.reloadLen = Shared.reloadTime(attack, player)
 	ammo.reloadEnd = os.clock() + ammo.reloadLen
 	ammo.pressed, ammo.markHit = false, nil
@@ -3711,7 +3739,7 @@ end
 
 -- A new hand from the server (seconds to choose; lucky after an unscathed room).
 function cards.show(hand, seconds, lucky)
-	cards.hand, cards.picked, cards.open = hand, nil, true
+	cards.hand, cards.picked, cards.open, cards.shownAt = hand, nil, true, os.clock()
 	cards.choice = pad.active and 2 or nil
 	cards.deadline, cards.seconds = os.clock() + seconds, seconds
 	cards.sub.Text = lucky == "shrine" and "★ The shrine answers: rare cards" or lucky and "◆ Unscathed: better cards!" or "It lasts for the rest of this run"
@@ -3725,6 +3753,8 @@ end
 
 function cards.pick(i)
 	if not cards.open or cards.picked or not cards.hand[i] then return end
+	-- (Not in the first half second on a touch screen: a thumb still shooting could take a card by accident.)
+	if touch.active and os.clock() - (cards.shownAt or 0) < 0.5 then return end
 	cards.picked = i
 	CardRemote:FireServer(i)
 	cards.sub.Text = #Players:GetPlayers() > 1 and "Waiting for your team to choose..." or ""
@@ -3983,8 +4013,11 @@ function book.show(id)
 		bar.fill.BackgroundColor3 = attack.color
 		bar.value.Text = owned and words or "?"
 	end
-	-- Its bullet (the Bone Boomerang flies as itself).
-	if book.shotModel then book.shotModel:Destroy() end
+	-- Its bullet (the Bone Boomerang flies as itself). A crow's or star's flapping parts are forgotten with it.
+	if book.shotModel then
+		if book.shotModel.PrimaryPart then bulletLook.movers[book.shotModel.PrimaryPart] = nil end
+		book.shotModel:Destroy()
+	end
 	book.shotModel = nil
 	if owned then
 		local m = Instance.new("Model")
@@ -4142,7 +4175,8 @@ for k = 1, Shared.BELT_SLOTS do
 end
 for k = 1, Shared.RACK_SLOTS do
 	local t = belt.tile(belt.rackRow, UDim2.new(0, 101, 0, 104), k)
-	t.button.Activated:Connect(function() belt.remote:FireServer("take", belt.floor, k) end)
+	-- (The gun's id goes too, so a teammate taking from the same rack a moment before can't hand you the wrong one.)
+	t.button.Activated:Connect(function() belt.remote:FireServer("take", belt.floor, k, t.id) end)
 	belt.rackTiles[k] = t
 end
 
@@ -4185,6 +4219,7 @@ function belt.refresh()
 		t.right.Visible = list[k + 1] ~= nil
 	end
 	for k, t in ipairs(belt.rackTiles) do
+		t.id = onRack[k]
 		belt.fill(t, onRack[k])
 		t.button.Visible = onRack[k] ~= nil
 	end
@@ -4504,14 +4539,15 @@ function book.update()
 end
 
 -- Settings ------------------------------------------------------------------------------------------------------
--- The ⚙ button (above ♪): music and sound-effect volume, effects quality, calmer effects and aim assist. Changes are sent to
+-- The ⚙ button (above ♪): music and sound-effect volume, effects quality, calmer effects, screen shake and aim assist. Changes are sent to
 -- the server a moment after the last click, and saved with your progress (they come back in the Prefs attribute).
 prefs.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -124), Size = UDim2.new(0, 32, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "⚙", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
 round(prefs.button, 8)
-prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 360), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 420), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
 round(prefs.panel, 14)
 make("UIStroke", { Color = GOLD, Thickness = 2 }, prefs.panel)
-make("UISizeConstraint", { MaxSize = Vector2.new(460, 360) }, prefs.panel)
+make("UISizeConstraint", { MaxSize = Vector2.new(460, 420) }, prefs.panel)
+prefs.scale = make("UIScale", {}, prefs.panel) -- (set as it opens: a landscape phone is shorter than the panel)
 text(prefs.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.6, 0, 0, 30), Text = "SETTINGS", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
 prefs.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, prefs.panel)
 round(prefs.close, 8)
@@ -4545,20 +4581,22 @@ prefs.musicValue = prefs.row(1, "Music", nil, { { "−", prefStep("music", -0.1)
 prefs.sfxValue = prefs.row(2, "Sound effects", nil, { { "−", prefStep("sfx", -0.1) }, { "+", prefStep("sfx", 0.1) } })
 prefs.qualityValue = prefs.row(3, "Effects", "Auto lightens them when frames drop", { { ">", function() prefs.quality = (prefs.quality + 1) % 4 end } })
 prefs.calmValue = prefs.row(4, "Calmer effects", "Fewer screen flashes, less shaking", { { ">", function() prefs.calm = not prefs.calm end } })
-prefs.assistValue = prefs.row(5, "Aim assist", "Touch and pad aim snap to enemies", { { ">", function() prefs.assist = not prefs.assist end } })
+prefs.shakeValue = prefs.row(5, "Screen shake", nil, { { ">", function() prefs.shake = (prefs.shake + 2) % 3 end } })
+prefs.assistValue = prefs.row(6, "Aim assist", "Touch and pad aim snap to enemies", { { ">", function() prefs.assist = not prefs.assist end } })
 function prefs.refresh()
 	prefs.musicValue.Text = math.floor(prefs.music * 100 + 0.5) .. "%"
 	prefs.sfxValue.Text = math.floor(prefs.sfx * 100 + 0.5) .. "%"
 	prefs.qualityValue.Text = ({ [0] = "AUTO", "LOW", "MEDIUM", "HIGH" })[prefs.quality]
 	prefs.calmValue.Text = prefs.calm and "ON" or "OFF"
 	prefs.assistValue.Text = prefs.assist and "ON" or "OFF"
+	prefs.shakeValue.Text = ({ [0] = "OFF", "LOW", "FULL" })[prefs.shake]
 end
 -- Off to the server once the clicking stops.
 function prefs.send()
 	prefs.sendAt = os.clock()
 	task.delay(0.8, function()
 		if os.clock() - prefs.sendAt < 0.75 then return end
-		remotes:WaitForChild("Prefs"):FireServer({ music = prefs.music, sfx = prefs.sfx, quality = prefs.quality, calm = prefs.calm, assist = prefs.assist })
+		remotes:WaitForChild("Prefs"):FireServer({ music = prefs.music, sfx = prefs.sfx, quality = prefs.quality, calm = prefs.calm, assist = prefs.assist, shake = prefs.shake })
 	end)
 end
 -- The saved settings, when your progress loads.
@@ -4570,6 +4608,7 @@ function prefs.load()
 	prefs.quality = tonumber(saved.quality) or prefs.quality
 	prefs.calm = saved.calm == true
 	prefs.assist = saved.assist ~= false
+	prefs.shake = math.clamp(math.floor(tonumber(saved.shake) or 2), 0, 2)
 	prefs.apply()
 	prefs.refresh()
 end
@@ -4581,6 +4620,7 @@ prefs.refresh()
 function prefs.toggle(on)
 	prefs.panel.Visible = on
 	if on then
+		prefs.scale.Scale = math.min(1, (camera.ViewportSize.Y - 20) / 420)
 		book.toggle(false)
 		wardrobe.toggle(false)
 		prefs.refresh()
@@ -4863,9 +4903,10 @@ function nav.update(root)
 		nav.arrow.Visible = false
 		return
 	end
-	local floor = gameState:GetAttribute("Floor") or 1
-	if floor ~= nav.floor then nav.build(floor) end
+	-- The floor you're on, not the party's: whoever climbs first sees the new floor while the rest catch up.
 	local here = Shared.roomAt(root.Position, 2)
+	local floor = here and here.floor or nav.floor or gameState:GetAttribute("Floor") or 1
+	if floor ~= nav.floor then nav.build(floor) end
 	if here then nav.visited[here.id] = true end
 	local cleared = gameState:GetAttribute("Cleared") or ""
 	-- The map: its size, and the rooms' colours a few times a second.
@@ -5372,6 +5413,8 @@ RunService.RenderStepped:Connect(function(dt)
 	touch.ui.Visible = touch.active and inRun
 	book.button.Visible = not (inRun and touch.active)
 	music.button.Visible = book.button.Visible
+	-- (On phones in a run the ⚙ moves up beside the minimap, out of the left thumb's way.)
+	prefs.button.Position = (inRun and touch.active) and UDim2.new(1, -290, 0, 96) or UDim2.new(0, 20, 1, -124)
 	wardrobe.button.Visible = not inRun
 	if inRun and wardrobe.open then wardrobe.toggle(false) end
 	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
@@ -5447,7 +5490,7 @@ RunService.RenderStepped:Connect(function(dt)
 		-- Jump straight there after a big move (lobby to dungeon, or starting to watch).
 		if camFocus and (camFocus - target).Magnitude > 60 then camFocus = target end
 		camFocus = camFocus and camFocus:Lerp(target, math.min(1, dt * 8)) or target
-		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * (prefs.calm and 0.4 or 1.2) or Vector3.zero
+		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * (prefs.calm and 0.4 or 1.2) * prefs.shake / 2 or Vector3.zero
 		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
 		lob.setLighting(Shared.inLobby(camFocus))
 

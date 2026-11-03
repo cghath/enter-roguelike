@@ -32,7 +32,7 @@
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'reset' not found in table '{...}'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'sent' not found in table '{...}'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'shot' not found in table '{...}'
-2	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'shotModel' not found in table 'book'
+4	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'shotModel' not found in table 'book'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'show' not found in table 'book'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'show' not found in table 'cards'
 1	src/StarterPlayer/StarterPlayerScripts/GClient.client.lua	TypeError: Key 'sound' not found in table 'music'

@@ -15,6 +15,7 @@ soulFolder.Parent = workspace
 local souls = {} -- { part, born }
 
 local function dropSouls(pos, n)
+	if G.runMode == "phantom" then return end -- (the phantom crew collects nothing: they'd lie there all run)
 	n = math.floor(n * Shared.DIFFICULTY[tower.tier].souls + math.random()) -- (harder tiers drop more)
 	for _ = 1, n do
 		local orb = Instance.new("Part")

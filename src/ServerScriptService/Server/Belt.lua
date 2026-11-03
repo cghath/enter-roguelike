@@ -162,7 +162,7 @@ local function rackNear(player, floor)
 	return rack
 end
 
-belt.remote.OnServerEvent:Connect(function(player, action, a, b)
+belt.remote.OnServerEvent:Connect(function(player, action, a, b, want)
 	if not player:GetAttribute("InRun") or player:GetAttribute("Down") then return end
 	local i = info[player]
 	if not i or os.clock() - (i.lastBelt or 0) < 0.12 then return end
@@ -196,6 +196,11 @@ belt.remote.OnServerEvent:Connect(function(player, action, a, b)
 	elseif action == "take" then
 		local rack = rackNear(player, a)
 		local id = rack and type(b) == "number" and rack.guns[b]
+		-- (want: the gun the player saw in that slot. If someone took one first, the slots moved: find it, or stop.)
+		if id and type(want) == "string" and id ~= want then
+			b = table.find(rack.guns, want)
+			id = b and want
+		end
 		if not id then return end
 		if #list >= Shared.BELT_SLOTS then
 			FxRemote:FireClient(player, "pickup", "Your belt is full: hang a gun up first")

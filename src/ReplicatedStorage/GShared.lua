@@ -469,8 +469,13 @@ Shared.LANDING_HEAL = 4 -- half-hearts back on reaching a landing
 Shared.MERCHANT = {
 	{ id = "mend", name = "Ghost Broth", text = "Heals 1 heart", cost = 12, color = Color3.fromRGB(140, 255, 160) },
 	{ id = "ward", name = "Spare Ward", text = "+1 ward", cost = 10, color = Color3.fromRGB(150, 210, 255) },
-	{ id = "heart", name = "Bone Heart", text = "+1 max heart", cost = 35, color = Color3.fromRGB(255, 90, 110) },
+	{ id = "heart", name = "Bone Heart", text = "+1 max heart", cost = 35, costs = { 35, 35, 60, 90 }, color = Color3.fromRGB(255, 90, 110) },
 }
+-- A ware's price on a floor's landing (costs: by floor, so a Bone Heart costs more the higher you are and the more
+-- souls you've had the chance to pick up).
+function Shared.merchantCost(item, floor)
+	return item.costs and item.costs[floor] or item.cost
+end
 -- A floor's room by its Crypt id ("armory" on floor 2 is "armory2").
 function Shared.floorRoom(floor, id)
 	return Shared.ROOM_BY_ID[floor == 1 and id or id .. floor]
@@ -1099,14 +1104,14 @@ function Shared.dailyTwist(day)
 	return order[day % n + 1]
 end
 
+-- The guns a daily can hand out (not found ones, nor higher floors': those stay a surprise). A fixed list, not worked
+-- out from ATTACKS, so a new gun doesn't change which gun today's daily gives halfway through the day: add one only
+-- when an update goes out right at the daily rollover (midnight UTC).
+Shared.DAILY_GUNS = { "buster", "charger", "crow", "lance", "lantern", "nailer", "rad", "repeater", "revenant", "seeker", "trick" }
 -- Today's (or any day's) daily: its twist and the gun everyone starts with.
 function Shared.daily(day)
 	local i = Shared.dailyTwist(day)
-	local guns = {}
-	for id, a in pairs(Shared.ATTACKS) do
-		if a.gun and id ~= "pistol" and not a.found and not a.form and not a.floor then table.insert(guns, id) end -- (found and higher floors' guns stay a surprise)
-	end
-	table.sort(guns)
+	local guns = Shared.DAILY_GUNS
 	return { day = day, twist = Shared.TWISTS[i], gun = guns[Random.new(day * 31 + 5):NextInteger(1, #guns)] }
 end
 

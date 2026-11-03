@@ -790,8 +790,13 @@ local function updateEnemy(e, dt, now)
 			local a = angleTo(e.pos, tp)
 			if e.count % 3 == 0 then
 				for i = 0, 9 do
+					-- (Each spawns 3.5 out, or short of a wall it would be inside: one against a wall mustn't send shots
+					-- through it into the next room.)
 					local r = math.rad(i * 36)
-					enemyShot(x + math.sin(r) * 3.5, z - math.cos(r) * 3.5, i * 36, 20, nil, 0.9)
+					local out = Vector3.new(math.sin(r), 0, -math.cos(r)) * 3.5
+					local wall = workspace:Raycast(Vector3.new(x, Y, z), out, G.rayParams)
+					local reach = wall and math.max(0, (wall.Position - Vector3.new(x, Y, z)).Magnitude - 0.6) or 3.5
+					enemyShot(x + math.sin(r) * reach, z - math.cos(r) * reach, i * 36, 20, nil, 0.9)
 				end
 			else
 				for i = -2, 2 do

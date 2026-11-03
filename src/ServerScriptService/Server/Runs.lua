@@ -106,7 +106,7 @@ function G.killEnemy(e, possessed)
 		-- told after the victory banner (and the daily's, on a daily).
 		local masters = {}
 		for _, p in ipairs(runners()) do
-			if p:GetAttribute("Flawless") then table.insert(masters, p) end
+			if p:GetAttribute("Flawless") and not p:GetAttribute("Down") then table.insert(masters, p) end
 			p:SetAttribute("Flawless", nil)
 		end
 		task.delay(top and G.runMode == "daily" and 7.5 or 3, function()
@@ -143,6 +143,7 @@ function G.resetRun()
 	table.clear(enemyBullets)
 	table.clear(playerBullets)
 	table.clear(outgoing)
+	if G.cards then table.clear(G.cards.hands) end -- (a shrine's hand left from the last run would block the next shrine)
 	lootFolder:ClearAllChildren()
 	dyingFolder:ClearAllChildren()
 	gameState:SetAttribute("BossName", "")

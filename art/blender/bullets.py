@@ -1,8 +1,10 @@
 # Bullet looks, built in Blender from code: each gun's shot as a few layered meshes (the game draws them in Neon, so
 # what reads is the outline seen from above, and the layers: a white-hot core, the body, a see-through aura).
 # Sizes are the game's look units (bulletLook.styles in GClient: about a bullet's radius); +X is forward, +Z up.
-#   blender -b --factory-startup -P art/blender/bullets.py -- <out dir> [bullet ...]
-# Writes bullets_top.png and bullets_3q.png (every bullet in a row, lit as they glow in the game).
+#   blender -b --factory-startup -P art/blender/bullets.py -- <out dir> [--export] [bullet ...]
+# Writes bullets_top.png and bullets_3q.png (every bullet in a row, lit as they glow in the game); with --export,
+# <bullet>.glb instead for Roblox's 3D importer (one mesh per layer) and a line per layer giving its size and offset
+# in look units, in Roblox's axes (forward -Z), to put on the imported parts.
 import math
 import os
 import sys
@@ -10,7 +12,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gunkit import *  # noqa: E402,F403
 
-ONLY = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
+ARGS = sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
+EXPORT = "--export" in ARGS
+ONLY = [a for a in ARGS if a != "--export"]
 BULLETS = {}  # id -> list of (layer, objects)
 
 
@@ -180,6 +184,61 @@ def seeker():
         ("detail", eyes),
         ("aura", [ball("Aura", (1.1, 0.85, 0.3), (-0.15, 0, -0.12), aura)]),
     ]
+
+
+# Export ---------------------------------------------------------------------------------------------------
+def export(name, layers):
+    """One .glb: each layer's pieces made into one mesh named for the layer, turned so forward (+X) comes out as
+    Roblox's -Z (as export_gun.py: Blender x, y, z is glTF x, z, -y, which the importer turns round to Roblox -x, z,
+    y), and each layer's middle and size printed in those axes."""
+    turn = Matrix.Rotation(-math.pi / 2, 4, "Z")
+    keep = []
+    for lname, objs in layers:
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        bpy.ops.object.convert(target="MESH")
+        if len(objs) > 1:
+            bpy.ops.object.join()
+        obj = bpy.context.view_layer.objects.active
+        obj.name = obj.data.name = lname
+        obj.data.transform(obj.matrix_world)
+        obj.matrix_world = Matrix.Identity(4)
+        obj.data.transform(turn)
+        pts = [v.co for v in obj.data.vertices]
+        lo = Vector([min(v[k] for v in pts) for k in range(3)])
+        hi = Vector([max(v[k] for v in pts) for k in range(3)])
+        mid, size = (lo + hi) / 2, hi - lo
+        rb = lambda v: (-v.x, v.z, v.y)  # noqa: E731
+        tris = sum(len(f.vertices) - 2 for f in obj.data.polygons)
+        print("LAYER %s %s size %.3f %.3f %.3f offset %.3f %.3f %.3f tris %d" % ((name, lname) + tuple(abs(c) for c in rb(size)) + rb(mid) + (tris,)))
+        # (What Roblox's importer wants to see: UVs and a material on every mesh, and nothing tiny: ten times the
+        # size. The game sizes each layer from the numbers above, not from the import.)
+        obj.data.transform(Matrix.Scale(10, 4))
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.01)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        obj.data.materials.clear()
+        obj.data.materials.append(bpy.data.materials.get("Plain") or material("Plain", (1, 1, 1)))
+        keep.append(obj)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in keep:
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True)
+
+
+if EXPORT:
+    for n in [n for n in BULLETS if not ONLY or n in ONLY]:
+        for o in list(scene.objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+        export(n, BULLETS[n]())
+    print("exported")
+    sys.exit(0)
 
 
 # Previews -------------------------------------------------------------------------------------------------

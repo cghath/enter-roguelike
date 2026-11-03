@@ -837,6 +837,36 @@ do
 	}, trail = { w = 1.4, life = 0.2, z = 0.6, C(150, 255, 230), C(30, 180, 150) } }
 end
 
+-- Bullet looks made in Blender (art/blender/bullets.py), in ReplicatedStorage.BulletModels as one model per gun with
+-- a MeshPart per layer: where a gun's model is there, its layers take the place of the blocks and balls above. Each
+-- part says its size and where it sits in look units (LookSize, LookOffset); { layer, colour, transparency, material }.
+do
+	local C = Color3.fromRGB
+	local plain = Enum.Material.SmoothPlastic
+	bulletLook.MESHES = {
+		pistol = { { "aura", C(255, 100, 30), 0.82 }, { "glow", C(255, 130, 35), 0.1 }, { "body", C(255, 240, 210) }, { "core", C(255, 235, 150) } },
+		repeater = { { "aura", C(40, 220, 100), 0.85 }, { "glow", C(60, 240, 120), 0.2 }, { "core", C(230, 255, 235) } },
+		buster = { { "body", C(240, 232, 205), 0, plain }, { "detail", C(140, 96, 78), 0, plain } },
+		lance = { { "aura", C(140, 80, 255), 0.86 }, { "body", C(165, 105, 255) }, { "glow", C(215, 180, 255), 0.15 }, { "core", C(255, 255, 255) } },
+		nailer = { { "body", C(165, 165, 185) }, { "detail", C(110, 110, 130) }, { "core", C(240, 240, 255) } },
+		seeker = { { "aura", C(90, 170, 255), 0.86 }, { "body", C(205, 245, 255) }, { "glow", C(120, 205, 255), 0.15 }, { "detail", C(15, 18, 35), 0, plain } },
+	}
+	local models = ReplicatedStorage:FindFirstChild("BulletModels")
+	for id, layers in pairs(bulletLook.MESHES) do
+		local model = models and models:FindFirstChild(id)
+		local style = bulletLook.styles[id]
+		if model and style then
+			local bits = {}
+			for _, l in ipairs(layers) do
+				local part = model:FindFirstChild(l[1])
+				local size, at = part and part:GetAttribute("LookSize"), part and part:GetAttribute("LookOffset")
+				if size and at then table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part }) end
+			end
+			if #bits > 0 then style.bits = bits end
+		end
+	end
+end
+
 bulletLook.movers = {} -- root -> its moving bits (wings that flap, points that turn), bent every frame
 bulletLook.strands = {} -- root -> the streaks of its strands (see bulletLook.build)
 
@@ -871,7 +901,7 @@ function bulletLook.build(style, s)
 	root.Anchored, root.CanCollide, root.CanQuery, root.CanTouch, root.CastShadow = true, false, false, false, false
 	for _, bit in ipairs(style.bits) do
 		local shape, size, color, transparency, offset, material = bit[1], bit[2], bit[3], bit[4], bit[5], bit[6]
-		local p = Instance.new("Part")
+		local p = shape == "mesh" and bit.mesh:Clone() or Instance.new("Part") -- (a mesh: a layer made in Blender, see above)
 		if shape == "ball" then p.Shape = Enum.PartType.Ball elseif shape == "cyl" then p.Shape = Enum.PartType.Cylinder end
 		p.Size = size * s
 		if shape == "egg" then

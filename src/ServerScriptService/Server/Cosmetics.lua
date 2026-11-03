@@ -395,19 +395,27 @@ local function buildRange()
 	end
 	local stone, wood = Color3.fromRGB(88, 84, 96), Color3.fromRGB(92, 66, 46)
 	local cx, cz = (R.x1 + R.x2) / 2, (R.z1 + R.z2) / 2
-	-- The gate: the fence's rails cut and its posts taken out between two pillars, like the west gate's.
+	-- The gate: the fence's rails (and the invisible wall just outside it) cut and its posts taken out between two
+	-- pillars, like the west gate's.
 	local decor = workspace.Lobby:FindFirstChild("Decor")
+	local ground = workspace.Lobby:FindFirstChild("Ground")
 	local gateZ, half = 201.25, 6
-	for _, p in ipairs(decor and decor:GetChildren() or {}) do
-		if p:IsA("BasePart") and math.abs(p.Position.X - 60) < 0.6 then
+	local list = decor and decor:GetChildren() or {}
+	local wall
+	for _, p in ipairs(ground and ground:GetChildren() or {}) do
+		if p.Name == "Boundary" and p:IsA("BasePart") and p.Position.X > 55 and p.Position.X < 70 then wall = p end
+	end
+	if wall then table.insert(list, wall) end
+	for _, p in ipairs(list) do
+		if p:IsA("BasePart") and (math.abs(p.Position.X - 60) < 0.6 or p == wall) then
 			if (p.Name == "FencePost" or p.Name == "FenceTip") and math.abs(p.Position.Z - gateZ) < half + 0.5 then
 				p:Destroy()
-			elseif p.Name == "FenceRail" and p.Size.Z > 30 and math.abs(p.Position.Z - gateZ) < p.Size.Z / 2 then
+			elseif (p.Name == "FenceRail" or p == wall) and p.Size.Z > 30 and math.abs(p.Position.Z - gateZ) < p.Size.Z / 2 then
 				local lo, hi = p.Position.Z - p.Size.Z / 2, p.Position.Z + p.Size.Z / 2
 				local north = p:Clone()
 				north.Size = Vector3.new(p.Size.X, p.Size.Y, gateZ - half - lo)
 				north.Position = Vector3.new(p.Position.X, p.Position.Y, (lo + gateZ - half) / 2)
-				north.Parent = decor
+				north.Parent = p.Parent
 				p.Size = Vector3.new(p.Size.X, p.Size.Y, hi - gateZ - half)
 				p.Position = Vector3.new(p.Position.X, p.Position.Y, (gateZ + half + hi) / 2)
 			end

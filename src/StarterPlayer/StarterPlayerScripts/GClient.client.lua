@@ -4843,8 +4843,8 @@ player:GetAttributeChangedSignal("Guns"):Connect(function()
 	if range.on then range.fill() end
 end)
 
--- Every frame: on the range or not. Stepping on starts you with what you wear and hold (a gun that can't fire here
--- swapped for the pistol); stepping off (not into a run, which picks its own gun) hands your starting gun back.
+-- Every frame: on the range or not. Stepping on starts you on plain shots, with the gun you hold (one that can't fire
+-- here swapped for the pistol); stepping off (not into a run, which picks its own gun) hands your starting gun back.
 function range.update(root, inRun, watching)
 	local on = root ~= nil and not inRun and not watching and Shared.inRange(root.Position)
 	if on == range.on then return end
@@ -4856,7 +4856,7 @@ function range.update(root, inRun, watching)
 		if solid and not table.find(rayParams.FilterDescendantsInstances, solid) then
 			rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid"), solid } -- (its backstop stops shots)
 		end
-		range.try = Shared.COSMETIC_BY_ID[player:GetAttribute("Trail") or ""] or false
+		range.try = false
 		if not Shared.rangeGun(player:GetAttribute("Gun") or "pistol") then range.choose("pistol") end
 		range.fill()
 	else

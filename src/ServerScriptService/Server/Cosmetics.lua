@@ -131,6 +131,7 @@ shop.remote.OnServerEvent:Connect(function(player, slot, id)
 	end
 	p[slot] = id
 	p.dirty = true
+	if slot == "trail" then player:SetAttribute("DevTrail", nil) end -- (wearing one for real ends a dev's try-on)
 	shop.refresh(player)
 end)
 -- The Firing Range's gun (Shared.RANGE): one you own goes in your hand while you stand on the range, so the muzzle
@@ -197,7 +198,10 @@ Players.PlayerRemoving:Connect(function(player) shop.passes[player] = nil end)
 for _, player in ipairs(Players:GetPlayers()) do task.spawn(shop.checkPasses, player) end
 
 Players.PlayerAdded:Connect(function(player)
-	if RunService:IsStudio() or DEV_USERS[player.UserId] or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then player:SetAttribute("Dev", true) end
+	if RunService:IsStudio() or DEV_USERS[player.UserId] or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then
+		player:SetAttribute("Dev", true)
+		player:SetAttribute("DevTrail", "none") -- (a dev starts on plain shots; the dev panel steps through the trails)
+	end
 	info[player] = { lastShot = 0, invulnUntil = 0, rollUntil = 0, rollHits = {}, lastBlank = 0 }
 	onboardingStep(player, 1)
 	stats.joined[player] = os.clock()

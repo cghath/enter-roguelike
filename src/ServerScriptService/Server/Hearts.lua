@@ -145,9 +145,9 @@ local function buildChest(floor)
 		elseif loot.id == "blank" then
 			p:SetAttribute("Blanks", p:GetAttribute("Blanks") + 1)
 		elseif loot.id == "hot" then
-			p:SetAttribute("PistolDmg", p:GetAttribute("PistolDmg") + 1)
+			p:SetAttribute("GunMult", (p:GetAttribute("GunMult") or 1) + 0.2)
 		else
-			p:SetAttribute("FireRate", p:GetAttribute("FireRate") * 0.7)
+			p:SetAttribute("FireRate", math.max(p:GetAttribute("FireRate") * 0.7, 0.6)) -- (Rapid Trigger's floor too)
 		end
 		fx("loot", p.DisplayName, loot.name, loot.text)
 	end)

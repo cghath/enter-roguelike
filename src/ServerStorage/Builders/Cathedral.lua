@@ -464,11 +464,11 @@ function DECOR.cloister(f, room)
 		part(f.decor, "Arcade", Vector3.new(hw * 2 + 1.6, 0.8, 1.2), CFrame.new(room.x, 7.8, room.z + sz * hd), PAL.stoneDark, M.Marble)
 		part(f.decor, "Arcade", Vector3.new(1.2, 0.8, hd * 2 + 1.6), CFrame.new(room.x + sz * hw, 7.8, room.z), PAL.stoneDark, M.Marble)
 	end
-	-- Flowers in the garden, and a few gravestones.
+	-- Flowers in the garden (not glowing: little bright balls on the floor read as enemy bullets), and a few gravestones.
 	for _ = 1, 26 do
 		local p = Vector3.new(room.x + rng:NextNumber(-hw + 2, hw - 2), 0.35, room.z + rng:NextNumber(-hd + 2, hd - 2))
 		local tint = ({ Color3.fromRGB(240, 240, 255), Color3.fromRGB(230, 120, 170), Color3.fromRGB(250, 210, 90), Color3.fromRGB(170, 140, 255) })[rng:NextInteger(1, 4)]
-		part(f.decor, "Flower", Vector3.one * 0.5, CFrame.new(p), tint, M.Neon, { shape = BALL })
+		part(f.decor, "Flower", Vector3.one * 0.5, CFrame.new(p), tint, M.SmoothPlastic, { shape = BALL })
 		part(f.decor, "Stem", Vector3.new(0.1, 0.35, 0.1), CFrame.new(p - Vector3.new(0, 0.3, 0)), Color3.fromRGB(70, 120, 60), M.Grass)
 	end
 	for k = 1, 3 do

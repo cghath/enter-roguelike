@@ -39,7 +39,7 @@ end
 -- The player's own settings (the ⚙ panel, under Settings): music and sound-effect volume (0 to 1), effects quality
 -- (0 automatic, or 1 low, 2 medium, 3 high, held there) and calm (fewer screen flashes and less shaking). Every sound
 -- plays in one of two SoundGroups, so the volumes reach all of them.
-local prefs = { music = 1, sfx = 1, quality = 0, calm = false }
+local prefs = { music = 1, sfx = 1, quality = 0, calm = false, assist = true }
 prefs.effectsGroup = Instance.new("SoundGroup")
 prefs.effectsGroup.Name = "Effects"
 prefs.effectsGroup.Parent = game:GetService("SoundService")
@@ -247,9 +247,13 @@ local function make(class, props, parent)
 	inst.Parent = parent
 	return inst
 end
+-- (Scaled text never shrinks below 13 where its box has room for it, or a phone's small screen makes it unreadable.)
 local function text(parent, props)
 	local l = make("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextColor3 = WHITE, TextScaled = true }, parent)
 	for k, v in pairs(props) do l[k] = v end
+	if l.TextScaled and l.Size.Y.Scale == 0 and l.Size.Y.Offset >= 16 and not l:FindFirstChildOfClass("UITextSizeConstraint") then
+		make("UITextSizeConstraint", { MinTextSize = 13 }, l)
+	end
 	return l
 end
 local function round(inst, r)
@@ -908,6 +912,16 @@ function bulletLook.give(b, style)
 	if halo then halo.Transparency = perf.level >= 3 and 0.8 or 1 end
 end
 
+-- Teammates' shots are drawn fainter than your own, so a red Heartbeat round, a pink rose shard or a possessed
+-- Soldier's shot can't pass for an enemy's. (Pooled looks are reused, so yours are set back to full each time.)
+function bulletLook.fade(root, faint)
+	local k = faint and 0.5 or 0
+	if root:IsA("BasePart") then root.LocalTransparencyModifier = k end
+	for _, d in ipairs(root:GetDescendants()) do
+		if d:IsA("BasePart") then d.LocalTransparencyModifier = k end
+	end
+end
+
 function bulletLook.drop(b)
 	if b.trail then b.trail.Enabled = false end
 	local sparkle = b.part:FindFirstChildOfClass("ParticleEmitter")
@@ -1074,6 +1088,7 @@ local function addBullet(b)
 		local trail = b.owner and Shared.COSMETIC_BY_ID[b.owner:GetAttribute("Trail") or ""]
 		if trail and Shared.ATTACKS[b.kind] and Shared.ATTACKS[b.kind].gun and not style.flap then style = bulletLook.skin(style, trail) end
 		bulletLook.give(b, style)
+		bulletLook.fade(b.part, b.owner ~= nil and b.owner ~= player)
 		b.lx, b.lz = b.x, b.z
 		table.insert(bullets, b)
 		return
@@ -3109,6 +3124,7 @@ special.flocks = {} -- player -> { crows = { crow... } }
 special.lastSwoop = 0 -- when one of your crows last swooped at your screen
 special.glows = {} -- player -> the glow of their open lantern
 special.soak = {} -- enemy bullet ids your lantern swallowed this frame, for the server
+special.blocked = {} -- enemy bullet ids your Shield Knight body blocked this frame, for the server
 special.lanternOpen, special.lanternHeld = false, false
 special.lanternAt, special.lanternReady = 0, 0 -- when yours opened, and when it can open again
 special.aimSentAt, special.gulpAt = 0, 0
@@ -3405,6 +3421,10 @@ function special.update()
 		special.aimSentAt = now
 		special.aimRemote:FireServer(aimPoint)
 	end
+	if #special.blocked > 0 then
+		special.lanternRemote:FireServer("block", special.blocked)
+		special.blocked = {}
+	end
 	if #special.soak > 0 then
 		special.lanternRemote:FireServer("soak", special.soak)
 		-- (Counted here at once, so a quick release fires them all; the server's count follows.)
@@ -3588,13 +3608,15 @@ function touch.update()
 end
 
 -- Phones can't aim precisely: snap to the nearest enemy within about 20 degrees of where you point
--- (or simply the nearest one if you're holding without dragging).
+-- (or simply the nearest one if you're holding without dragging). Not to a weakened (purple) one, which you'd
+-- rather possess than kill, nor one behind a wall; and not at all with Aim assist off in the settings.
 function touch.assist(root, dir)
+	if not prefs.assist then return dir end
 	local best, bestScore
 	for _, m in ipairs(enemyFolder:GetChildren()) do
 		local to = (m:GetPivot().Position - root.Position) * flat
 		local dist = to.Magnitude
-		if dist > 1 and dist < 50 then
+		if dist > 1 and dist < 50 and not m:FindFirstChild("Weak") and not workspace:Raycast(root.Position, to, rayParams) then
 			local score
 			if dir then
 				local angle = math.deg(math.acos(math.clamp(to.Unit:Dot(dir), -1, 1)))
@@ -4482,14 +4504,14 @@ function book.update()
 end
 
 -- Settings ------------------------------------------------------------------------------------------------------
--- The ⚙ button (above ♪): music and sound-effect volume, effects quality and calmer effects. Changes are sent to
+-- The ⚙ button (above ♪): music and sound-effect volume, effects quality, calmer effects and aim assist. Changes are sent to
 -- the server a moment after the last click, and saved with your progress (they come back in the Prefs attribute).
 prefs.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -124), Size = UDim2.new(0, 32, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "⚙", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
 round(prefs.button, 8)
-prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 300), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 360), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
 round(prefs.panel, 14)
 make("UIStroke", { Color = GOLD, Thickness = 2 }, prefs.panel)
-make("UISizeConstraint", { MaxSize = Vector2.new(460, 300) }, prefs.panel)
+make("UISizeConstraint", { MaxSize = Vector2.new(460, 360) }, prefs.panel)
 text(prefs.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.6, 0, 0, 30), Text = "SETTINGS", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
 prefs.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, prefs.panel)
 round(prefs.close, 8)
@@ -4523,18 +4545,20 @@ prefs.musicValue = prefs.row(1, "Music", nil, { { "−", prefStep("music", -0.1)
 prefs.sfxValue = prefs.row(2, "Sound effects", nil, { { "−", prefStep("sfx", -0.1) }, { "+", prefStep("sfx", 0.1) } })
 prefs.qualityValue = prefs.row(3, "Effects", "Auto lightens them when frames drop", { { ">", function() prefs.quality = (prefs.quality + 1) % 4 end } })
 prefs.calmValue = prefs.row(4, "Calmer effects", "Fewer screen flashes, less shaking", { { ">", function() prefs.calm = not prefs.calm end } })
+prefs.assistValue = prefs.row(5, "Aim assist", "Touch and pad aim snap to enemies", { { ">", function() prefs.assist = not prefs.assist end } })
 function prefs.refresh()
 	prefs.musicValue.Text = math.floor(prefs.music * 100 + 0.5) .. "%"
 	prefs.sfxValue.Text = math.floor(prefs.sfx * 100 + 0.5) .. "%"
 	prefs.qualityValue.Text = ({ [0] = "AUTO", "LOW", "MEDIUM", "HIGH" })[prefs.quality]
 	prefs.calmValue.Text = prefs.calm and "ON" or "OFF"
+	prefs.assistValue.Text = prefs.assist and "ON" or "OFF"
 end
 -- Off to the server once the clicking stops.
 function prefs.send()
 	prefs.sendAt = os.clock()
 	task.delay(0.8, function()
 		if os.clock() - prefs.sendAt < 0.75 then return end
-		remotes:WaitForChild("Prefs"):FireServer({ music = prefs.music, sfx = prefs.sfx, quality = prefs.quality, calm = prefs.calm })
+		remotes:WaitForChild("Prefs"):FireServer({ music = prefs.music, sfx = prefs.sfx, quality = prefs.quality, calm = prefs.calm, assist = prefs.assist })
 	end)
 end
 -- The saved settings, when your progress loads.
@@ -4545,6 +4569,7 @@ function prefs.load()
 	prefs.sfx = tonumber(saved.sfx) or prefs.sfx
 	prefs.quality = tonumber(saved.quality) or prefs.quality
 	prefs.calm = saved.calm == true
+	prefs.assist = saved.assist ~= false
 	prefs.apply()
 	prefs.refresh()
 end
@@ -4563,6 +4588,58 @@ function prefs.toggle(on)
 end
 prefs.button.Activated:Connect(function() prefs.toggle(not prefs.panel.Visible) playSound("pickup", 1.8) end)
 prefs.close.Activated:Connect(function() prefs.toggle(false) end)
+
+-- Controllers and the menus: View (Back) opens the settings; in the lobby LB opens the GUNS book and RB STYLE (in a
+-- run those two are ward and reload); R3 turns the music on or off; B closes whichever menu is open. A menu opened
+-- this way selects its first button (not its X), so the D-pad moves between buttons and A presses one.
+function pad.focus(panel, skip)
+	if not pad.active then return end
+	local first, firstAt
+	for _, d in ipairs(panel:GetDescendants()) do
+		if d:IsA("GuiButton") and d ~= skip then
+			local shown, up = true, d
+			while up and up ~= panel do
+				if up:IsA("GuiObject") and not up.Visible then shown = false break end
+				up = up.Parent
+			end
+			local at = d.AbsolutePosition
+			if shown and (not firstAt or at.Y < firstAt.Y - 4 or (math.abs(at.Y - firstAt.Y) <= 4 and at.X < firstAt.X)) then first, firstAt = d, at end
+		end
+	end
+	GuiService.SelectedObject = first
+end
+function pad.closeMenus()
+	if prefs.panel.Visible then prefs.toggle(false) elseif book.open then book.toggle(false) elseif wardrobe.open then wardrobe.toggle(false) end
+	local sel = GuiService.SelectedObject
+	if sel and (sel:IsDescendantOf(prefs.panel) or sel:IsDescendantOf(book.panel) or sel:IsDescendantOf(wardrobe.panel)) then GuiService.SelectedObject = nil end
+end
+UserInputService.InputBegan:Connect(function(input)
+	local k = input.KeyCode
+	local lobby = not player:GetAttribute("InRun") and not belt.panelOpen
+	if k == Enum.KeyCode.ButtonSelect then
+		if prefs.panel.Visible then pad.closeMenus() else
+			prefs.toggle(true)
+			pad.focus(prefs.panel, prefs.close)
+		end
+	elseif k == Enum.KeyCode.ButtonL1 and lobby then
+		if book.open then pad.closeMenus() else
+			prefs.toggle(false)
+			wardrobe.toggle(false)
+			book.toggle(true)
+			task.defer(pad.focus, book.panel, book.close) -- (once its tiles are laid out)
+		end
+	elseif k == Enum.KeyCode.ButtonR1 and lobby then
+		if wardrobe.open then pad.closeMenus() else
+			prefs.toggle(false)
+			wardrobe.toggle(true)
+			task.defer(pad.focus, wardrobe.panel, wardrobe.close)
+		end
+	elseif k == Enum.KeyCode.ButtonR3 then
+		music.toggle()
+	elseif k == Enum.KeyCode.ButtonB then
+		pad.closeMenus()
+	end
+end)
 
 -- Possession tip ----------------------------------------------------------------------------------
 -- Until you've possessed something, a tip explains it at the first fight, then an arrow points at the first
@@ -5494,8 +5571,9 @@ RunService.RenderStepped:Connect(function(dt)
 					special.gulp(to)
 				elseif canBeHit and myShield and segDist(root.Position, from, to) < b.radius + Shared.PLAYER_RADIUS
 					and moving.Magnitude > 0.001 and moving.Unit:Dot(root.CFrame.LookVector) < -0.35 then
-					-- Inside a Shield Knight: bullets hitting your front are blocked.
+					-- Inside a Shield Knight: bullets hitting your front are blocked (for everyone: the server is told below).
 					removeBullet(b)
+					table.insert(special.blocked, b.id)
 					burst(to, Color3.fromRGB(220, 230, 255), 5, 0.3)
 					playSound("ehit", 2.4)
 				elseif canBeHit and segDist(root.Position, from, to) < b.radius + Shared.PLAYER_RADIUS then
@@ -5575,10 +5653,22 @@ RunService.RenderStepped:Connect(function(dt)
 	local picked = player:GetAttribute("Cards") or ""
 	if picked ~= hud.cardsShown then
 		hud.cardsShown = picked
-		local names = {}
+		-- (A card taken again shows as x2, and past 8 kinds the rest is "+N more", so the list stays in its box.)
+		local order, count = {}, {}
 		for _, id in ipairs(string.split(picked, ",")) do
+			if Shared.CARD_BY_ID[id] then
+				if not count[id] then table.insert(order, id) end
+				count[id] = (count[id] or 0) + 1
+			end
+		end
+		local names = {}
+		for i, id in ipairs(order) do
+			if i > 8 then
+				table.insert(names, "+" .. (#order - 8) .. " more")
+				break
+			end
 			local card = Shared.CARD_BY_ID[id]
-			if card then table.insert(names, card.icon .. " " .. card.name) end
+			table.insert(names, card.icon .. " " .. card.name .. (count[id] > 1 and " x" .. count[id] or ""))
 		end
 		hud.cardList.Text = table.concat(names, "   ")
 	end
@@ -5588,8 +5678,8 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.blanks.Visible = inRun
 	hud.gun.Visible = inRun
 	if pad.active then
-		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  D-pad ◀ ▶ switch gun  ·  X flip a table"
-			or "Left stick move  ·  Right stick look  ·  A jump  ·  D-pad up: watch a run  ·  Stand in a glowing circle to start a run"
+		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  D-pad ◀ ▶ switch gun  ·  X flip a table  ·  View settings"
+			or "Left stick move  ·  A jump  ·  LB guns  ·  RB style  ·  View settings  ·  D-pad up: watch a run  ·  Stand in a glowing circle to start a run"
 	else
 		hud.hint.Text = inRun and lob.hintRun or "WASD move  ·  Shift sprint  ·  Space jump  ·  Right-drag to look  ·  Stand in a glowing circle to start a run"
 	end

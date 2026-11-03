@@ -39,10 +39,11 @@ end
 function G.killEnemy(e, possessed)
 	if e.dead then return end
 	e.dead = true
+	-- (A body someone took over pays its souls too: possessing is the game, not a way to lose out.)
+	dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
 	if not possessed then
 		fx("edie", e.pos, e.def.color, e.def.boss, e.kind)
 		if not e.def.boss and math.random() < 0.06 then dropHeart(e.pos) end
-		dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
 		retire(e.model)
 	else
 		e.model:Destroy()

@@ -59,7 +59,7 @@ local function syncProfile(player)
 	if shop.refresh then shop.refresh(player) end
 end
 
--- The player's settings (the ⚙ panel): only these four, in range, are kept, and saved with their progress.
+-- The player's settings (the ⚙ panel): only these five, in range, are kept, and saved with their progress.
 function shop.cleanPrefs(t)
 	if type(t) ~= "table" then return nil end
 	local function unit(v, default)
@@ -67,7 +67,8 @@ function shop.cleanPrefs(t)
 		return v and v == v and math.clamp(math.floor(v * 10 + 0.5) / 10, 0, 1) or default
 	end
 	local q = tonumber(t.quality)
-	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true }
+	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true,
+		assist = t.assist ~= false }
 end
 local function loadProfile(player)
 	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, loaded = false, dirty = false }

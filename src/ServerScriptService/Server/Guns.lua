@@ -13,7 +13,7 @@ local clampToRoom, damageEnemy, lobBomb, markSeen, special = G.clampToRoom, G.da
 -- Crow Caller and Lich's Lantern (Shared.CROWS, LANTERN), and the co-op soul burst when two players' bullets
 -- meet (Shared.CLASH). Players' screens draw all of it from attributes (Crows, Lantern, LanternOpen on the
 -- player) and fx.
-special.lanternRemote = remote("Lantern") -- ("open", bool) or ("soak", { enemy bullet ids it swallowed })
+special.lanternRemote = remote("Lantern") -- ("open", bool), ("soak", { enemy bullet ids it swallowed }), or ("block", ids)
 special.aimRemote = remote("Aim") -- where a Crow Caller is aiming, a few times a second
 
 function special.reset(player)
@@ -131,6 +131,20 @@ special.lanternRemote.OnServerEvent:Connect(function(player, action, data)
 			end
 		end
 		player:SetAttribute("Lantern", n > 0 and n or nil)
+	elseif action == "block" and root and type(data) == "table" then
+		-- A Shield Knight's (or Bulwark's) shield stopped these on the player's screen: gone for everyone, so a
+		-- teammate behind them is covered too. (Only bullets that can have been at the shield.)
+		local body = player:GetAttribute("Body") or ""
+		local def = Shared.ENEMIES[body]
+		if not def or not Shared.ATTACKS[def.attack].shield then return end
+		local now = workspace:GetServerTimeNow()
+		for k = 1, math.min(#data, 15) do
+			local b = enemyBullets[data[k]]
+			if b and ((bulletAt(b, now - b.t0) - root.Position) * flat).Magnitude < Shared.PLAYER_RADIUS + 4 then
+				enemyBullets[data[k]] = nil
+				toAudience(GoneRemote, data[k])
+			end
+		end
 	end
 end)
 
@@ -310,11 +324,13 @@ function special.burst(pos, damage)
 	end
 	fx("clash", pos, Shared.CLASH.radius)
 end
+special.clashAt = {} -- "userId:userId" -> when that pair last burst (see Shared.CLASH.cooldown)
 function special.clash()
 	local n = #playerBullets
 	if n < 2 then return end
 	local selfToo = testSwitch("EnterTestClash")
 	local popped = {}
+	local clock = os.clock()
 	for a = 1, n do
 		local b = playerBullets[a]
 		if b.owner and b.fx0 and not b.stuck and not popped[b] then
@@ -327,7 +343,10 @@ function special.clash()
 					local vv = vx * vx + vz * vz
 					local t = vv > 1e-6 and math.clamp(-(px * vx + pz * vz) / vv, 0, 1) or 0
 					local dx, dz = px + vx * t, pz + vz * t
-					if dx * dx + dz * dz < (b.radius + c.radius + 0.3) ^ 2 then
+					local u, w = b.owner.UserId, c.owner.UserId
+					local pair = math.min(u, w) .. ":" .. math.max(u, w)
+					if dx * dx + dz * dz < (b.radius + c.radius + 0.3) ^ 2 and clock >= (special.clashAt[pair] or 0) + Shared.CLASH.cooldown then
+						special.clashAt[pair] = clock
 						popped[b], popped[c] = true, true
 						local pos = Vector3.new(b.fx0 + (b.lx - b.fx0) * t, Y, b.fz0 + (b.lz - b.fz0) * t)
 						special.burst(pos, (b.damage + c.damage) * Shared.CLASH.mult)
@@ -374,7 +393,8 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		-- A lobbed bomb lands where you aimed (dir's length is the distance), up to the attack's range.
 		local land = root.Position + dir.Unit * math.clamp(dir.Magnitude, 6, attack.range)
 		local damage = attack.damage + (attack.gun and player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or 0)
-		lobBomb(root.Position, Vector3.new(land.X, Y, land.Z), attack.flight, false, damage * (player:GetAttribute("DmgMult") or 1) * (attack.gun and 1 or player:GetAttribute("HostDmg") or 1), attack.blast)
+		local mult = attack.gun and player:GetAttribute("GunMult") or player:GetAttribute("HostDmg") or 1
+		lobBomb(root.Position, Vector3.new(land.X, Y, land.Z), attack.flight, false, damage * (player:GetAttribute("DmgMult") or 1) * mult, attack.blast)
 		local look = player.Character and player.Character:FindFirstChild("BodyLook")
 		if look then look:SetAttribute("ShotN", (look:GetAttribute("ShotN") or 0) + 1) end
 		return
@@ -384,9 +404,10 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		or workspace:Raycast(root.Position, (origin - root.Position) * flat, rayParams) then
 		origin = root.Position
 	end
-	-- Hot rounds from the chest add to whichever gun you hold.
+	-- Berserker adds to whichever gun you hold, and Hot Rounds (the card or the chest's) multiply it.
 	local damage = attack.gun and attack.damage + player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or attack.damage
 	damage *= player:GetAttribute("DmgMult") or 1
+	if attack.gun then damage *= player:GetAttribute("GunMult") or 1 end
 	if attack.active then damage *= Shared.radDamage(player:GetAttribute("RadLevel") or 0) end -- Heartbeat Revolver beats in a row
 	if not attack.gun then damage *= player:GetAttribute("HostDmg") or 1 end -- Brutal / Hungry Hosts cards
 	-- Gun cards: extra shots, bigger shots, piercing and bouncing.

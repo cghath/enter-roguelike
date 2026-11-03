@@ -41,7 +41,7 @@ Shared.ENEMY_BULLET_RADIUS = 0.6
 -- back), charge (seconds to charge fully; chargedDamage and chargedRadius at full charge).
 Shared.ATTACKS = {
 	pistol = { name = "Pistol", gun = true, cooldown = 0.2, speed = 75, damage = 2, radius = 0.45, angles = { 0 }, clip = 10, reload = 0.9, kick = 0.5, shell = Color3.fromRGB(230, 185, 90), color = Color3.fromRGB(255, 230, 120), desc = "Quick, steady candle-fire shots. Every run starts with it" },
-	repeater = { name = "Ecto Repeater", gun = true, cooldown = 0.11, speed = 85, damage = 2, radius = 0.5, angles = { 0 }, pierce = true, clip = 30, reload = 1.4, kick = 0.3, shell = Color3.fromRGB(120, 255, 170), color = Color3.fromRGB(120, 255, 170), desc = "Fast shots that pierce through enemies" },
+	repeater = { name = "Ecto Repeater", gun = true, cooldown = 0.11, speed = 85, damage = 2, radius = 0.5, angles = { 0 }, pierce = true, clip = 20, reload = 1.8, kick = 0.3, shell = Color3.fromRGB(120, 255, 170), color = Color3.fromRGB(120, 255, 170), desc = "Fast shots that pierce through enemies" },
 	buster = { name = "Bone Buster", gun = true, cooldown = 0.55, speed = 65, damage = 2, radius = 0.45, angles = { -16, -8, 0, 8, 16 }, clip = 4, reload = 1.3, kick = 1.1, shell = Color3.fromRGB(200, 55, 50), shells = 2, breakOpen = true, color = Color3.fromRGB(240, 230, 200), desc = "A five-shot spread that shreds up close" },
 	lance = { name = "Grave Lance", gun = true, cooldown = 0.7, speed = 120, damage = 9, radius = 0.6, angles = { 0 }, pierce = true, clip = 3, reload = 1.5, kick = 1.3, shell = Color3.fromRGB(200, 140, 255), color = Color3.fromRGB(200, 140, 255), desc = "Slow, heavy shots that pierce everything" },
 	nailer = { name = "Coffin Nailer", gun = true, cooldown = 0.42, burst = 3, burstGap = 0.07, speed = 95, damage = 2, radius = 0.35, angles = { 0 }, clip = 6, reload = 1.0, kick = 0.45, shell = Color3.fromRGB(150, 150, 165), color = Color3.fromRGB(215, 215, 228), desc = "Fires bursts of three fast nails" },
@@ -69,8 +69,8 @@ Shared.ATTACKS = {
 	-- or in the wall they hit, cutting enemies that walk over them. Reloading (R, or emptying the clip) calls every
 	-- one back at once, flying home through everything in its way at recall.mult times the damage. See
 	-- Shared.stickBullet and Shared.recallBullet.
-	revenant = { name = "Revenant Blades", gun = true, cooldown = 0.28, speed = 85, damage = 2.5, radius = 0.5, angles = { 0 }, pierce = true, life = 10,
-		recall = { stick = 0.42, speed = 95, mult = 1.6 }, clip = 5, reload = 0.9, kick = 0.4, color = Color3.fromRGB(150, 230, 255),
+	revenant = { name = "Revenant Blades", gun = true, cooldown = 0.28, speed = 85, damage = 2.2, radius = 0.5, angles = { 0 }, pierce = true, life = 10,
+		recall = { stick = 0.42, speed = 95, mult = 1.2 }, clip = 5, reload = 0.9, kick = 0.4, color = Color3.fromRGB(150, 230, 255),
 		desc = "Throws ghostly blades that stick where they land. Reload to call them all back, cutting through everything in their way" },
 	-- The Hollow Cathedral's guns (floor = 2): only its chests and Armory hold them at first; finding one puts it up
 	-- for sale at the Soul Forge. (Special guns rules below.)
@@ -89,11 +89,11 @@ Shared.ATTACKS = {
 	-- (speed is only for the bestiary's range bar: range / flight.)
 	mortar = { name = "Meteor Mortar", gun = true, floor = 3, cooldown = 0.75, lob = true, range = 40, flight = 0.7, speed = 57, life = 0.7, damage = 9, blast = 7, radius = 0.8, angles = { 0 }, clip = 4, reload = 1.5, kick = 1.3, shell = Color3.fromRGB(120, 90, 80), color = Color3.fromRGB(255, 140, 70), desc = "Lobs a meteor over cover to where you aim. It bursts, hitting everything close by" },
 	-- Starcaller (split): a slow star that bursts into stardust where it hits an enemy; the stardust hunts the rest.
-	starcaller = { name = "Starcaller", gun = true, floor = 3, cooldown = 0.5, speed = 48, damage = 4, radius = 0.75, angles = { 0 }, split = "stardust", clip = 6, reload = 1.3, kick = 0.6, shell = Color3.fromRGB(150, 170, 255), color = Color3.fromRGB(255, 235, 140), desc = "Calls a star that bursts into five motes of stardust when it hits, and the stardust hunts other enemies" },
+	starcaller = { name = "Starcaller", gun = true, floor = 3, cooldown = 0.5, speed = 48, damage = 6, radius = 0.75, angles = { 0 }, split = "stardust", clip = 6, reload = 1.3, kick = 0.6, shell = Color3.fromRGB(150, 170, 255), color = Color3.fromRGB(255, 235, 140), desc = "Calls a star that bursts into five motes of stardust when it hits, and the stardust hunts other enemies" },
 	-- Storm Coil (chain): a bolt that arcs on from the enemy it hits to the nearest enemy it hasn't touched within
 	-- chainRange studs (not through walls), chain more times, each hit doing chainFalloff of the last. The first time
 	-- its lightning touches an enemy, that enemy is stunned (dazed) for stun seconds; bosses shrug it off.
-	storm = { name = "Storm Coil", gun = true, floor = 3, cooldown = 0.45, speed = 140, damage = 3, radius = 0.5, angles = { 0 }, life = 0.35, chain = 3, chainRange = 20, chainFalloff = 0.75, stun = 1,
+	storm = { name = "Storm Coil", gun = true, floor = 3, cooldown = 0.45, speed = 140, damage = 4.5, radius = 0.5, angles = { 0 }, life = 0.35, chain = 3, chainRange = 20, chainFalloff = 0.75, stun = 1,
 		clip = 8, reload = 1.4, kick = 0.6, color = Color3.fromRGB(140, 220, 255), desc = "A bolt of lightning that arcs through up to three more enemies, stunning each one the first time it's hit" },
 	-- The Clockwork Belfry's guns (floor = 4).
 	-- Second Hand (echo): each shot leaves its echo hanging where it was fired, and echo seconds later the echo flies
@@ -102,7 +102,7 @@ Shared.ATTACKS = {
 		color = Color3.fromRGB(255, 228, 150), desc = "Every shot leaves its echo hanging in the air, and half a second later the echo fires too" },
 	-- Gear Grinder (wallSplit): a slow sawtooth gear that cuts through enemies, and breaks into three smaller gears
 	-- where it hits a wall (gear_shard), flying on off the wall and bouncing round the room.
-	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 48, damage = 4, radius = 1, angles = { 0 }, pierce = true, wallSplit = "gear_shard", life = 3.2, clip = 4, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
+	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 48, damage = 6, radius = 1, angles = { 0 }, pierce = true, wallSplit = "gear_shard", life = 3.2, clip = 5, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
 		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and breaks into three bouncing gears when it hits a wall" },
 	gear_shard = { name = "Gear Grinder", gun = true, form = true, cooldown = 1, speed = 52, damage = 2.5, radius = 0.6, angles = { -35, 0, 35 }, pierce = true, bounce = 2, life = 1.5, color = Color3.fromRGB(225, 185, 100) },
 	-- A belfry mantel clock's two hands, flung out as it breaks (see Shared.PROPS): heavy, spinning, piercing.
@@ -177,8 +177,9 @@ function Shared.lanternAngles(n)
 	return list
 end
 -- Co-op: when two players' bullets meet, they pop in a soul burst that hurts enemies within radius (both
--- bullets' damage, times mult) and wipes out enemy bullets there.
-Shared.CLASH = { radius = 7, mult = 2 }
+-- bullets' damage, times mult) and wipes out enemy bullets there. The same two players can't burst again for
+-- cooldown seconds (or two teammates shooting at each other made a bullet-proof zone).
+Shared.CLASH = { radius = 7, mult = 1, cooldown = 1.5 }
 -- Holy Water Sprayer puddles: each lasts life seconds and burns enemies within radius for damage every tick
 -- seconds (at most max at once a player). Censer Flail smoke: every few swings (every), swallows enemy bullets
 -- within radius for life seconds. (A puff a swing for longer than the gap between swings was a bullet-proof bubble.)
@@ -879,7 +880,7 @@ Shared.CARDS = {
 	{ id = "heart", rarity = "common", icon = "♥", name = "Bone Heart", text = "+1 max heart, filled" },
 	{ id = "mend", rarity = "common", icon = "✚", name = "Second Wind", text = "Heal all your hearts" },
 	{ id = "blank", rarity = "common", icon = "◎", name = "Spare Wards", text = "+2 wards" },
-	{ id = "hot", rarity = "common", icon = "🔥", name = "Hot Rounds", text = "Your gun does +1 damage" },
+	{ id = "hot", rarity = "common", icon = "🔥", name = "Hot Rounds", text = "Your gun does 20% more damage" },
 	{ id = "rapid", rarity = "common", icon = "⚡", name = "Rapid Trigger", text = "Your gun fires 15% faster" },
 	{ id = "big", rarity = "common", icon = "⬤", name = "Big Shots", text = "Your gun's shots are 40% bigger" },
 	{ id = "swift", rarity = "common", icon = "👟", name = "Quick Feet", text = "Move 15% faster" },
@@ -916,6 +917,7 @@ Shared.CARD_ROOMS = 2 -- fight rooms on each floor that deal a card when cleared
 Shared.CARD_STATS = {
 	SpeedMult = 1, RollMult = 1, RollDelay = 0, ShotSize = 1, Pierce = false, Bounce = 0, ExtraShots = 0, ReloadMult = 1, ClipMult = 1,
 	BodyMult = 1, Reach = 0, EjectHeal = 0, EjectPower = 1, HostDmg = 1, DecayMult = 1, Phoenix = false,
+	GunMult = 1, -- (Hot Rounds: +20% gun damage each, so it helps a shotgun no more than a rifle)
 }
 
 -- How an attack's shots come out once a player's cards are counted: the angles, bullet size, whether they

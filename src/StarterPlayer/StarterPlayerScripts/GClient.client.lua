@@ -840,29 +840,39 @@ end
 -- Bullet looks made in Blender (art/blender/bullets.py), in ReplicatedStorage.BulletModels as one model per gun with
 -- a MeshPart per layer: where a gun's model is there, its layers take the place of the blocks and balls above. Each
 -- part says its size and where it sits in look units (LookSize, LookOffset); { layer, colour, transparency, material }.
+-- (Auras only a faint haze: any stronger and they swallow the shape; a shot style still tints them.)
 do
 	local C = Color3.fromRGB
 	local plain = Enum.Material.SmoothPlastic
 	bulletLook.MESHES = {
-		pistol = { { "aura", C(255, 100, 30), 0.82 }, { "glow", C(255, 130, 35), 0.1 }, { "body", C(255, 240, 210) }, { "core", C(255, 235, 150) } },
-		repeater = { { "aura", C(40, 220, 100), 0.85 }, { "glow", C(60, 240, 120), 0.2 }, { "core", C(230, 255, 235) } },
+		pistol = { { "aura", C(255, 100, 30), 0.93 }, { "glow", C(255, 130, 35), 0.1 }, { "body", C(255, 240, 210) }, { "core", C(255, 235, 150) } },
+		repeater = { { "aura", C(40, 220, 100), 0.93 }, { "glow", C(60, 240, 120), 0.2 }, { "core", C(230, 255, 235) } },
 		buster = { { "body", C(240, 232, 205), 0, plain }, { "detail", C(140, 96, 78), 0, plain } },
-		lance = { { "aura", C(140, 80, 255), 0.86 }, { "body", C(165, 105, 255) }, { "glow", C(215, 180, 255), 0.15 }, { "core", C(255, 255, 255) } },
+		lance = { { "aura", C(140, 80, 255), 0.93 }, { "body", C(165, 105, 255) }, { "glow", C(215, 180, 255), 0.15 }, { "core", C(255, 255, 255) } },
 		nailer = { { "body", C(165, 165, 185) }, { "detail", C(110, 110, 130) }, { "core", C(240, 240, 255) } },
-		seeker = { { "aura", C(90, 170, 255), 0.86 }, { "body", C(205, 245, 255) }, { "glow", C(120, 205, 255), 0.15 }, { "detail", C(15, 18, 35), 0, plain } },
+		seeker = { { "aura", C(90, 170, 255), 0.93 }, { "body", C(205, 245, 255) }, { "glow", C(120, 205, 255), 0.15 }, { "detail", C(15, 18, 35), 0, plain } },
 	}
 	local models = ReplicatedStorage:FindFirstChild("BulletModels")
 	for id, layers in pairs(bulletLook.MESHES) do
 		local model = models and models:FindFirstChild(id)
 		local style = bulletLook.styles[id]
 		if model and style then
-			local bits = {}
+			local bits, tail = {}, 0
 			for _, l in ipairs(layers) do
 				local part = model:FindFirstChild(l[1])
 				local size, at = part and part:GetAttribute("LookSize"), part and part:GetAttribute("LookOffset")
-				if size and at then table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part }) end
+				if size and at then
+					table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part })
+					if l[1] ~= "aura" then tail = math.max(tail, at.Z + size.Z / 2) end
+				end
 			end
-			if #bits > 0 then style.bits = bits end
+			if #bits > 0 then
+				-- (The shape is the show now: its streak is only a thin wisp, and it and everything else left behind
+				-- (a shot style's line, strands and bursts) start where the shape ends, not over it.)
+				style.bits, style.tail = bits, tail
+				local t = style.trail
+				if t then style.trail = { w = 0.12, life = 0.05, z = tail, fade = 0.65, t[1], t[2] } end
+			end
 		end
 	end
 end
@@ -965,7 +975,10 @@ function bulletLook.build(style, s)
 		e:SetAttribute("Rate", d.rate) -- (the full rate; perf trims it)
 		e.Speed = NumberRange.new(0)
 		e.Rotation = NumberRange.new(0, 360)
-		e.Parent = root
+		local at = Instance.new("Attachment") -- (behind the shape, see bulletLook.MESHES)
+		at.Position = Vector3.new(0, 0, d.at * s)
+		at.Parent = root
+		e.Parent = at
 	end
 	local trail = style.trail and bulletLook.ribbon(root, style.trail, s)
 	root.Parent = bulletFolder
@@ -993,7 +1006,7 @@ function bulletLook.give(b, style)
 		t.Lifetime = (t:GetAttribute("Life") or t.Lifetime) * (perf.level == 1 and 0.5 or 1)
 	end
 	-- (Trimmed to the effects level: fewer sparkles, and no halo round a trail shot below the top level.)
-	for _, e in ipairs(root:GetChildren()) do
+	for _, e in ipairs(root:GetDescendants()) do
 		if e:IsA("ParticleEmitter") then
 			e.Rate = perf.n(e:GetAttribute("Rate") or e.Rate, 0.35, e.Name == "Drops" and 0.3 or 0)
 			e.Enabled = e.Rate > 0
@@ -1016,7 +1029,7 @@ end
 function bulletLook.drop(b)
 	if b.trail then b.trail.Enabled = false end
 	for _, t in ipairs(bulletLook.strands[b.part] or {}) do t.Enabled = false end
-	for _, e in ipairs(b.part:GetChildren()) do
+	for _, e in ipairs(b.part:GetDescendants()) do
 		if e:IsA("ParticleEmitter") then e.Enabled = false end
 	end
 	b.part.CFrame = CFrame.new(0, -500, 0)
@@ -1168,10 +1181,10 @@ function bulletLook.skin(style, c)
 		skin.trail = { w = (c.line or 0.4) / show, life = 0.4, z = t and t.z, fade = 0, core, glow }
 		for k, sd in ipairs(c.strands or {}) do
 			local from, to = k % 2 == 1 and core or glow, k % 2 == 1 and glow or tail
-			table.insert(skin.bits, { "ball", Vector3.one * 0.3 / show, from, 0, CFrame.Angles(0, 0, sd.phase or 0) * CFrame.new(sd.r / show, 0, 0), roll = sd.roll,
+			table.insert(skin.bits, { "ball", Vector3.one * 0.3 / show, from, 0, CFrame.new(0, 0, style.tail or 0) * CFrame.Angles(0, 0, sd.phase or 0) * CFrame.new(sd.r / show, 0, 0), roll = sd.roll,
 				strand = { w = (sd.w or 0.3) / show, life = sd.life or 0.45, fade = 0, from, to } })
 		end
-		skin.drops = c.drops and { burst = c.burst, rate = c.drops.rate, size = c.drops.size, dark = c.dark, glow = glow, tail = tail }
+		skin.drops = c.drops and { burst = c.burst, rate = c.drops.rate, size = c.drops.size * 0.7, dark = c.dark, glow = glow, tail = tail, at = style.tail or 0 }
 	elseif not style.skinW then
 		-- (About 2.6 studs across however big the look is drawn, so a big look like the censer's doesn't get a huge one.)
 		table.insert(skin.bits, { "ball", Vector3.one * 2.6 / show, glow, 0.8, name = "Halo" })

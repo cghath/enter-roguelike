@@ -266,36 +266,46 @@ game:BindToClose(function()
 	end
 end)
 
--- The Soul Forge in the lobby: spend souls to unlock guns for the Armory. It stays between runs.
+-- The Soul Forge in the lobby: spend souls to unlock guns for the Armory. It stays between runs. The guns stand on
+-- pedestals in two rows facing each other across the aisle from its gate to the hearth (the yard, the hearth and the
+-- gate are built by src/ServerStorage/Builders/Courtyard.lua round Shared.FORGE). Each stand is an invisible block
+-- with the pedestal model (ServerStorage.LobbyKit.GunPedestal) in it; a plain block shows if that's missing.
 local function buildForge()
 	local forge = workspace:FindFirstChild("Forge") or Instance.new("Folder")
 	forge.Name = "Forge"
 	forge:ClearAllChildren()
 	forge.Parent = workspace
+	local kit = game:GetService("ServerStorage"):FindFirstChild("LobbyKit")
+	local pedestal = kit and kit:FindFirstChild("GunPedestal")
+	local perRow = math.ceil(#Shared.GUN_SHOP / 2)
 	for i, item in ipairs(Shared.GUN_SHOP) do
 		local attack = Shared.ATTACKS[item.id]
-		-- In an arc around the Forge's brazier, open to the path on the west; every other stand a step further out,
-		-- so a long row of guns doesn't crowd.
-		local a = math.rad(100 + (i - 1) * 160 / math.max(1, #Shared.GUN_SHOP - 1))
-		local r = i % 2 == 0 and 21 or 16
-		local pos = Shared.FORGE + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+		local north = i <= perRow
+		local k = north and i - 1 or i - perRow - 1
+		local pos = Shared.FORGE + Vector3.new(-16 + k * 4.2, 0, north and -16 or 16)
 		local stand = Instance.new("Part")
 		stand.Name = "ForgeStand"
-		stand.Size = Vector3.new(3, 3, 3)
-		stand.Position = pos + Vector3.new(0, 1.5, 0)
+		stand.Size = Vector3.new(2.6, 4.4, 2.6)
+		stand.Position = pos + Vector3.new(0, 2.2, 0)
 		stand.Color = Color3.fromRGB(110, 104, 130)
-		stand.Material = Enum.Material.Marble
+		stand.Material = Enum.Material.Slate
 		stand.Anchored = true
 		stand:SetAttribute("GunId", item.id)
 		stand:SetAttribute("Cost", item.cost)
 		stand.Parent = forge
-		local gun = gunLook(item.id, CFrame.new(pos + Vector3.new(0, 4.6, 0)) * CFrame.Angles(0, math.pi / 2, 0))
+		if pedestal then
+			stand.Transparency = 1
+			local look = pedestal:Clone()
+			look:PivotTo(CFrame.new(pos) * CFrame.Angles(0, north and math.pi or 0, 0)) -- (its plaque toward the aisle)
+			look.Parent = stand
+		end
+		local gun = gunLook(item.id, CFrame.new(pos + Vector3.new(0, 5, 0)) * CFrame.Angles(0, math.pi / 2, 0))
 		gun.Parent = stand
 		-- The label is filled in on each player's screen (owned, or the price).
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "Price"
 		tag.Size = UDim2.new(6, 0, 1.9, 0) -- in studs, so it shrinks with the world on phones
-		tag.StudsOffset = Vector3.new(0, i % 2 == 0 and 7.4 or 5.4, 0) -- (staggered, so neighbours don't overlap)
+		tag.StudsOffset = Vector3.new(0, k % 2 == 1 and 6.8 or 4.8, 0) -- (staggered, so neighbours don't overlap)
 		tag.MaxDistance = 22 -- (only the labels of the stands you're at: from the path they'd pile up into a jumble)
 		tag.LightInfluence = 0
 		tag.Parent = stand
@@ -336,42 +346,6 @@ local function buildForge()
 			end
 		end)
 	end
-	-- A floor plaque inside the arc.
-	local sign = Instance.new("Part")
-	sign.Name = "ForgeSign"
-	sign.Size = Vector3.new(3.6, 0.12, 10)
-	sign.CFrame = CFrame.new(Shared.FORGE + Vector3.new(-8, 0.12, 0)) * CFrame.Angles(0, -math.pi / 2, 0)
-	sign.Color = Color3.fromRGB(30, 52, 56)
-	sign.Material = Enum.Material.Slate
-	sign.Anchored = true
-	sign.CanCollide = false
-	sign.CanQuery = false
-	sign.Parent = forge
-	local board = Instance.new("SurfaceGui")
-	board.Face = Enum.NormalId.Top
-	board.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	board.PixelsPerStud = 40
-	board.LightInfluence = 0.3
-	board.Parent = sign
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, 0, 0.6, 0)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBlack
-	title.TextScaled = true
-	title.TextColor3 = Color3.fromRGB(120, 255, 220)
-	title.TextStrokeTransparency = 0.2
-	title.Text = "SOUL FORGE"
-	title.Parent = board
-	local sub = Instance.new("TextLabel")
-	sub.Position = UDim2.new(0, 0, 0.6, 0)
-	sub.Size = UDim2.new(1, 0, 0.4, 0)
-	sub.BackgroundTransparency = 1
-	sub.Font = Enum.Font.GothamBold
-	sub.TextScaled = true
-	sub.TextColor3 = Color3.fromRGB(200, 230, 225)
-	sub.TextStrokeTransparency = 0.3
-	sub.Text = "Unlock guns for the Armory"
-	sub.Parent = board
 end
 buildForge()
 

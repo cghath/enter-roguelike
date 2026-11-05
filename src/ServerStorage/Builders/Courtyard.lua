@@ -1,9 +1,10 @@
 -- Builds the lobby's courtyard at the foot of the Spire of Souls (Workspace.Lobby.Decor.Courtyard): the Spire at its
 -- head with the two run portals at its doors, a walled yard of about 280 by 210 studs, a flagstone plaza round the
 -- soul well, cobbled paths out to the Hall of Souls (west), the Soul Forge and the Firing Range (east) and the Hall
--- of Arms (south), lampposts, statues and little graveyards in the corners. The set pieces are the Blender models in
--- ServerStorage.LobbyKit (art/blender/lobby_spire.py, lobby_kit.py). It also moves what the game looks up by name
--- into the new layout: the portals' Pads, the scrying mirror, the daily board, the Forge's brazier and the
+-- of Arms (south), lampposts, statues and little graveyards in the corners, and the Soul Forge's yard (its hearth,
+-- canopy and gate; the guns' pedestals are set out by the Forge's own code, Cosmetics.lua). The set pieces are the
+-- Blender models in ServerStorage.LobbyKit (art/blender/lobby_spire.py, lobby_kit.py, lobby_forge.py). It also moves
+-- what the game looks up by name into the new layout: the portals' Pads, the scrying mirror, the daily board and the
 -- SpawnLocation (the code's own spots are in GShared: LOBBY_SPOT, FORGE, RANGE).
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). It first deletes what it
 -- built before, and the old graveyard's fences, paths, graves and lanterns, so it can be run again. Then run
@@ -103,7 +104,7 @@ local function clearOld()
 	end
 	local decor = L:FindFirstChild("Decor")
 	local gone = { FenceRail = true, FencePost = true, FenceTip = true, GateArch = true, GateCap = true, GatePillar = true,
-		Graves = true, DeadTree = true, Lantern = true, Mausoleum = true, HallSignpost = true, Courtyard = true }
+		Graves = true, DeadTree = true, Lantern = true, Mausoleum = true, HallSignpost = true, Courtyard = true, ForgeBrazier = true }
 	for _, c in ipairs(decor:GetChildren()) do
 		if gone[c.Name] then c:Destroy() end
 	end
@@ -230,6 +231,69 @@ local function graveyard(f, rng, rect, trees, statue)
 	end
 end
 
+-- An iron railing from a to b, in as many kit railings as it takes (each stretched to fit).
+local function railing(f, a, b)
+	local len = (b - a).Magnitude
+	local n = math.max(1, math.ceil(len / 12.4))
+	local dir = (b - a).Unit
+	for k = 0, n - 1 do
+		local m = piece(f, "Railing", CFrame.fromMatrix(a + dir * ((k + 0.5) * len / n), dir, Vector3.yAxis), true)
+		local mesh = m and m:FindFirstChildWhichIsA("BasePart")
+		if mesh then
+			local cf = mesh.CFrame
+			mesh.Size = Vector3.new(len / n, mesh.Size.Y, mesh.Size.Z)
+			mesh.CFrame = cf
+		end
+	end
+end
+
+-- The Soul Forge's yard round Shared.FORGE: flagstones inside a railing, the gate on the west (off the path from the
+-- avenue), and the hearth under its canopy at the east end of the aisle between the two rows of guns.
+local function forge(f)
+	local c = Shared.FORGE
+	local x1, x2, z1, z2 = c.X - 22, c.X + 25, c.Z - 23, c.Z + 23
+	part(f, "ForgeYard", Vector3.new(x2 - x1, 0.2, z2 - z1), CFrame.new((x1 + x2) / 2, -0.04, c.Z), PAL.flag, M.Slate, { query = true })
+	local west = CFrame.Angles(0, math.pi / 2, 0) -- (turns a piece's front, -Z, to face west)
+	local gateZ = 7.5
+	railing(f, Vector3.new(x1, 0, z1), Vector3.new(x2, 0, z1))
+	railing(f, Vector3.new(x2, 0, z1), Vector3.new(x2, 0, z2))
+	railing(f, Vector3.new(x2, 0, z2), Vector3.new(x1, 0, z2))
+	railing(f, Vector3.new(x1, 0, z2), Vector3.new(x1, 0, c.Z + gateZ))
+	railing(f, Vector3.new(x1, 0, c.Z - gateZ), Vector3.new(x1, 0, z1))
+	local gate = piece(f, "ForgeGate", CFrame.new(x1, 0, c.Z) * west, true)
+	local board = gate and gate:FindFirstChild("ForgeSignBoard")
+	if board then
+		for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+			local gui = Instance.new("SurfaceGui")
+			gui.Face = face
+			gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+			gui.PixelsPerStud = 50
+			gui.LightInfluence = 0.2
+			gui.Parent = board
+			for _, t in ipairs({ { "SOUL FORGE", C(120, 255, 220), Enum.Font.GothamBlack, 0, 0.62 }, { "Unlock guns with souls", C(230, 214, 190), Enum.Font.GothamBold, 0.62, 0.38 } }) do
+				local l = Instance.new("TextLabel")
+				l.Position = UDim2.new(0.05, 0, t[4], 0)
+				l.Size = UDim2.new(0.9, 0, t[5], 0)
+				l.BackgroundTransparency = 1
+				l.Font = t[3]
+				l.TextScaled = true
+				l.TextColor3 = t[2]
+				l.TextStrokeTransparency = 0.3
+				l.Text = t[1]
+				l.Parent = gui
+			end
+		end
+	end
+	local hearth = piece(f, "Hearth", CFrame.new(c.X + 17, 0, c.Z) * west, true)
+	if hearth then
+		if hearth:FindFirstChild("ForgeFire") then light(hearth.ForgeFire, C(90, 240, 220), 2.2, 30, true) end
+		if hearth:FindFirstChild("ForgeIngot") then light(hearth.ForgeIngot, C(255, 150, 60), 1, 8) end
+	end
+	piece(f, "ForgeCanopy", CFrame.new(c.X + 15, 0, c.Z) * west, true)
+	lamp(f, Vector3.new(x1 - 3, 0, c.Z - 11), Vector3.new(x1 - 3, 0, c.Z))
+	lamp(f, Vector3.new(x1 - 3, 0, c.Z + 11), Vector3.new(x1 - 3, 0, c.Z))
+end
+
 -- What the game finds by name, moved into the courtyard.
 local function moveLandmarks()
 	for name, at in pairs(PORTALS) do
@@ -257,11 +321,6 @@ local function moveLandmarks()
 		local p = board:GetPivot()
 		board:PivotTo(CFrame.new(BOARD.X, p.Y, BOARD.Z) * CFrame.Angles(0, -math.pi / 2, 0)) -- (facing west, toward the plaza)
 	end
-	local brazier = L.Decor:FindFirstChild("ForgeBrazier")
-	if brazier then
-		local p = brazier:GetPivot()
-		brazier:PivotTo(CFrame.new(Shared.FORGE.X, p.Y, Shared.FORGE.Z) * p.Rotation)
-	end
 	local spawn = workspace:FindFirstChild("SpawnLocation")
 	if spawn then spawn.CFrame = CFrame.new(SPAWN + Vector3.new(0, spawn.Size.Y / 2, 0)) end
 end
@@ -277,6 +336,7 @@ function B.build()
 	walls(f)
 	task.wait()
 	plaza(f)
+	forge(f)
 	graveyard(f, rng, { AREA.x1 + 6, -44, AREA.z1 + 6, 116 }, 4, Vector3.new(-92, 0, 92)) -- north-west
 	graveyard(f, rng, { 44, AREA.x2 - 6, AREA.z1 + 6, 114 }, 3, Vector3.new(86, 0, 90)) -- north-east
 	graveyard(f, rng, { -60, -28, 228, AREA.z2 - 5 }, 2, nil) -- between the halls

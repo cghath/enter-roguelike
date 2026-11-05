@@ -97,6 +97,9 @@
         },
         "Lobby": {
           "$path": "src/ServerStorage/Builders/Lobby.lua"
+        },
+        "Courtyard": {
+          "$path": "src/ServerStorage/Builders/Courtyard.lua"
         }
       }
     },

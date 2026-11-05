@@ -4,7 +4,8 @@
 -- buttressed pier between each, a pitched slate roof over every room, a grand entrance (pointed doorway, gable, rose
 -- window, the hall's name) at each front door, vault ribs springing from the piers inside, and iron chandeliers in
 -- place of the wall sconces. The halls' old walls stay where they are as the solid, invisible walls; every display
--- (Lobby.Bestiary, the Hall of Arms' stands) stays where it is. The Clockwork Wing is left as it is.
+-- (Lobby.Bestiary, the Hall of Arms' stands) stays where it is. The Clockwork Wing keeps its walls (panelled in
+-- wood inside): its bays stand just outside them, stretched to its height.
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). Everything it adds goes in a
 -- "Gothic" folder in each hall, deleted first, so it can be run again.
 local B = {}
@@ -20,19 +21,21 @@ local PAL = {
 }
 local SOULS_PIERS = { -75, -80.5, -91.5, -102.5, -113.5, -124.5, -137 } -- (the Hall of Souls' alcoves sit between these)
 
--- The walls of each hall that face outside: from a to b, n the way out; door: { centre along the run, width,
--- name, name colour } (a named door gets the grand entrance); piers: where the piers go along it, if not evenly.
+-- The walls of each hall that face outside: from a to b, n the way out; door: { how far along the run its middle is,
+-- width, name, name colour } (a named door gets the grand entrance); piers: where the piers go along it, if not
+-- evenly; out: how far outside the wall's line the bays stand (to keep the old wall showing inside), tall: the
+-- wall's height if not H.
 local HALLS = {
 	{
 		hall = "GunHall",
 		runs = {
-			{ a = Vector3.new(-23, 0, 223), b = Vector3.new(23, 0, 223), n = Vector3.new(0, 0, -1), door = { 0, 12, "HALL OF ARMS", C(250, 200, 110) } },
+			{ a = Vector3.new(-23, 0, 223), b = Vector3.new(23, 0, 223), n = Vector3.new(0, 0, -1), door = { 23, 12, "HALL OF ARMS", C(250, 200, 110) } },
 			{ a = Vector3.new(23, 0, 223), b = Vector3.new(23, 0, 264), n = Vector3.new(1, 0, 0), ribs = true },
 			{ a = Vector3.new(23, 0, 264), b = Vector3.new(-23, 0, 264), n = Vector3.new(0, 0, 1) },
 			{ a = Vector3.new(-23, 0, 264), b = Vector3.new(-23, 0, 223), n = Vector3.new(-1, 0, 0) },
 		},
 		ribAcross = { x1 = -23, x2 = 23 }, -- (ribs span the room east to west, at the east wall's piers)
-		roofs = { { cx = 0, cz = 243.5, span = 50, long = 47, rise = 11, alongZ = true } },
+		roofs = { { cx = 0, cz = 243.5, span = 50, long = 41, rise = 11, alongZ = true } }, -- (its end at the front wall, behind the entrance's gable)
 		chandeliers = { Vector3.new(0, H, 230), Vector3.new(0, H, 243.5), Vector3.new(0, H, 257) },
 		banners = { { Vector3.new(-14, 16, 262.6), Vector3.new(0, 0, -1) }, { Vector3.new(14, 16, 262.6), Vector3.new(0, 0, -1) } },
 	},
@@ -46,12 +49,17 @@ local HALLS = {
 			-- The Deep Wing, north of the main hall (its north end opens into the Clockwork Wing).
 			{ a = Vector3.new(-137, 0, 183), b = Vector3.new(-137, 0, 225), n = Vector3.new(-1, 0, 0), deep = true },
 			{ a = Vector3.new(-101, 0, 225), b = Vector3.new(-101, 0, 183), n = Vector3.new(1, 0, 0), deep = true, ribs = true },
+			-- The Clockwork Wing, north of that (26 high).
+			{ a = Vector3.new(-137, 0, 225), b = Vector3.new(-137, 0, 261), n = Vector3.new(-1, 0, 0), out = 2, tall = 26 },
+			{ a = Vector3.new(-137, 0, 261), b = Vector3.new(-101, 0, 261), n = Vector3.new(0, 0, 1), out = 2, tall = 26 },
+			{ a = Vector3.new(-101, 0, 261), b = Vector3.new(-101, 0, 225), n = Vector3.new(1, 0, 0), out = 2, tall = 26 },
 		},
 		ribAcrossZ = { z1 = 149, z2 = 183 }, -- (the main hall's ribs span it north to south, at the south wall's piers)
 		ribAcross = { x1 = -137, x2 = -101, deep = true }, -- (the Deep Wing's span it east to west)
 		roofs = {
-			{ cx = -106, cz = 166, span = 38, long = 66, rise = 10, alongZ = false },
+			{ cx = -106, cz = 166, span = 38, long = 62, rise = 10, alongZ = false },
 			{ cx = -119, cz = 204.5, span = 40, long = 43, rise = 10, alongZ = true },
+			{ cx = -119, cz = 243, span = 44, long = 40, rise = 11, alongZ = true, base = 26 },
 		},
 		chandeliers = { Vector3.new(-86, H, 166), Vector3.new(-108, H, 166), Vector3.new(-119, H, 198.75), Vector3.new(-119, H, 219.75) },
 		banners = { { Vector3.new(-135.6, 16, 156), Vector3.new(1, 0, 0) }, { Vector3.new(-135.6, 16, 176), Vector3.new(1, 0, 0) } },
@@ -76,6 +84,19 @@ local function piece(parent, name, cf)
 	return m
 end
 
+-- Makes a piece k times as tall (every part of it, from its pivot on the ground).
+local function tallen(m, k)
+	if not m or k == 1 then return end
+	local pivot = m:GetPivot()
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") then
+			local rel = pivot:ToObjectSpace(p.CFrame)
+			p.Size = Vector3.new(p.Size.X, p.Size.Y * k, p.Size.Z)
+			p.CFrame = pivot * CFrame.new(rel.X, rel.Y * k, rel.Z) * rel.Rotation
+		end
+	end
+end
+
 -- Stretches a piece's own mesh (not its glowing bits) to a new size, keeping its middle where it was.
 local function stretch(m, name, size)
 	local mesh = m and m:FindFirstChild(name)
@@ -96,22 +117,25 @@ end
 local function nameBoard(portal, text, color)
 	local board = portal and portal:FindFirstChild("HallSignBoard")
 	if not board then return end
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 50
-	gui.LightInfluence = 0.2
-	gui.Parent = board
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(0.94, 0, 0.84, 0)
-	l.Position = UDim2.new(0.03, 0, 0.08, 0)
-	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBlack
-	l.TextScaled = true
-	l.TextColor3 = color
-	l.TextStrokeTransparency = 0.3
-	l.Text = text
-	l.Parent = gui
+	board.CFrame = board.CFrame + portal:GetPivot().LookVector * 0.9 -- (hung in front of the arch's mouldings)
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do -- (an imported mesh's front isn't always its -Z)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 50
+		gui.LightInfluence = 0.2
+		gui.Parent = board
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(0.94, 0, 0.84, 0)
+		l.Position = UDim2.new(0.03, 0, 0.08, 0)
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.GothamBlack
+		l.TextScaled = true
+		l.TextColor3 = color
+		l.TextStrokeTransparency = 0.3
+		l.Text = text
+		l.Parent = gui
+	end
 end
 
 -- One outside wall: bays between piers (a plain one where a bay would be too short for a window), leaving the door
@@ -119,7 +143,8 @@ end
 local function run(f, r)
 	local len = (r.b - r.a).Magnitude
 	local dir = (r.b - r.a).Unit
-	local face = function(at) return CFrame.lookAt(at, at + r.n) end -- (a piece's outside, its -Z, faces out)
+	local out, k = r.n * (r.out or 0), (r.tall or H) / H
+	local face = function(at) return CFrame.lookAt(at + out, at + out + r.n) end -- (a piece's outside, its -Z, faces out)
 	-- Where the piers go: given, or evenly about every 11 studs (either side of a door separately).
 	local cuts = {}
 	if r.piers then
@@ -132,7 +157,7 @@ local function run(f, r)
 		if r.door then spans = { { 0, r.door[1] - r.door[2] / 2 }, { r.door[1] + r.door[2] / 2, len } } end
 		for _, s in ipairs(spans) do
 			local n = math.max(1, math.floor((s[2] - s[1]) / 11 + 0.5))
-			for k = 0, n do table.insert(cuts, s[1] + (s[2] - s[1]) * k / n) end
+			for i = 0, n do table.insert(cuts, s[1] + (s[2] - s[1]) * i / n) end
 		end
 	end
 	local function inDoor(t)
@@ -147,12 +172,13 @@ local function run(f, r)
 			local bay = piece(f, t1 - t0 >= 7 and "HallBay" or "HallBayPlain", face(at))
 			local mesh = bay and (bay:FindFirstChild("HallBay") or bay:FindFirstChild("HallBayPlain"))
 			if mesh then stretch(bay, mesh.Name, Vector3.new(t1 - t0, mesh.Size.Y, mesh.Size.Z)) end
+			tallen(bay, k)
 		end
 	end
 	for _, t in ipairs(cuts) do
 		local edgeOfDoor = r.door and math.abs(math.abs(t - r.door[1]) - r.door[2] / 2) < 0.05
 		if not edgeOfDoor then
-			piece(f, "HallPier", face(r.a + dir * t))
+			tallen(piece(f, "HallPier", face(r.a + dir * t)), k)
 			if t > 0.5 and t < len - 0.5 then table.insert(piers, r.a + dir * t) end
 		end
 	end
@@ -166,7 +192,7 @@ end
 
 local function roof(f, rf)
 	-- (The kit's roof has its ridge along Z: turned a quarter for a hall whose ridge runs east-west.)
-	local cf = CFrame.new(rf.cx, H + 0.4, rf.cz) * (rf.alongZ and CFrame.new() or CFrame.Angles(0, math.pi / 2, 0))
+	local cf = CFrame.new(rf.cx, (rf.base or H) + 0.4, rf.cz) * (rf.alongZ and CFrame.new() or CFrame.Angles(0, math.pi / 2, 0))
 	local m = piece(f, "HallRoof", cf)
 	local mesh = m and m:FindFirstChild("HallRoof")
 	if mesh then
@@ -195,7 +221,9 @@ local function restyle(hall, hidden)
 	local function each(m)
 		for _, c in ipairs(m:GetChildren()) do
 			if c:IsA("BasePart") then
-				if c.Name == "Wall" then
+				if c.Name == "WallFill" then
+					c:Destroy() -- (made by an earlier run: made again below)
+				elseif c.Name == "Wall" then
 					local behind, lo, hi = hidden(c)
 					if behind then
 						c.Transparency = 1
@@ -212,7 +240,7 @@ local function restyle(hall, hidden)
 					end
 				elseif c.Name == "Lintel" then
 					c.Color, c.Material = PAL.stone, M.Slate
-				elseif c.Name == "Sconce" or c.Name == "Flame" or c.Name == "DoorPillar" or c.Name == "HallSign" or c.Name == "Roof" then
+				elseif c.Name == "Sconce" or c.Name == "Flame" or c.Name == "DoorPillar" or c.Name == "HallSign" or c.Name == "Roof" or c.Name == "RoofSlab" then
 					c:Destroy()
 				elseif c.Name == "Column" then
 					-- (Kept only along the Hall of Souls' wall with the Deep Wing, where there are no piers.)
@@ -234,6 +262,10 @@ local function restyle(hall, hidden)
 	each(hall)
 	local deep = hall:FindFirstChild("DeepWing")
 	if deep then each(deep) end
+	-- (The Clockwork Wing keeps everything but its flat roof.)
+	local clock = hall:FindFirstChild("ClockworkWing")
+	local flat = clock and clock:FindFirstChild("Roof")
+	if flat then flat:Destroy() end
 end
 
 function B.build()
@@ -278,6 +310,7 @@ function B.build()
 		-- Hide the old walls the new bays now stand in front of (the walls along an outside run).
 		restyle(hall, function(w)
 			for _, r in ipairs(h.runs) do
+				if r.out then continue end -- (walls the bays stand outside of stay as they are)
 				local dir = (r.b - r.a).Unit
 				local rel = w.Position - r.a
 				local across = rel - dir * rel:Dot(dir)

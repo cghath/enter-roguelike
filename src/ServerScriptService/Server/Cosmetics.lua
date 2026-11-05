@@ -278,7 +278,7 @@ local function buildForge()
 		-- so a long row of guns doesn't crowd.
 		local a = math.rad(100 + (i - 1) * 160 / math.max(1, #Shared.GUN_SHOP - 1))
 		local r = i % 2 == 0 and 21 or 16
-		local pos = Vector3.new(52 + math.cos(a) * r, 0, 164 + math.sin(a) * r)
+		local pos = Shared.FORGE + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
 		local stand = Instance.new("Part")
 		stand.Name = "ForgeStand"
 		stand.Size = Vector3.new(3, 3, 3)
@@ -340,7 +340,7 @@ local function buildForge()
 	local sign = Instance.new("Part")
 	sign.Name = "ForgeSign"
 	sign.Size = Vector3.new(3.6, 0.12, 10)
-	sign.CFrame = CFrame.new(44, 0.12, 164) * CFrame.Angles(0, -math.pi / 2, 0)
+	sign.CFrame = CFrame.new(Shared.FORGE + Vector3.new(-8, 0.12, 0)) * CFrame.Angles(0, -math.pi / 2, 0)
 	sign.Color = Color3.fromRGB(30, 52, 56)
 	sign.Material = Enum.Material.Slate
 	sign.Anchored = true
@@ -375,9 +375,10 @@ local function buildForge()
 end
 buildForge()
 
--- The Firing Range (Shared.RANGE), east of the Forge through a gate cut in the east fence: a flagstone yard with low
--- walls, a backstop, lanterns, a line to shoot from and three straw dummies. Everything on it happens on each
--- player's own screen (see the range in GClient); the dummies here are only what's drawn.
+-- The Firing Range (Shared.RANGE), on the courtyard's east side south of the Forge: a flagstone yard with low walls
+-- (a gate in the west one, off the plaza), a backstop, lanterns, a line to shoot from and five straw dummies.
+-- Everything on it happens on each player's own screen (see the range in GClient); the dummies here are only what's
+-- drawn.
 local function buildRange()
 	local old = workspace:FindFirstChild("Range")
 	if old then old:Destroy() end
@@ -399,43 +400,23 @@ local function buildRange()
 	end
 	local stone, wood = Color3.fromRGB(88, 84, 96), Color3.fromRGB(92, 66, 46)
 	local cx, cz = (R.x1 + R.x2) / 2, (R.z1 + R.z2) / 2
-	-- The gate: the fence's rails (and the invisible wall just outside it) cut and its posts taken out between two
-	-- pillars, like the west gate's.
-	local decor = workspace.Lobby:FindFirstChild("Decor")
-	local ground = workspace.Lobby:FindFirstChild("Ground")
-	local gateZ, half = 201.25, 6
-	local list = decor and decor:GetChildren() or {}
-	local wall
-	for _, p in ipairs(ground and ground:GetChildren() or {}) do
-		if p.Name == "Boundary" and p:IsA("BasePart") and p.Position.X > 55 and p.Position.X < 70 then wall = p end
-	end
-	if wall then table.insert(list, wall) end
-	for _, p in ipairs(list) do
-		if p:IsA("BasePart") and (math.abs(p.Position.X - 60) < 0.6 or p == wall) then
-			if (p.Name == "FencePost" or p.Name == "FenceTip") and math.abs(p.Position.Z - gateZ) < half + 0.5 then
-				p:Destroy()
-			elseif (p.Name == "FenceRail" or p == wall) and p.Size.Z > 30 and math.abs(p.Position.Z - gateZ) < p.Size.Z / 2 then
-				local lo, hi = p.Position.Z - p.Size.Z / 2, p.Position.Z + p.Size.Z / 2
-				local north = p:Clone()
-				north.Size = Vector3.new(p.Size.X, p.Size.Y, gateZ - half - lo)
-				north.Position = Vector3.new(p.Position.X, p.Position.Y, (lo + gateZ - half) / 2)
-				north.Parent = p.Parent
-				p.Size = Vector3.new(p.Size.X, p.Size.Y, hi - gateZ - half)
-				p.Position = Vector3.new(p.Position.X, p.Position.Y, (gateZ + half + hi) / 2)
-			end
-		end
-	end
+	-- The gate, in the middle of the west wall: two pillars and an arch over it.
+	local gateX, gateZ, half = R.x1 - 3, cz, 7
 	local pillar, cap = Color3.fromRGB(70, 66, 78), Color3.fromRGB(96, 90, 104)
 	for _, z in ipairs({ gateZ - half, gateZ + half }) do
-		part("GatePillar", Vector3.new(2.4, 8, 2.4), CFrame.new(60, 4, z), pillar, Enum.Material.Slate)
-		part("GateCap", Vector3.new(3, 0.7, 3), CFrame.new(60, 8.35, z), cap, Enum.Material.Slate)
+		part("GatePillar", Vector3.new(2.4, 8, 2.4), CFrame.new(gateX, 4, z), pillar, Enum.Material.Slate)
+		part("GateCap", Vector3.new(3, 0.7, 3), CFrame.new(gateX, 8.35, z), cap, Enum.Material.Slate)
 	end
-	part("GateArch", Vector3.new(1, 0.8, half * 2 + 1), CFrame.new(60, 8.6, gateZ), pillar, Enum.Material.Slate)
-	-- The yard: flagstones, a path in from the gate, low walls north and south, and a tall backstop to the east.
-	local floor = part("Floor", Vector3.new(R.x2 - 60, 0.3, R.z2 - R.z1), CFrame.new((60 + R.x2) / 2, 0.03, cz), Color3.fromRGB(70, 68, 78), Enum.Material.Slate)
+	part("GateArch", Vector3.new(1, 0.8, half * 2 + 1), CFrame.new(gateX, 8.6, gateZ), pillar, Enum.Material.Slate)
+	-- The yard: flagstones, low walls round three sides (the west one either side of the gate), and a tall backstop
+	-- to the east.
+	local floor = part("Floor", Vector3.new(R.x2 - gateX, 0.3, R.z2 - R.z1), CFrame.new((gateX + R.x2) / 2, 0.08, cz), Color3.fromRGB(70, 68, 78), Enum.Material.Slate)
 	floor.CanQuery = false
 	for _, z in ipairs({ R.z1 - 0.6, R.z2 + 0.6 }) do
-		part("Wall", Vector3.new(R.x2 - 60 + 1.2, 3, 1.2), CFrame.new((60 + R.x2) / 2, 1.5, z), stone, Enum.Material.Cobblestone)
+		part("Wall", Vector3.new(R.x2 - gateX + 1.2, 3, 1.2), CFrame.new((gateX + R.x2) / 2, 1.5, z), stone, Enum.Material.Cobblestone)
+	end
+	for _, span in ipairs({ { R.z1 - 1.2, gateZ - half - 1.2 }, { gateZ + half + 1.2, R.z2 + 1.2 } }) do
+		part("Wall", Vector3.new(1.2, 3, span[2] - span[1]), CFrame.new(gateX, 1.5, (span[1] + span[2]) / 2), stone, Enum.Material.Cobblestone)
 	end
 	local solid = Instance.new("Folder")
 	solid.Name = "Solid" -- (shots stop on it, on players' screens)
@@ -448,7 +429,8 @@ local function buildRange()
 	local line = part("Line", Vector3.new(0.4, 0.08, R.z2 - R.z1 - 2), CFrame.new(cx - 12, 0.22, cz), Color3.fromRGB(255, 190, 90), Enum.Material.Neon)
 	line.Transparency, line.CanCollide, line.CanQuery = 0.65, false, false
 	-- Lanterns at the corners and by the dummies (the lobby's night is too dark to see hits in).
-	for _, at in ipairs({ Vector3.new(R.x1 + 1, 0, R.z1 + 1), Vector3.new(R.x1 + 1, 0, R.z2 - 1), Vector3.new(R.x2 - 6, 0, R.z1 + 1), Vector3.new(R.x2 - 6, 0, R.z2 - 1) }) do
+	for _, at in ipairs({ Vector3.new(R.x1 + 1, 0, R.z1 + 1), Vector3.new(R.x1 + 1, 0, R.z2 - 1), Vector3.new(R.x2 - 6, 0, R.z1 + 1), Vector3.new(R.x2 - 6, 0, R.z2 - 1),
+		Vector3.new(cx + 6, 0, R.z1 + 1), Vector3.new(cx + 6, 0, R.z2 - 1) }) do
 		part("LanternPost", Vector3.new(0.6, 7, 0.6), CFrame.new(at + Vector3.new(0, 3.5, 0)), Color3.fromRGB(30, 28, 34), Enum.Material.Metal)
 		local glow = part("Lantern", Vector3.new(1.1, 1.4, 1.1), CFrame.new(at + Vector3.new(0, 7.4, 0)), Color3.fromRGB(255, 200, 120), Enum.Material.Neon)
 		glow.CanCollide = false

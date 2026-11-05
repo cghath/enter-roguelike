@@ -1056,10 +1056,12 @@ function Shared.recallBullet(b, ownerPos, now)
 	b.stuck, b.returning, b.hits = false, true, {}
 end
 
--- The lobby: a graveyard south of the dungeon (Workspace.Lobby) with the Soul Forge, the Bestiary and two
--- portals. Stand in a portal's circle and a countdown starts; everyone standing in it goes down together.
-Shared.LOBBY_SPOT = CFrame.new(0, 4, 190)
-Shared.LOBBY_Z = 100 -- everything south of this line is the lobby
+-- The lobby: the walled courtyard at the foot of the Spire, south of the dungeon (Workspace.Lobby; built by
+-- src/ServerStorage/Builders/Courtyard.lua), with the Soul Forge, the Firing Range, the Hall of Souls, the Hall of
+-- Arms and two portals at the Spire's doors. Stand in a portal's circle and a countdown starts; everyone standing in
+-- it goes down together.
+Shared.LOBBY_SPOT = CFrame.new(0, 4, 206)
+Shared.LOBBY_Z = 60 -- everything south of this line is the lobby (the courtyard's north wall; the dungeon ends at z 55)
 function Shared.inLobby(pos)
 	return pos.Z > Shared.LOBBY_Z
 end
@@ -1068,13 +1070,15 @@ Shared.PARTY_SIZE = 4 -- the most players one portal takes down together (more s
 Shared.LOBBY_SPRINT = 28 -- walk speed while holding Shift in the lobby (phones always get it there)
 Shared.LOBBY_JUMP = 45 -- jumping is allowed in the lobby only
 Shared.PORTAL_RADIUS = 6.5
--- The Firing Range, through the gate in the lobby's east fence by the Soul Forge: stand on it and you aim and shoot as
+-- The Soul Forge's brazier, in the courtyard's north-east corner (its stands are set round it, see Cosmetics.lua).
+Shared.FORGE = Vector3.new(88, 0, 140)
+-- The Firing Range, in the courtyard's east side by the Soul Forge: stand on it and you aim and shoot as
 -- in a run, at straw dummies, with any gun you own and any shot style (owned or not, to try it). It's all on your
 -- own screen: nobody else sees those shots, and the server only swaps the gun in your hand. guns: the ones that
 -- can't fire there (the server draws their shots) are left out.
 Shared.RANGE = {
-	x1 = 63, x2 = 112, z1 = 182, z2 = 218, -- the floor
-	dummies = { Vector3.new(97, 0, 190), Vector3.new(101, 0, 200), Vector3.new(97, 0, 210) },
+	x1 = 66, x2 = 124, z1 = 180, z2 = 256, -- the floor
+	dummies = { Vector3.new(106, 0, 193), Vector3.new(113, 0, 205), Vector3.new(106, 0, 218), Vector3.new(113, 0, 231), Vector3.new(106, 0, 243) },
 	hp = 40, -- a dummy's health, then it falls and stands back up
 	respawn = 1.4,
 	radius = 1.7,

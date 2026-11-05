@@ -3798,7 +3798,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
 		shooting = true
-		if ammo.reloadEnd and ammo.gunAttack().active then ammo.reload() end -- (a click works for the Heartbeat Revolver's mark too)
+		-- (A click works for the Heartbeat Revolver's mark too, but only once the bar nears the beat: before that it's
+		-- a shot still being clicked as the clip ran dry, and would throw away the reload's one try.)
+		if ammo.reloadEnd and ammo.gunAttack().active and 1 - (ammo.reloadEnd - os.clock()) / ammo.reloadLen >= Shared.RAD.mark[1] - 0.12 then ammo.reload() end
 	elseif input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonR1 then
 		ammo.reload()
 	elseif input.KeyCode == Enum.KeyCode.Space then
@@ -5443,7 +5445,7 @@ player.CameraMaxZoomDistance = 30
 lob.dungeonLight = { Ambient = game.Lighting.Ambient, OutdoorAmbient = game.Lighting.OutdoorAmbient, FogColor = game.Lighting.FogColor, FogStart = game.Lighting.FogStart, FogEnd = game.Lighting.FogEnd }
 -- (The fog starts close enough to hide where the world ends, and is a misty blue, so the dead forest and hills
 -- stand out against it as dark shapes.)
-lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(46, 52, 84), FogStart = 60, FogEnd = 300 }
+lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(46, 52, 84), FogStart = 90, FogEnd = 420 }
 function lob.setLighting(inLobby)
 	if inLobby == lob.lit then return end
 	lob.lit = inLobby

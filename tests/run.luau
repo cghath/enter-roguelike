@@ -324,6 +324,30 @@ test("every floor and boss has music", function(bad)
 end)
 
 -- Rules ------------------------------------------------------------------------------------------------------------
+test("shotDamage counts the player's bonuses, the Heartbeat streak and a charge", function(bad)
+	local function fake(attrs)
+		return { GetAttribute = function(_, name) return attrs[name] end }
+	end
+	local function same(a, b) return math.abs(a - b) < 0.001 end
+	local pistol, rad, charger
+	for _, attack in pairs(Shared.ATTACKS) do
+		if attack.active then rad = attack end
+		if attack.charge then charger = attack end
+	end
+	pistol = Shared.ATTACKS.pistol
+	local plain = Shared.shotDamage(pistol, fake({}))
+	if not same(plain, pistol.damage) then bad("a plain pistol does %g, not %g", plain, pistol.damage) end
+	local hot = Shared.shotDamage(pistol, fake({ GunMult = 2 }))
+	if not same(hot, pistol.damage * 2) then bad("GunMult 2 makes a pistol do %g", hot) end
+	local berserk = Shared.shotDamage(pistol, fake({ PistolDmg = pistol.damage + 3 }))
+	if not same(berserk, pistol.damage + 3) then bad("Berserker's +3 makes a pistol do %g", berserk) end
+	local streak = Shared.shotDamage(rad, fake({ RadLevel = 5 }))
+	if not same(streak, rad.damage * Shared.radDamage(5)) then bad("Heartbeat at level 5 does %g", streak) end
+	local small = Shared.shotDamage(charger, fake({}), 0.2)
+	if not same(small, charger.damage) then bad("an under-quarter charge does %g, not the base %g", small, charger.damage) end
+	local full = Shared.shotDamage(charger, fake({}), 1)
+	if not same(full, charger.chargedDamage) then bad("a full charge does %g, not %g", full, charger.chargedDamage) end
+end)
 test("radDamage is 1 at level 0 and never goes down", function(bad)
 	if Shared.radDamage(0) ~= 1 then bad("radDamage(0) is %s", tostring(Shared.radDamage(0))) end
 	for level = 1, 40 do

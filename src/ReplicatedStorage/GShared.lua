@@ -159,6 +159,19 @@ function Shared.radDamage(level)
 	local list = Shared.RAD.damage
 	return list[math.min(level + 1, #list)]
 end
+-- What one shot of an attack does, for this player right now (charge: how far a Soul Charger's was charged, 0 to 1).
+-- Berserker adds to whichever gun you hold, and Hot Rounds (the card or the chest's) multiply it. The server's shots and
+-- the Firing Range's both use this, so a dummy takes what an enemy would.
+function Shared.shotDamage(attack, player, charge)
+	local base = Shared.ATTACKS.pistol.damage
+	local damage = attack.gun and attack.damage + (player:GetAttribute("PistolDmg") or base) - base or attack.damage
+	damage *= player:GetAttribute("DmgMult") or 1
+	if attack.gun then damage *= player:GetAttribute("GunMult") or 1 end
+	if attack.active then damage *= Shared.radDamage(player:GetAttribute("RadLevel") or 0) end -- Heartbeat Revolver beats in a row
+	if not attack.gun then damage *= player:GetAttribute("HostDmg") or 1 end -- Brutal / Hungry Hosts cards
+	if attack.charge and charge and charge >= 0.25 then damage *= 1 + (attack.chargedDamage / attack.damage - 1) * charge end
+	return damage
+end
 
 -- Special guns -----------------------------------------------------------------------------------
 -- Crow Caller: each shot adds a crow; up to max crows circle you (orbit studs out) for life seconds each, and a shot

@@ -413,12 +413,6 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		or workspace:Raycast(root.Position, (origin - root.Position) * flat, rayParams) then
 		origin = root.Position
 	end
-	-- Berserker adds to whichever gun you hold, and Hot Rounds (the card or the chest's) multiply it.
-	local damage = attack.gun and attack.damage + player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or attack.damage
-	damage *= player:GetAttribute("DmgMult") or 1
-	if attack.gun then damage *= player:GetAttribute("GunMult") or 1 end
-	if attack.active then damage *= Shared.radDamage(player:GetAttribute("RadLevel") or 0) end -- Heartbeat Revolver beats in a row
-	if not attack.gun then damage *= player:GetAttribute("HostDmg") or 1 end -- Brutal / Hungry Hosts cards
 	-- Gun cards: extra shots, bigger shots, piercing and bouncing.
 	local angles, radius, pierce, bounce = Shared.shotStats(attack, player)
 	if attack.charge then
@@ -427,11 +421,11 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		charge = tonumber(charge) or 0
 		charge = charge == charge and math.clamp(math.min(charge, sinceLast / attack.charge), 0, 1) or 0
 		if charge >= 0.25 then
-			damage *= 1 + (attack.chargedDamage / attack.damage - 1) * charge
 			radius *= 1 + (attack.chargedRadius / attack.radius - 1) * charge
 			pierce = pierce or charge >= 0.6
 		end
 	end
+	local damage = Shared.shotDamage(attack, player, charge)
 	-- (A Cuckoo's shots hang a moment before they fly; a Second Hand's leave an echo hanging that flies later.)
 	local starts = { attack.hang or 0, attack.echo }
 	local function volley(from, aim)

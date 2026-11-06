@@ -433,7 +433,7 @@ make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0
 UserInputService.MouseIconEnabled = false
 
 local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
-local range = { on = false, hp = {}, down = {}, try = nil :: any, picked = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
+local range = { on = false, hp = {}, down = {}, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
 local special = {} -- crows, the lantern and soul bursts (see Special guns below)
 
 -- Bullets ------------------------------------------------------------------------------------
@@ -2879,6 +2879,7 @@ local function tryShoot(root, charge)
 		radius *= 1 + (attack.chargedRadius / attack.radius - 1) * charge
 		pierce = pierce or charge >= 0.6
 	end
+	local damage = Shared.shotDamage(attack, player, charge) -- (only the Firing Range's dummies go by this: the server works out the rest)
 	-- (A Cuckoo's shots hang a moment before they fly; a Second Hand's leave an echo hanging that flies later.)
 	local starts = { attack.hang or 0, attack.echo }
 	local function volley(from)
@@ -2888,7 +2889,7 @@ local function tryShoot(root, charge)
 			for _, off in ipairs(angles) do
 				local a = math.rad(base + off)
 				addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = fired + wait, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
-					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = player, kind = id })
+					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = player, kind = id, damage = damage })
 			end
 		end
 	end
@@ -4768,7 +4769,8 @@ range.bar = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.
 round(range.bar, 12)
 make("UIStroke", { Color = GOLD, Thickness = 2 }, range.bar)
 make("UISizeConstraint", { MaxSize = Vector2.new(620, 108) }, range.bar)
-text(range.bar, { Position = UDim2.new(0, 12, 0, 6), Size = UDim2.new(1, -24, 0, 18), Text = "FIRING RANGE  <font color=\"#a89cb8\">pick a gun and a shot style to try</font>", RichText = true, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31 })
+range.help = "FIRING RANGE  <font color=\"#a89cb8\">pick a gun and a shot style to try</font>"
+range.title = text(range.bar, { Position = UDim2.new(0, 12, 0, 6), Size = UDim2.new(1, -24, 0, 18), Text = range.help, RichText = true, Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31 })
 range.guns = make("ScrollingFrame", { Position = UDim2.new(0, 10, 0, 28), Size = UDim2.new(1, -20, 0, 34), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollingDirection = Enum.ScrollingDirection.X,
 	AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(0, 0, 0, 0), ZIndex = 31 }, range.bar)
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, range.guns)
@@ -4844,6 +4846,53 @@ end
 player:GetAttributeChangedSignal("Guns"):Connect(function()
 	if range.on then range.fill() end
 end)
+-- Damage a second, in the bar's title: since your first hit, until you've hit nothing for 4 seconds (long enough to
+-- reload, so a long run of shots counts its reloads) or change guns. The last reading stays up until then.
+function range.resetStats()
+	range.stats = nil
+	range.title.Text = range.help
+end
+player:GetAttributeChangedSignal("Gun"):Connect(range.resetStats)
+function range.amount(n)
+	return (string.format("%.1f", n):gsub("%.0$", ""))
+end
+function range.tally(damage, attack)
+	local now = os.clock()
+	local s = range.stats
+	if not s or now - s.last > 4 then
+		s = { first = now, total = 0, last = now }
+		range.stats = s
+	end
+	s.total += damage
+	s.last = now
+	-- (Plus one shot's gap: n shots a gap apart take n gaps of firing, so the first hit already reads true.)
+	local seconds = now - s.first + (attack and attack.cooldown or 0.2)
+	range.title.Text = string.format("FIRING RANGE  <font color=\"#ffffff\">%.1f DPS</font>  <font color=\"#a89cb8\">%s damage in %.1fs</font>", s.total / seconds, range.amount(s.total), seconds)
+end
+-- What a hit did, floating up off the dummy: gold when it's more than the gun's base damage (a Heartbeat streak, a
+-- charged shot). Hits landing together (a shotgun's pellets) add up into one number.
+function range.pop(m, amount, boosted)
+	local now = os.clock()
+	local last = range.pops[m]
+	if last and now - last.at < 0.07 and last.board.Parent then
+		last.amount += amount
+		last.label.Text = range.amount(last.amount)
+		return
+	end
+	-- (Sized on the screen, not in the world: the range's camera is far enough up that 5 studs is only 37 pixels. Each
+	-- number takes the next of three spots, so a fast gun's stay readable.)
+	range.popSlot = range.popSlot % 3 + 1
+	local rise = Vector3.new(({ -7, 7, 0 })[range.popSlot], 4, 0)
+	local board = make("BillboardGui", { Size = boosted and UDim2.fromOffset(76, 36) or UDim2.fromOffset(64, 30), StudsOffset = rise, LightInfluence = 0, Adornee = m.PrimaryPart }, player:WaitForChild("PlayerGui"))
+	local label = text(board, { Size = UDim2.new(1, 0, 1, 0), Text = range.amount(amount), Font = Enum.Font.GothamBlack, TextScaled = true,
+		TextColor3 = boosted and Color3.fromRGB(255, 205, 90) or WHITE, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0 })
+	local scale = make("UIScale", { Scale = 1.5 }, label)
+	TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	TweenService:Create(board, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { StudsOffset = rise + Vector3.new(0, 6.5, 0) }):Play()
+	TweenService:Create(label, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.45), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	task.delay(0.85, function() board:Destroy() end)
+	range.pops[m] = { at = now, amount = amount, board = board, label = label }
+end
 
 -- Every frame: on the range or not. Stepping on starts you on plain shots, with the gun you hold (one that can't fire
 -- here swapped for the pistol); stepping off (not into a run, which picks its own gun) hands your starting gun back.
@@ -4859,6 +4908,7 @@ function range.update(root, inRun, watching)
 			rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid"), solid } -- (its backstop stops shots)
 		end
 		range.try = false
+		range.resetStats()
 		if not Shared.rangeGun(player:GetAttribute("Gun") or "pistol") then range.choose("pistol") end
 		range.fill()
 	else
@@ -4886,7 +4936,11 @@ end
 function range.hit(m, b)
 	if range.down[m] then return end
 	local attack = Shared.ATTACKS[b.kind or ""]
-	local hp = (range.hp[m] or Shared.RANGE.hp) - (attack and attack.damage or 2)
+	local damage = b.damage or (attack and attack.damage) or 2
+	if b.returning and b.recall then damage *= b.recall.mult end -- (a recalled Revenant Blade, as the server does)
+	range.pop(m, damage, attack ~= nil and damage > attack.damage + 0.001)
+	range.tally(damage, attack)
+	local hp = (range.hp[m] or Shared.RANGE.hp) - damage
 	range.hp[m] = hp
 	flashModel(m, WHITE, 0.07)
 	playSound("ehit")

@@ -840,10 +840,16 @@ end
 -- Bullet looks made in Blender (art/blender/bullets.py), in ReplicatedStorage.BulletModels as one model per gun with
 -- a MeshPart per layer: where a gun's model is there, its layers take the place of the blocks and balls above. Each
 -- part says its size and where it sits in look units (LookSize, LookOffset); { layer, colour, transparency, material }.
--- (Auras only a faint haze: any stronger and they swallow the shape; a shot style still tints them.)
+-- (Auras only a faint haze: any stronger and they swallow the shape; a shot style still tints them. And no pale
+-- colours on anything big: Neon glares anything near white to pure white, a tear or a skull to a blank blob.)
+-- A look inside another (a charged Soul Charger's skull, the Heartbeat's hearts) goes by its path ("rad.cool"), and
+-- model says which model it's drawn from when that isn't its name, and scale how much bigger to draw it. Its own streak, with no shot style on: trail
+-- (how wide, how long, how faded) where the thin wisp isn't right, or keepTrail for the one it had; and bits shed
+-- along the way, sparkle ({ colour, rate, size and life in look units, texture "fire" for flames }).
 do
 	local C = Color3.fromRGB
 	local plain = Enum.Material.SmoothPlastic
+	local FIRE = "rbxasset://textures/particles/fire_main.dds"
 	bulletLook.MESHES = {
 		pistol = { { "aura", C(255, 100, 30), 0.93 }, { "glow", C(255, 130, 35), 0.1 }, { "body", C(255, 240, 210) }, { "core", C(255, 235, 150) } },
 		repeater = { { "aura", C(40, 220, 100), 0.93 }, { "glow", C(60, 240, 120), 0.2 }, { "core", C(230, 255, 235) } },
@@ -851,17 +857,47 @@ do
 		lance = { { "aura", C(140, 80, 255), 0.93 }, { "body", C(165, 105, 255) }, { "glow", C(215, 180, 255), 0.15 }, { "core", C(255, 255, 255) } },
 		nailer = { { "body", C(165, 165, 185) }, { "detail", C(110, 110, 130) }, { "core", C(240, 240, 255) } },
 		seeker = { { "aura", C(90, 170, 255), 0.93 }, { "body", C(205, 245, 255) }, { "glow", C(120, 205, 255), 0.15 }, { "detail", C(15, 18, 35), 0, plain } },
+		-- Floor 1's specials. Soul Charger: a spinning soul-spark, shedding motes; charged, a skull in teal fire.
+		charger = { { "aura", C(60, 230, 190), 0.93 }, { "body", C(90, 255, 215) }, { "glow", C(170, 255, 235) }, { "core", C(235, 255, 250) },
+			trail = { w = 0.35, life = 0.1, fade = 0.5 }, sparkle = { color = C(150, 255, 230), rate = 12, size = 0.12, life = 0.4 } },
+		["charger.charged"] = { model = "charger_charged", scale = 1.8, { "aura", C(60, 230, 190), 0.93 }, { "glow", C(70, 240, 195), 0.15 }, { "body", C(120, 225, 195) },
+			{ "detail", C(10, 25, 25), 0, plain }, { "core", C(200, 255, 240) },
+			trail = { w = 0.8, life = 0.16, fade = 0.45 }, sparkle = { color = C(90, 255, 210), rate = 22, size = 0.45, life = 0.35, texture = FIRE } },
+		-- Heartbeat Revolver: a drop of blood flicking off droplets; on a streak, a heart (and white-hot at eight).
+		rad = { { "aura", C(255, 40, 70), 0.93 }, { "glow", C(190, 15, 45) }, { "body", C(255, 45, 75) }, { "core", C(255, 225, 230) },
+			trail = { w = 0.2, life = 0.08, fade = 0.5 }, sparkle = { color = C(220, 20, 50), rate = 8, size = 0.09, life = 0.45 } },
+		["rad.cool"] = { model = "rad_heart", keepTrail = true, { "aura", C(255, 90, 120), 0.8 }, { "body", C(255, 45, 80) }, { "core", C(255, 235, 240) } },
+		["rad.cool.hot"] = { model = "rad_heart", keepTrail = true, { "aura", C(255, 140, 180), 0.72 }, { "body", C(255, 95, 135) }, { "core", C(255, 245, 250) } },
+		-- Two-Faced Revolver: a tear with a glint, twinkling; wailing, a chunk of coal throwing sparks.
+		trick = { { "aura", C(110, 175, 255), 0.93 }, { "body", C(90, 160, 255), 0.15 }, { "glow", C(170, 215, 255) }, { "core", C(255, 255, 255) },
+			trail = { w = 0.15, life = 0.1, fade = 0.55 }, sparkle = { color = C(210, 235, 255), rate = 6, size = 0.12, life = 0.4 } },
+		trick_shotgun = { { "aura", C(255, 90, 20), 0.85 }, { "body", C(150, 35, 12) }, { "core", C(255, 190, 70) },
+			trail = { w = 0.25, life = 0.06, fade = 0.5 }, sparkle = { color = C(255, 150, 40), rate = 24, size = 0.18, life = 0.3, texture = FIRE } },
+		-- Bone Gatling: a bone splinter (hundreds at once: just the thin wisp, nothing shed).
+		vulcan = { { "body", C(240, 232, 205), 0, plain }, { "detail", C(150, 105, 80), 0, plain } },
+		-- Lich's Lantern: a little skull in green ghost fire, leaving flames.
+		lantern = { { "aura", C(60, 255, 120), 0.93 }, { "glow", C(80, 255, 130), 0.2 }, { "core", C(190, 255, 200) }, { "body", C(140, 240, 170) },
+			{ "detail", C(10, 40, 20), 0, plain },
+			trail = { w = 0.3, life = 0.12, fade = 0.5 }, sparkle = { color = C(90, 255, 140), rate = 14, size = 0.35, life = 0.35, texture = FIRE } },
+		-- Revenant Blades: a ghostly throwing knife, its soul-gem glinting.
+		revenant = { { "aura", C(120, 210, 255), 0.93 }, { "body", C(215, 245, 255) }, { "core", C(255, 255, 255) }, { "detail", C(80, 90, 110), 0, plain },
+			{ "grip", C(55, 40, 66), 0, plain }, { "glow", C(150, 230, 255) },
+			trail = { w = 0.2, life = 0.1, fade = 0.55 }, sparkle = { color = C(170, 235, 255), rate = 6, size = 0.12, life = 0.4 } },
 	}
 	local models = ReplicatedStorage:FindFirstChild("BulletModels")
 	for id, layers in pairs(bulletLook.MESHES) do
-		local model = models and models:FindFirstChild(id)
-		local style = bulletLook.styles[id]
+		local model = models and models:FindFirstChild(layers.model or id)
+		local style: any = bulletLook.styles
+		for step in string.gmatch(id, "[^.]+") do
+			style = style and style[step]
+		end
 		if model and style then
 			local bits, tail = {}, 0
 			for _, l in ipairs(layers) do
 				local part = model:FindFirstChild(l[1])
 				local size, at = part and part:GetAttribute("LookSize"), part and part:GetAttribute("LookOffset")
 				if size and at then
+					size, at = size * (layers.scale or 1), at * (layers.scale or 1)
 					table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part })
 					if l[1] ~= "aura" then tail = math.max(tail, at.Z + size.Z / 2) end
 				end
@@ -870,8 +906,9 @@ do
 				-- (The shape is the show now: its streak is only a thin wisp, and it and everything else left behind
 				-- (a shot style's line, strands and bursts) start where the shape ends, not over it.)
 				style.bits, style.tail = bits, tail
-				local t = style.trail
-				if t then style.trail = { w = 0.12, life = 0.05, z = tail, fade = 0.65, t[1], t[2] } end
+				local t, own = style.trail, layers.trail or {}
+				if t and not layers.keepTrail then style.trail = { w = own.w or 0.12, life = own.life or 0.05, z = tail, fade = own.fade or 0.65, t[1], t[2] } end
+				if layers.sparkle then style.sparkle = layers.sparkle end
 			end
 		end
 	end
@@ -947,11 +984,13 @@ function bulletLook.build(style, s)
 	if style.sparkle then
 		local e = Instance.new("ParticleEmitter")
 		e.Name = "Sparkle"
-		e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		e.Color = ColorSequence.new(style.sparkle.color)
+		-- (A Blender look's own sparkle can say how big, how long, and in what: see bulletLook.MESHES.)
+		local sp = style.sparkle
+		e.Texture = sp.texture or "rbxasset://textures/particles/sparkles_main.dds"
+		e.Color = ColorSequence.new(sp.color)
 		e.LightEmission = 1
-		e.Size = NumberSequence.new(0.35 * s, 0)
-		e.Lifetime = NumberRange.new(0.35, 0.7)
+		e.Size = NumberSequence.new((sp.size or 0.35) * s, 0)
+		e.Lifetime = sp.life and NumberRange.new(sp.life * 0.6, sp.life) or NumberRange.new(0.35, 0.7)
 		e.Rate = style.sparkle.rate
 		e:SetAttribute("Rate", style.sparkle.rate) -- (the full rate; perf trims it)
 		e.Speed = NumberRange.new(0.5, 1.5)

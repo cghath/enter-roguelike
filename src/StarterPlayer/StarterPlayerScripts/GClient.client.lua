@@ -1450,6 +1450,27 @@ function bulletLook.puff(pos, color, n, kind, c, size)
 			e.Lifetime = NumberRange.new(0.5)
 			e.Speed = NumberRange.new(0)
 			e.LightEmission = c.dark and 0.55 or 1
+		elseif kind == "fire" then
+			-- (A gun's own hits, bulletLook.HITS: a lick of flame, a puff of smoke, embers drifting off.)
+			e.Texture = "rbxasset://textures/particles/fire_main.dds"
+			e.Size = NumberSequence.new(1.8, 0)
+			e.Lifetime = NumberRange.new(0.25, 0.45)
+			e.Speed = NumberRange.new(2, 6)
+			e.Drag = 3
+		elseif kind == "smoke" then
+			e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+			e.LightEmission = 0
+			e.Size = NumberSequence.new(1.2, 3.2)
+			e.Transparency = NumberSequence.new(0.35, 1)
+			e.Lifetime = NumberRange.new(0.5, 0.9)
+			e.Speed = NumberRange.new(1, 3)
+			e.Drag = 2
+		elseif kind == "ember" then
+			e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			e.Size = NumberSequence.new(0.7, 0)
+			e.Lifetime = NumberRange.new(0.3, 0.6)
+			e.Speed = NumberRange.new(4, 9)
+			e.Drag = 2
 		else
 			e.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 			e.Size = NumberSequence.new(1.3, 0)
@@ -1461,6 +1482,126 @@ function bulletLook.puff(pos, color, n, kind, c, size)
 	end
 	e.Parent.CFrame = CFrame.new(pos)
 	e:Emit(n)
+end
+
+-- Each gun's own hit, where it has one (and no shot style's burst takes its place): what its shot does when it
+-- lands, made of a few pieces below. at: where, on the shots' plane; mine: your own shot (a teammate's is smaller);
+-- b: the shot. Kept small and quick: dozens land a second.
+local hitFx = {}
+-- Bits flying out flat from at and dropping as they fade: chips, shards, drops ("ball"). n of them, size studs.
+function hitFx.bits(at, color, n, size, shape, reach, life)
+	n = perf.n(n, 0.5, 0)
+	for _ = 1, n do
+		local a = math.random() * math.pi * 2
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local d = size * (0.7 + math.random() * 0.6)
+		local part = make("Part", { Shape = shape == "ball" and Enum.PartType.Ball or Enum.PartType.Block,
+			Size = shape == "ball" and Vector3.one * d or Vector3.new(d, d * 0.35, d * (0.5 + math.random())),
+			CFrame = CFrame.new(at) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6), Material = Enum.Material.Neon, Color = color,
+			Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local to = at + dir * reach * (0.5 + math.random() * 0.5) - Vector3.new(0, at.Y - 0.3, 0)
+		local t = life * (0.7 + math.random() * 0.5)
+		TweenService:Create(part, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ CFrame = CFrame.new(to) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6) }):Play()
+		TweenService:Create(part, TweenInfo.new(t * 0.4, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, t * 0.6), { Transparency = 1 }):Play()
+		task.delay(t + 0.05, function() part:Destroy() end)
+	end
+end
+-- A ring spreading out flat from at (a bell's ding, a splash, a soul's shockwave): a circle's outline drawn on a
+-- flat hidden part that grows to size studs across, fading as it goes.
+function hitFx.ring(at, color, size, life, thick)
+	if perf.level < 2 then return end
+	local part = make("Part", { Size = Vector3.new(0.6, 0.05, 0.6), CFrame = CFrame.new(at), Transparency = 1, Anchored = true, CanCollide = false,
+		CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+	local surface = make("SurfaceGui", { Face = Enum.NormalId.Top, SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, CanvasSize = Vector2.new(256, 256),
+		LightInfluence = 0, Brightness = 2 }, part)
+	local circle = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, surface)
+	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, circle)
+	local stroke = make("UIStroke", { Color = color, Thickness = thick or 22 }, circle)
+	TweenService:Create(part, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(size, 0.05, size) }):Play()
+	TweenService:Create(stroke, TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
+	task.delay(life + 0.05, function() part:Destroy() end)
+end
+-- A stain left on the floor (spilt water, goo, wax), fading after a moment.
+function hitFx.stain(at, color, size)
+	if perf.level < 2 then return end
+	local spot = make("Part", { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.05, size, size),
+		CFrame = CFrame.new(at.X, 0.22, at.Z) * CFrame.Angles(0, 0, math.rad(90)), Color = color, Material = Enum.Material.SmoothPlastic,
+		Transparency = 0.25, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+	TweenService:Create(spot, TweenInfo.new(0.7, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, 0.6), { Transparency = 1 }):Play()
+	task.delay(1.35, function() spot:Destroy() end)
+end
+-- Music notes floating up out of a hit (the Bell Blunderbuss), drifting apart and fading.
+function hitFx.notes(at, color, n)
+	n = perf.n(n, 0.5, 0)
+	for k = 1, n do
+		local board = make("BillboardGui", { Size = UDim2.fromOffset(34, 34), StudsOffsetWorldSpace = Vector3.new(0, 1, 0), LightInfluence = 0 }, fxFolder)
+		local holder = make("Part", { Size = Vector3.one * 0.2, CFrame = CFrame.new(at + Vector3.new((math.random() - 0.5) * 1.5, 0, (math.random() - 0.5) * 1.5)),
+			Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		board.Adornee = holder
+		local label = text(board, { Size = UDim2.fromScale(1, 1), Text = k % 2 == 0 and "♫" or "♪", TextScaled = true, Font = Enum.Font.GothamBlack,
+			TextColor3 = color, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.4 })
+		local drift = Vector3.new((math.random() - 0.5) * 2, 4, (math.random() - 0.5) * 2)
+		TweenService:Create(board, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { StudsOffsetWorldSpace = drift }):Play()
+		TweenService:Create(label, TweenInfo.new(0.35, Enum.EasingStyle.Linear, Enum.EasingDirection.In, 0, false, 0.35), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		task.delay(0.75, function() board:Destroy() holder:Destroy() end)
+	end
+end
+do
+	local C = Color3.fromRGB
+	local puff = function(at, color, n, kind) bulletLook.puff(at, color, perf.n(n, 0.5, 0), kind) end
+	local spark = function(at, color, n) puff(at, color, n, "spark") end
+	bulletLook.HITS = {
+		-- Candle Pistol: a lick of flame, a fleck of wax.
+		pistol = function(at) puff(at, C(255, 140, 40), 3, "fire") spark(at, C(255, 210, 120), 3) end,
+		-- Ecto Repeater: a splash of goo, drops flying.
+		repeater = function(at) hitFx.bits(at, C(60, 240, 120), 4, 0.35, "ball", 2.2, 0.35) hitFx.stain(at, C(30, 150, 70), 1.3) end,
+		-- Bone Buster and Bone Gatling: chips of bone (the Buster's lie where they land too, bulletLook.splat).
+		buster = function(at) hitFx.bits(at, C(240, 232, 205), 3, 0.3, "block", 2.4, 0.35) spark(at, C(255, 245, 220), 2) end,
+		vulcan = function(at) spark(at, C(240, 230, 200), 2) end,
+		-- Grave Lance: a ring of spirit light.
+		lance = function(at) hitFx.ring(at, C(165, 105, 255), 5, 0.3) spark(at, C(220, 190, 255), 4) end,
+		-- Coffin Nailer: a shower of sparks off iron.
+		nailer = function(at) spark(at, C(255, 230, 160), 8) end,
+		-- Wisp Seeker: the little ghost bursts into a pale puff.
+		seeker = function(at) puff(at, C(170, 220, 255), 3, "ember") hitFx.ring(at, C(150, 210, 255), 3, 0.25, 16) end,
+		-- Soul Charger: a teal shockwave; charged, a big one and soul fire.
+		charger = function(at, _, b)
+			if b.style == bulletLook.styles.charger.charged then
+				hitFx.ring(at, C(90, 255, 215), 10, 0.4, 26) puff(at, C(90, 255, 210), 6, "fire") spark(at, C(200, 255, 240), 6)
+			else
+				hitFx.ring(at, C(90, 255, 215), 4, 0.25, 18) puff(at, C(150, 255, 230), 4, "ember")
+			end
+		end,
+		-- Heartbeat Revolver: blood flicks (the splat it leaves is bulletLook.splat); a heart's hit pulses a pink ring.
+		rad = function(at, _, b)
+			hitFx.bits(at, C(200, 20, 50), 3, 0.25, "ball", 1.8, 0.3)
+			if b.style and b.style.faceCam then hitFx.ring(at, C(255, 90, 130), 4.5, 0.3, 20) end
+		end,
+		-- Two-Faced Revolver: a tear splashes; an ember bursts into sparks.
+		trick = function(at) hitFx.ring(at, C(110, 175, 255), 3.2, 0.3, 14) hitFx.bits(at, C(120, 190, 255), 4, 0.22, "ball", 1.8, 0.3) hitFx.stain(at, C(70, 120, 200), 1.1) end,
+		trick_shotgun = function(at) puff(at, C(255, 120, 30), 2, "fire") puff(at, C(255, 170, 60), 5, "ember") end,
+		-- Lich's Lantern: a gout of green ghost fire.
+		lantern = function(at) puff(at, C(80, 255, 130), 4, "fire") end,
+		-- Revenant Blades: steel on stone.
+		revenant = function(at) spark(at, C(200, 240, 255), 5) end,
+		-- Bell Blunderbuss: it rings: a golden ring and notes floating up.
+		blunderbell = function(at, mine) hitFx.ring(at, C(255, 205, 80), 4, 0.35, 14) if mine then hitFx.notes(at, C(255, 215, 110), 1) end end,
+		-- Rose Window: it shatters into glinting glass (and three shards fly on, sent by the server).
+		rose = function(at) hitFx.bits(at, C(255, 90, 160), 3, 0.3, "block", 2.6, 0.4) hitFx.bits(at, C(80, 150, 255), 3, 0.3, "block", 2.6, 0.4) spark(at, C(255, 230, 160), 3) end,
+		rose_shard = function(at) hitFx.bits(at, C(90, 170, 255), 2, 0.22, "block", 1.8, 0.3) spark(at, C(200, 230, 255), 2) end,
+		-- Holy Water Sprayer: a splash with a glint of gold (a stream of them: kept small).
+		holy = function(at) hitFx.bits(at, C(110, 190, 255), 2, 0.2, "ball", 1.5, 0.25) spark(at, C(255, 215, 120), 1) end,
+		-- Censer Flail: a puff of incense smoke and sparks.
+		censer = function(at) puff(at, C(200, 190, 175), 2, "smoke") puff(at, C(255, 150, 60), 4, "ember") end,
+		-- Starcaller: a burst of starlight (the stardust it breaks into is sent by the server).
+		starcaller = function(at) hitFx.ring(at, C(255, 210, 90), 5, 0.3, 16) puff(at, C(255, 235, 160), 6, "ember") end,
+		-- Second Hand and its clock hands: brass sparks; Gear Grinder: a shower of them off steel teeth.
+		secondhand = function(at) spark(at, C(255, 215, 120), 4) end,
+		clockhand = function(at) spark(at, C(170, 180, 255), 4) end,
+		gear = function(at) spark(at, C(255, 225, 150), 9) end,
+	}
+	bulletLook.HITS.gear_shard = bulletLook.HITS.gear
 end
 
 -- The Heartbeat Revolver's heart monitor (Shared.RAD.ecg): its shots lay a trace behind them, one beat at a time,
@@ -1511,21 +1652,29 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
--- Where a player's shot hits something (an enemy, a dummy, a wall): every shot sparks in its colour (yours with a
--- quick flash too), and a shot style bursts as it says (Shared.TRAILS impact). Teammates' are smaller.
+-- Where a player's shot hits something (an enemy, a dummy, a wall): yours does what its gun does (bulletLook.HITS)
+-- or sparks in its colour, with a quick flash too; a teammate's only sparks, smaller. A shot style bursts as it says
+-- (Shared.TRAILS impact).
 function bulletLook.impact(b, pos)
 	if not b.style or b.enemy then return end
 	local mine = b.owner == player
 	local color = b.style.glow or b.color
 	local at = Vector3.new(pos.X, Y, pos.Z)
-	bulletLook.puff(at, color, perf.n(mine and 6 or 3, 0.5, 0), "spark")
+	local c = b.cos
+	-- (A gun's own hit where it has one, bulletLook.HITS, unless a shot style's burst takes over; a teammate's is
+	-- only its sparks.)
+	local own = not (c and c.burst) and bulletLook.HITS[b.kind or ""]
+	if own and mine then
+		own(at, mine, b)
+	else
+		bulletLook.puff(at, color, perf.n(mine and 6 or 3, 0.5, 0), "spark")
+	end
 	if mine and perf.level >= 2 then
 		local flash = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * 1.6, CFrame = CFrame.new(at), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
 			Material = Enum.Material.Neon, Color = color, Transparency = 0.15 }, fxFolder)
 		TweenService:Create(flash, TweenInfo.new(0.1), { Size = Vector3.one * 3.6, Transparency = 1 }):Play()
 		task.delay(0.11, function() flash:Destroy() end)
 	end
-	local c = b.cos
 	if c and c.burst and (mine or perf.level >= 2) then bulletLook.puff(at, color, 1, "burst", c, mine and 5 or 3.5) end
 end
 

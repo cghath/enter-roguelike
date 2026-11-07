@@ -428,6 +428,228 @@ def revenant():
     ]
 
 
+# Floors 2 to 4's guns ---------------------------------------------------------------------------------------
+@bullet("blunderbell")
+def blunderbell():
+    # Bell Blunderbuss: a golden eighth note (it tumbles): a tilted oval head, its stem, and a flag curling off the top.
+    gold = neon("Note", srgb(255, 200, 70))
+    shine = neon("NoteShine", srgb(255, 240, 170))
+    aura = neon("NoteAura", srgb(255, 190, 60), alpha=0.15)
+    # (Drawn as it reads from above, like ♪ on a page: the head low, the stem standing up the page (+Y), the flag
+    # curling off to the right.)
+    head = ball("Head", (0.4, 0.28, 0.16), (-0.1, -0.3, 0), gold, rot=(0, 0, 0.45))
+    stem = prism("Stem", [(0.06, -0.3), (0.06, 0.45), (0.12, 0.45), (0.12, -0.3)], -0.06, 0.06, gold)
+    flag = tube("Flag", [(0.09, 0.45, 0), (0.26, 0.34, 0), (0.36, 0.18, 0), (0.32, 0.02, 0)], 0.055, gold, taper=0.4)
+    return [
+        ("body", [head, stem, flag]),
+        ("core", [ball("Shine", (0.13, 0.08, 0.06), (-0.14, -0.25, 0.08), shine, rot=(0, 0, 0.45))]),
+        ("aura", [ball("Aura", (0.85, 1.0, 0.15), (0.05, 0.05, -0.1), aura)]),
+    ]
+
+
+@bullet("rose")
+def rose():
+    # Rose Window: a little round stained-glass window (it spins flat): eight petals of glass, rose and blue by turns,
+    # held in gold tracery (a rim, spokes and a ring) round a bright boss.
+    pink = neon("RoseGlass", srgb(255, 80, 150), alpha=0.85)
+    blue = neon("BlueGlass", srgb(70, 140, 255), alpha=0.85)
+    lead = neon("Tracery", srgb(255, 200, 80))
+    boss = neon("Boss", srgb(255, 245, 200))
+    aura = neon("RoseAura", srgb(255, 110, 180), alpha=0.15)
+    petals = {0: [], 1: []}
+    for k in range(8):
+        a = 2 * math.pi * k / 8
+        pts = []
+        for j in range(9):
+            t = (j / 8 - 0.5) * (2 * math.pi / 8) * 0.8
+            rr = 0.4 + 0.05 * math.cos(t * 8)
+            pts.append((rr * math.cos(a + t), rr * math.sin(a + t)))
+        pts += [(0.12 * math.cos(a + 0.25), 0.12 * math.sin(a + 0.25)), (0.12 * math.cos(a - 0.25), 0.12 * math.sin(a - 0.25))]
+        petals[k % 2].append(prism("Petal", pts, -0.03, 0.03, pink if k % 2 == 0 else blue))
+    tracery = [torus("Rim", 0.45, 0.035, (0, 0, 0), lead, rot=(0, 0, 0)), torus("Ring", 0.13, 0.025, (0, 0, 0), lead, rot=(0, 0, 0))]
+    for k in range(8):
+        a = 2 * math.pi * (k + 0.5) / 8
+        tracery.append(box("Spoke", (0.32, 0.035, 0.07), (0.28 * math.cos(a), 0.28 * math.sin(a), 0), lead, rot=(0, 0, a)))
+    return [
+        ("body", petals[0]),
+        ("glow", petals[1]),
+        ("detail", tracery),
+        ("core", [cyl("Boss", 0.09, 0.1, (0, 0, 0), boss, rot=(0, 0, 0), verts=12)]),
+        ("aura", [cyl("Aura", 0.56, 0.04, (0, 0, -0.08), aura, rot=(0, 0, 0), verts=24)]),
+    ]
+
+
+@bullet("rose_shard")
+def rose_shard():
+    # The shards a Rose Window breaks into: a jagged sliver of blue glass with a strip of gold lead along one edge.
+    blue = neon("ShardGlass", srgb(90, 170, 255), alpha=0.85)
+    lead = neon("ShardLead", srgb(255, 205, 90))
+    shard = [(0.5, 0.0), (0.15, 0.17), (-0.05, 0.12), (-0.35, 0.2), (-0.3, -0.02), (-0.45, -0.12), (0.05, -0.1)]
+    return [
+        ("body", [prism("Shard", shard, -0.03, 0.03, blue, bevel=0.01)]),
+        ("detail", [tube("Lead", [(0.48, 0.02, 0.02), (0.15, 0.18, 0.02), (-0.05, 0.13, 0.02), (-0.34, 0.21, 0.02)], 0.03, lead)]),
+    ]
+
+
+@bullet("holy")
+def holy():
+    # Holy Water Sprayer: a drop of holy water, clear blue with a bright heart, a little gold cross shining on it.
+    water = neon("Holy", srgb(90, 170, 255), alpha=0.85)
+    heart = neon("HolyHeart", srgb(180, 225, 255))
+    gold = neon("HolyCross", srgb(255, 210, 90))
+    aura = neon("HolyAura", srgb(110, 190, 255), alpha=0.15)
+    cross = [prism("CrossBar", [(0.2, 0.025), (-0.12, 0.025), (-0.12, -0.025), (0.2, -0.025)], 0.16, 0.2, gold),
+             prism("CrossArm", [(0.11, 0.1), (0.06, 0.1), (0.06, -0.1), (0.11, -0.1)], 0.16, 0.2, gold)]
+    return [
+        ("body", [drop("Drop", 0.24, 0.65, water, flat=0.7)]),
+        ("glow", [drop("Heart", 0.13, 0.35, heart, flat=0.6)]),
+        ("core", cross),
+        ("aura", [drop("Aura", 0.32, 0.85, aura, flat=0.3)]),
+    ]
+
+
+@bullet("censer")
+def censer():
+    # Censer Flail: a smouldering lump of incense resin (it spins): an amber chunk, its glowing tip, and two puffs of
+    # smoke rolling off behind.
+    resin = neon("Resin", srgb(230, 110, 30))
+    hot = neon("ResinHot", srgb(255, 220, 120))
+    smoke = material("Smoke", srgb(190, 180, 170), rough=1.0)
+    rng = __import__("random").Random(3)
+    corners = []
+    for k, r in enumerate((0.3, 0.2, 0.26, 0.18, 0.28, 0.22)):
+        a = 2 * math.pi * k / 6 + rng.uniform(-0.2, 0.2)
+        corners += [(r * math.cos(a), r * math.sin(a), rng.uniform(-0.16, -0.06)), (0.7 * r * math.cos(a + 0.4), 0.7 * r * math.sin(a + 0.4), rng.uniform(0.06, 0.16))]
+    corners.append((0.02, 0.0, 0.24))
+    mesh = bpy.data.meshes.new("Lump")
+    bm = bmesh.new()
+    for c in corners:
+        bm.verts.new(c)
+    bmesh.ops.convex_hull(bm, input=bm.verts)
+    bm.to_mesh(mesh)
+    bm.free()
+    lump = bpy.data.objects.new("Lump", mesh)
+    scene.collection.objects.link(lump)
+    lump = finish(lump, resin, smooth=False)
+    puffs = [ball("Puff", (d, d, d * 0.8), (x, y, 0.1), smoke) for x, y, d in ((-0.45, 0.05, 0.42), (-0.8, -0.08, 0.32), (-1.05, 0.06, 0.22))]
+    return [
+        ("body", [lump]),
+        ("core", [ball("Tip", (0.2, 0.2, 0.14), (0.02, 0.0, 0.17), hot), ball("Glow", (0.1, 0.1, 0.08), (0.14, 0.1, 0.12), hot)]),
+        ("smoke", puffs),
+    ]
+
+
+@bullet("storm")
+def storm():
+    # Storm Coil: a bolt of lightning about four long, its bright head where the shot really is and the rest trailing
+    # behind: a jagged pale ribbon narrowing as it goes, two forks, inside a wider deep-blue glow. (The game mirrors
+    # it at random every frame so it jumps about.)
+    pale = neon("Bolt", srgb(150, 215, 255))
+    deep = neon("BoltGlow", srgb(40, 110, 255), alpha=0.6)
+    head = neon("BoltHead", srgb(190, 235, 255))
+    zig = [(0.0, 0.0), (-0.8, 0.4), (-1.7, -0.35), (-2.6, 0.32), (-3.45, -0.25), (-4.2, 0.05)]
+    forks = [[(-0.8, 0.4), (-1.4, 0.75), (-1.75, 0.68)], [(-2.6, 0.32), (-3.1, 0.7)]]
+
+    def ribbon(name, pts, w0, w1, mat, z0, z1):
+        """A flat jagged band through pts, w0 wide at the start narrowing to w1."""
+        out = []
+        for k in range(len(pts) - 1):
+            (ax, ay), (bx, by) = pts[k], pts[k + 1]
+            wa = w0 + (w1 - w0) * k / (len(pts) - 1)
+            wb = w0 + (w1 - w0) * (k + 1) / (len(pts) - 1)
+            dx, dy = bx - ax, by - ay
+            n = math.hypot(dx, dy)
+            nx, ny = -dy / n, dx / n
+            quad = [(ax + nx * wa / 2, ay + ny * wa / 2), (bx + nx * wb / 2, by + ny * wb / 2), (bx - nx * wb / 2, by - ny * wb / 2), (ax - nx * wa / 2, ay - ny * wa / 2)]
+            out.append(prism(name, quad, z0, z1, mat))
+            out.append(cyl(name + "Joint", wb / 2, z1 - z0, (bx, by, (z0 + z1) / 2), mat, rot=(0, 0, 0), verts=8))
+        return out
+
+    core = ribbon("Bolt", zig, 0.16, 0.06, pale, -0.03, 0.03)
+    for f in forks:
+        core += ribbon("Fork", f, 0.08, 0.03, pale, -0.03, 0.03)
+    glow = ribbon("Glow", zig, 0.45, 0.2, deep, -0.1, -0.05)
+    for f in forks:
+        glow += ribbon("GlowFork", f, 0.24, 0.1, deep, -0.1, -0.05)
+    return [
+        ("glow", glow),
+        ("body", core),
+        ("core", [ball("Head", (0.42, 0.42, 0.3), (0, 0, 0), head)]),
+    ]
+
+
+@bullet("starcaller")
+def starcaller():
+    # Starcaller: a five-pointed star (its points turn as it flies: the game spins that layer) with a white-hot heart,
+    # in a gold halo, trailing a comet's tail that stays pointing back the way it came.
+    gold = neon("Star", srgb(255, 195, 50))
+    white = neon("StarHeart", srgb(255, 250, 225))
+    tail = neon("Comet", srgb(255, 180, 70), alpha=0.8)
+    tail2 = neon("CometCore", srgb(255, 230, 150))
+    aura = neon("StarAura", srgb(255, 190, 70), alpha=0.15)
+    return [
+        ("points", [prism("Star", star(5, 0.82, 0.34, math.pi / 2), -0.07, 0.07, gold, bevel=0.03)]),
+        ("core", [ball("Heart", (0.42, 0.42, 0.3), (0, 0, 0.06), white)]),
+        ("glow", [prism("Tail", flat_outline(0.42, 2.6, 0.12, 0.3, tongues=3), -0.12, -0.08, tail, bevel=0.02)]),
+        ("detail", [prism("TailCore", flat_outline(0.2, 2.0, 0.1, 1.0, tongues=3), -0.08, -0.04, tail2, bevel=0.01)]),
+        ("aura", [cyl("Halo", 0.75, 0.03, (0, 0, -0.14), aura, rot=(0, 0, 0), verts=32)]),
+    ]
+
+
+@bullet("secondhand")
+def secondhand():
+    # Second Hand: a little gold clock hand flying point first: a slim tapered hand with a red arrow tip, a ring at the
+    # pivot and a round counterweight behind.
+    gold = neon("Hand", srgb(255, 200, 80))
+    red = neon("HandTip", srgb(240, 50, 45))
+    brass = neon("HandHub", srgb(255, 235, 160))
+    hand = [(0.42, 0.03), (-0.2, 0.05), (-0.2, -0.05), (0.42, -0.03)]
+    return [
+        ("body", [prism("Hand", hand, -0.03, 0.03, gold), torus("Pivot", 0.1, 0.03, (-0.25, 0, 0), gold, rot=(0, 0, 0)),
+                  prism("Tail", [(-0.33, 0.025), (-0.52, 0.025), (-0.52, -0.025), (-0.33, -0.025)], -0.03, 0.03, gold),
+                  cyl("Weight", 0.09, 0.06, (-0.58, 0, 0), gold, rot=(0, 0, 0), verts=16)]),
+        ("detail", [prism("Tip", [(0.62, 0.0), (0.38, 0.12), (0.42, 0.0), (0.38, -0.12)], -0.04, 0.04, red)]),
+        ("core", [cyl("Hub", 0.05, 0.08, (-0.25, 0, 0), brass, rot=(0, 0, 0), verts=12)]),
+    ]
+
+
+@bullet("clockhand")
+def clockhand():
+    # A broken mantel clock's hand (it whirls): a long blued steel hand with a spade tip and a pierced heart in it, and
+    # a brass hub.
+    blue = neon("BluedSteel", srgb(70, 85, 170))
+    brass = neon("Brass", srgb(240, 190, 90))
+    spade = []
+    for k in range(25):
+        t = math.pi * 2 * k / 24
+        x = 0.75 + 0.18 * math.cos(t) * (1 + 0.4 * math.cos(t))
+        y = 0.2 * math.sin(t) * (1 - 0.25 * math.cos(t))
+        spade.append((x, y))
+    spade = spade[:-1]
+    return [
+        ("body", [prism("Hand", [(0.62, 0.035), (-0.6, 0.06), (-0.6, -0.06), (0.62, -0.035)], -0.04, 0.04, blue),
+                  prism("Spade", spade, -0.04, 0.04, blue), prism("Point", [(1.15, 0.0), (0.9, 0.06), (0.9, -0.06)], -0.04, 0.04, blue)]),
+        ("core", [cyl("Hub", 0.17, 0.1, (0, 0, 0), brass, rot=(0, 0, 0), verts=16), cyl("Eye", 0.05, 0.1, (0.76, 0, 0.01), brass, rot=(0, 0, 0), verts=10)]),
+    ]
+
+
+@bullet("gear")
+def gear():
+    # Gear Grinder: a sawtooth steel gear (it turns slowly enough to see its teeth): rim and teeth round six spokes, a
+    # brass hub, and a faint gold glow under it so it still shows in the dark.
+    steel = material("GearSteel", srgb(160, 165, 180), rough=0.35, metal=0.8)
+    dark = material("GearWeb", srgb(50, 52, 62), rough=0.6, metal=0.5)
+    brass = neon("GearHub", srgb(240, 190, 90))
+    aura = neon("GearGlow", srgb(255, 200, 110), alpha=0.15)
+    body = gear_shape("Gear", 1.0, 0.18, 12, steel, spokes=6, tooth=0.17)
+    return [
+        ("aura", [cyl("Glow", 1.08, 0.03, (0, 0, -0.14), aura, rot=(0, 0, 0), verts=32)]),
+        ("detail", [cyl("Web", 0.68, 0.06, (0, 0, -0.04), dark, rot=(0, 0, 0), verts=32)]),
+        ("body", body),
+        ("core", [cyl("Hub", 0.15, 0.26, (0, 0, 0), brass, rot=(0, 0, 0), verts=16)]),
+    ]
+
+
 # Export ---------------------------------------------------------------------------------------------------
 def export(name, layers):
     """One .glb: each layer's pieces made into one mesh named for the layer, turned so forward (+X) comes out as

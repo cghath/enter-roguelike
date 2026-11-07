@@ -845,7 +845,8 @@ end
 -- A look inside another (a charged Soul Charger's skull, the Heartbeat's hearts) goes by its path ("rad.cool"), and
 -- model says which model it's drawn from when that isn't its name, and scale how much bigger to draw it. Its own streak, with no shot style on: trail
 -- (how wide, how long, how faded) where the thin wisp isn't right, or keepTrail for the one it had; and bits shed
--- along the way, sparkle ({ colour, rate, size and life in look units, texture "fire" for flames }).
+-- along the way, sparkle ({ colour, rate, size and life in look units, texture = FIRE for flames }). A layer with
+-- turn spins round the middle as it flies (radians a second: a Starcaller's points).
 do
 	local C = Color3.fromRGB
 	local plain = Enum.Material.SmoothPlastic
@@ -883,6 +884,30 @@ do
 		revenant = { { "aura", C(120, 210, 255), 0.93 }, { "body", C(215, 245, 255) }, { "core", C(255, 255, 255) }, { "detail", C(80, 90, 110), 0, plain },
 			{ "grip", C(55, 40, 66), 0, plain }, { "glow", C(150, 230, 255) },
 			trail = { w = 0.2, life = 0.1, fade = 0.55 }, sparkle = { color = C(170, 235, 255), rate = 6, size = 0.12, life = 0.4 } },
+		-- The Hollow Cathedral's. Bell Blunderbuss: golden music notes, shedding twinkles.
+		blunderbell = { { "aura", C(255, 190, 60), 0.93 }, { "body", C(255, 200, 70) }, { "core", C(255, 240, 170) },
+			trail = { w = 0.3, life = 0.1, fade = 0.5 }, sparkle = { color = C(255, 215, 110), rate = 6, size = 0.15, life = 0.4 } },
+		-- Rose Window: a spinning stained-glass window, rose and blue in gold tracery, and the shards it breaks into.
+		rose = { { "aura", C(255, 110, 180), 0.93 }, { "body", C(255, 80, 150), 0.1 }, { "glow", C(70, 140, 255), 0.1 }, { "detail", C(255, 200, 80) },
+			{ "core", C(255, 245, 200) }, trail = { w = 0.3, life = 0.12, fade = 0.5 }, sparkle = { color = C(255, 150, 200), rate = 8, size = 0.12, life = 0.4 } },
+		rose_shard = { { "body", C(90, 170, 255), 0.1 }, { "detail", C(255, 205, 90) }, trail = { w = 0.2, life = 0.08, fade = 0.5 } },
+		-- Holy Water Sprayer: a blue drop with a gold cross (a stream of them: nothing shed).
+		holy = { { "aura", C(110, 190, 255), 0.93 }, { "body", C(90, 170, 255), 0.15 }, { "glow", C(180, 225, 255) }, { "core", C(255, 210, 90) },
+			trail = { w = 0.2, life = 0.08, fade = 0.5 } },
+		-- Censer Flail: a smouldering lump of incense trailing smoke, throwing sparks.
+		censer = { { "body", C(230, 110, 30) }, { "core", C(255, 220, 120) }, { "smoke", C(190, 180, 170), 0.55, plain },
+			trail = { w = 0.5, life = 0.14, fade = 0.45 }, sparkle = { color = C(255, 150, 60), rate = 10, size = 0.25, life = 0.35, texture = FIRE } },
+		-- The observatory's. Storm Coil: a forked bolt of lightning (still mirrored at random as it flies).
+		storm = { keepTrail = true, { "glow", C(40, 110, 255), 0.6 }, { "body", C(150, 215, 255) }, { "core", C(190, 235, 255) } },
+		-- Starcaller: a gold star whose points turn, on a comet's tail.
+		starcaller = { scale = 1.4, keepTrail = true, { "aura", C(255, 190, 70), 0.9 }, { "glow", C(255, 180, 70), 0.2 }, { "detail", C(255, 230, 150), 0.1 },
+			{ "points", C(255, 195, 50), 0, nil, turn = 3 }, { "core", C(255, 250, 225) } },
+		-- The belfry's. Second Hand: a gold clock hand, red-tipped; the blued hands it throws; the Gear Grinder's gear (and
+		-- its shards, the same look).
+		secondhand = { { "body", C(255, 200, 80) }, { "detail", C(240, 50, 45) }, { "core", C(255, 235, 160) }, trail = { w = 0.2, life = 0.1, fade = 0.5 } },
+		clockhand = { { "body", C(70, 85, 170) }, { "core", C(240, 190, 90) }, trail = { w = 0.4, life = 0.1, fade = 0.5 } },
+		gear = { keepTrail = true, { "aura", C(255, 200, 110), 0.85 }, { "detail", C(50, 52, 62), 0, Enum.Material.Metal },
+			{ "body", C(160, 165, 180), 0, Enum.Material.Metal }, { "core", C(240, 190, 90) } },
 	}
 	local models = ReplicatedStorage:FindFirstChild("BulletModels")
 	for id, layers in pairs(bulletLook.MESHES) do
@@ -898,7 +923,7 @@ do
 				local size, at = part and part:GetAttribute("LookSize"), part and part:GetAttribute("LookOffset")
 				if size and at then
 					size, at = size * (layers.scale or 1), at * (layers.scale or 1)
-					table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part })
+					table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part, turn = l.turn })
 					if l[1] ~= "aura" then tail = math.max(tail, at.Z + size.Z / 2) end
 				end
 			end

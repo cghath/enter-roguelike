@@ -1,0 +1,16 @@
+SIGN SignSouls_Letters size 10.669 1.039 0.200 middle -0.002 0.001 -0.150 tris 3436
+SIGN SignSouls_Outline size 10.823 1.204 0.070 middle -0.005 0.003 -0.035 tris 2141
+SIGN SignArms_Letters size 10.672 1.091 0.200 middle -0.002 0.001 -0.150 tris 3412
+SIGN SignArms_Outline size 10.826 1.256 0.070 middle -0.005 0.003 -0.035 tris 2047
+SIGN SignForge_Letters size 7.059 1.437 0.200 middle -0.001 0.009 -0.150 tris 8519
+SIGN SignForge_Outline size 7.224 1.571 0.070 middle -0.003 0.026 -0.035 tris 5358
+SIGN SignRange_Letters size 9.466 1.521 0.200 middle -0.002 0.012 -0.150 tris 12751
+SIGN SignRange_Outline size 9.629 1.660 0.070 middle -0.006 0.027 -0.035 tris 8244
+SIGN SignDeeper_Letters size 6.231 0.453 0.120 middle -0.000 0.000 -0.110 tris 5358
+SIGN SignDeeper_Outline size 6.331 0.556 0.070 middle -0.000 0.002 -0.035 tris 3389
+SIGN SignCathedral_Letters size 13.453 0.752 0.200 middle -0.001 0.001 -0.150 tris 6171
+SIGN SignCathedral_Outline size 13.618 0.916 0.070 middle -0.003 0.003 -0.035 tris 3890
+SIGN SignObservatory_Letters size 13.447 0.715 0.200 middle 0.001 0.001 -0.150 tris 7539
+SIGN SignObservatory_Outline size 13.600 0.879 0.070 middle 0.004 0.003 -0.035 tris 4651
+SIGN SignBelfry_Letters size 13.451 0.777 0.200 middle 0.001 0.001 -0.150 tris 6570
+SIGN SignBelfry_Outline size 13.605 0.942 0.070 middle 0.004 0.003 -0.035 tris 4146

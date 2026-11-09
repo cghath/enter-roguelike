@@ -268,6 +268,77 @@ local function restyle(hall, hidden)
 	if flat then flat:Destroy() end
 end
 
+-- The halls' stained glass (art/blender/stained_glass.py): a picture on the outer and inner face of a thin invisible
+-- part laid over each glowing window, and one on the front of each rose over a door. The glowing shapes stay, unseen.
+-- Hall of Souls: skulls and souls (its Clockwork Wing's taller windows, gears and clocks). Hall of Arms: shields and blades.
+local function hallGlass(hallName, gothic)
+	local LOOKS = {
+		BestiaryHall = {
+			short = { "rbxassetid://139895977478564", "rbxassetid://114667462839638" },
+			tall = { "rbxassetid://131144147176910", "rbxassetid://131039237590363" },
+			rose = "rbxassetid://122189143662826", light = C(150, 110, 255),
+		},
+		GunHall = {
+			short = { "rbxassetid://93026551099440", "rbxassetid://75052860736781" },
+			tall = {},
+			rose = "rbxassetid://85202787113841", light = C(255, 150, 80),
+		},
+	}
+	local look = LOOKS[hallName]
+	local old = gothic:FindFirstChild("StainedGlass")
+	if old then old:Destroy() end
+	local folder = Instance.new("Folder")
+	folder.Name = "StainedGlass"
+	local function picture(pane, face, image)
+		local surface = Instance.new("SurfaceGui")
+		surface.Face = face
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		surface.PixelsPerStud = 50
+		surface.LightInfluence = 0
+		surface.Brightness = 1
+		surface.Parent = pane
+		local label = Instance.new("ImageLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Image = image
+		label.Parent = surface
+	end
+	local function sheet(cf, size)
+		local pane = Instance.new("Part")
+		pane.Name = "Window"
+		pane.Size, pane.CFrame = size, cf
+		pane.Transparency, pane.Anchored = 1, true
+		pane.CanCollide, pane.CanQuery, pane.CanTouch, pane.CastShadow = false, false, false, false
+		pane.Parent = folder
+		return pane
+	end
+	local windows, roses = {}, {}
+	for _, d in ipairs(gothic:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name == "HallGlass" then table.insert(windows, d) end
+		if d:IsA("BasePart") and d.Name == "PortalRose" then table.insert(roses, d) end
+	end
+	table.sort(windows, function(a, b) return a.Position.X + a.Position.Z < b.Position.X + b.Position.Z end)
+	local turn = {} -- (the two designs take turns along each wall)
+	for _, p in ipairs(windows) do
+		local kind = p.Size.Y > 8 and "tall" or "short"
+		local out = p.CFrame.LookVector
+		local wall = string.format("%d,%d", math.round(out.X * p.Position.X), math.round(out.Z * p.Position.Z))
+		turn[wall] = (turn[wall] or 0) + 1
+		local image = look[kind][turn[wall] % 2 + 1]
+		p.Transparency = 1
+		local pane = sheet(p.CFrame, Vector3.new(p.Size.X, p.Size.Y, p.Size.Z + 0.08))
+		picture(pane, Enum.NormalId.Front, image)
+		picture(pane, Enum.NormalId.Back, image)
+	end
+	for _, p in ipairs(roses) do
+		p.Transparency = 1
+		local glow = p:FindFirstChildOfClass("PointLight")
+		if glow then glow.Color, glow.Brightness = look.light, 0.8 end
+		picture(sheet(p.CFrame * CFrame.new(0, 0, -0.12), Vector3.new(4.8, 4.8, 0.02)), Enum.NormalId.Front, look.rose)
+	end
+	folder.Parent = gothic
+end
+
 function B.build()
 	local done = {}
 	for _, h in ipairs(HALLS) do
@@ -307,6 +378,7 @@ function B.build()
 			piece(f, "Banner", CFrame.lookAt(bn[1], bn[1] + bn[2]))
 		end
 		f.Parent = hall
+		hallGlass(h.hall, f)
 		-- Hide the old walls the new bays now stand in front of (the walls along an outside run).
 		restyle(hall, function(w)
 			for _, r in ipairs(h.runs) do

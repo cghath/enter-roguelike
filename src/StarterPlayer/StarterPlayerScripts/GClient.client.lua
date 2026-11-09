@@ -174,10 +174,22 @@ local SOUNDS = {
 	rattle = { id = 9116361236, volume = 0.3 }, -- Bone Gatling: "Machine Gun Bursts 12"
 	-- A clock's tick (time stopping, the great clock's cranks): "Nail Gun Clicking 1", one click of it, pitched up.
 	tick = { id = 9117048518, volume = 0.5, speed = 1.5, cut = 0.12, fade = 0.08 },
-	chime = { id = 9116394545, volume = 0.3, cut = 0.5, fade = 0.4 }, -- Starcaller, Rose Window: "Magic Glows Soft Clusters Of Chiming Hits 1"
+	chime = { id = 9116394545, volume = 0.3, cut = 0.5, fade = 0.4 }, -- Starcaller: "Magic Glows Soft Clusters Of Chiming Hits 1"
 	wisp = { id = 9125442175, volume = 0.35, cut = 0.35, fade = 0.25 }, -- Wisp Seeker: "Cloth Whooshes 9", high and short
 	throw = { id = 9120972321, volume = 0.4, speed = 1.25 }, -- Bone Boomerang: "Wood Whoosh Slicing Air Quick Swings 4"
 	flame = { id = 9114463219, volume = 0.4, cut = 0.4, fade = 0.3 }, -- Lich's Lantern: "Flame Licks 8", a quick whoosh of fire
+	pistolShot = { id = 9114715019, volume = 0.22, speed = 1.15, cut = 0.22, fade = 0.12 }, -- Pistol: "Gun Live Ammunition 202" (a 9mm), one shot of it
+	goo = { id = 9117284026, volume = 0.22, speed = 1.7, cut = 0.16, fade = 0.08 }, -- Ecto Repeater: "Penguins Flop Watery Splatting Impacts 7", a wet smack
+	boneBlast = { id = 9113960605, volume = 0.4, speed = 1.2, cut = 0.35, fade = 0.2 }, -- Bone Buster: "Cracky Punch 6", a bone breaking
+	soulSpark = { id = 9116394876, volume = 0.22, speed = 2.2, cut = 0.16, fade = 0.12 }, -- Soul Charger: "Magic Glows Soft Clusters Of Chiming Hits 2", very high and short
+	soulBlast = { id = 9120694154, volume = 0.5, speed = 0.9, cut = 0.9, fade = 0.4 }, -- ...fully charged: "Whoosh Burst 1", air release and deep impacts
+	heartShot = { id = 9114079968, volume = 0.4, speed = 1.9, cut = 0.14, fade = 0.08 }, -- Heartbeat Revolver: "Dinosaur Footsteps Boomy Thumps 6", sped up to a quick thud
+	tear = { id = 9120507515, volume = 0.4, speed = 1.3, cut = 0.25, fade = 0.12 }, -- Two-Faced Revolver, weeping: "Water Drip Cu Single Drips 3"
+	wail = { id = 9114170094, volume = 0.3, speed = 1.2, cut = 0.5, fade = 0.3 }, -- ...wailing: "Dream Weirdness Constant 6" (filed under Ghosts: screeching wails)
+	grind = { id = 9116944809, volume = 0.35, speed = 1.3, cut = 0.4, fade = 0.25 }, -- Gear Grinder: "Mole Drill Gears 6", metal whine and clanking
+	bladeThrow = { id = 9113617992, volume = 0.35, speed = 1.6, cut = 0.25, fade = 0.12 }, -- Revenant Blades: "Buggy Whip Swish 9", thin and quick
+	glassShot = { id = 9114592716, volume = 0.22, speed = 1.5, cut = 0.35, fade = 0.2 }, -- Rose Window: "Glass Breaks 10"
+	tube = { id = 9116897188, volume = 0.5, speed = 0.55, cut = 0.5, fade = 0.3 }, -- Meteor Mortar: "Metal Thunk 23", low: a shell leaving its tube
 }
 task.spawn(function()
 	local list = {}
@@ -227,25 +239,28 @@ local function playSound(name, speed)
 	end
 end
 
--- A gun's shot sound: its own (GUN_SOUNDS), or the shared "shoot" pitched for it. every: at most one every this
--- many seconds (the Bone Gatling's rattle already has several shots in it); speed: pitched for this gun; no sound
--- at all for the Crow Caller (its crow's dive caw is the shot). big: a fully charged Soul Charger.
+-- A gun's shot sound (GUN_SOUNDS): every gun has its own; anything else that fires (a possessed body) uses the shared
+-- "shoot". every: at most one every this many seconds (the Bone Gatling's rattle already has several shots in it);
+-- speed: pitched for this gun; big: the sound of a fully charged shot; no sound at all for the Crow Caller (its crow's
+-- dive caw is the shot).
 local GUN_SOUNDS = {
+	pistol = { "pistolShot" }, repeater = { "goo" }, buster = { "boneBlast" }, charger = { "soulSpark", big = "soulBlast" }, rad = { "heartShot" },
+	trick = { "tear" }, trick_shotgun = { "wail" },
 	storm = { "zapShot" }, nailer = { "nailShot" }, holy = { "spray" }, censer = { "swing" }, lance = { "lanceShot" }, vulcan = { "rattle", every = 0.45 },
-	secondhand = { "tick", speed = 1.9 }, gear = { "throw", speed = 0.8 }, revenant = { "throw", speed = 1.7 },
-	starcaller = { "chime", speed = 1.3 }, rose = { "chime", speed = 1.9 }, seeker = { "wisp", speed = 1.8 }, boomerang = { "throw" },
-	lantern = { "flame", speed = 1.6 }, blunderbell = { "ding", speed = 0.42 }, mortar = { "thump", speed = 0.6 }, crow = {},
+	secondhand = { "tick", speed = 1.9 }, gear = { "grind" }, revenant = { "bladeThrow" },
+	starcaller = { "chime", speed = 1.3 }, rose = { "glassShot" }, seeker = { "wisp", speed = 1.8 }, boomerang = { "throw" },
+	lantern = { "flame", speed = 1.6 }, blunderbell = { "ding", speed = 0.42 }, mortar = { "tube" }, crow = {},
 }
 local function shotSound(id, big)
 	local g = GUN_SOUNDS[id]
 	if not g then
-		playSound("shoot", id == "pistol" and 2.2 or id == "repeater" and 2.8 or big and 0.7 or 1.4)
+		playSound("shoot", big and 0.7 or 1.4)
 		return
 	end
 	local now = os.clock()
 	if g.every and now - (g.last or 0) < g.every then return end
 	g.last = now
-	if g[1] then playSound(g[1], g.speed) end
+	if g[1] then playSound(big and g.big or g[1], g.speed) end
 end
 
 -- GUI helpers ------------------------------------------------------------------------------
@@ -433,7 +448,7 @@ make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0
 UserInputService.MouseIconEnabled = false
 
 local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
-local range = { on = false, hp = {}, down = {}, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
+local range = { on = false, hp = {}, down = {}, queue = nil :: any, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
 local special = {} -- crows, the lantern and soul bursts (see Special guns below)
 
 -- Bullets ------------------------------------------------------------------------------------
@@ -763,7 +778,7 @@ do
 		{ "ball", V(0.34, 0.34, 0.2), C(255, 225, 235), 0, N(0, 0.04, -0.2) },
 		{ "ball", V(1.8, 1.8, 0.4), C(255, 120, 170), 0.7 },
 	}, sparkle = { color = C(255, 150, 190), rate = 16 }, trail = { w = 0.8, life = 0.24, C(255, 120, 160), C(150, 0, 40) } }
-	-- The Crow Caller's crow: two-part wings with fanned feathers that flap from the shoulder (wing = side, hinge =
+	-- The Crow Caller's crow, when the place hasn't got its Blender model (bulletLook.MESHES): two-part wings with fanned feathers that flap from the shoulder (wing = side, hinge =
 	-- the shoulder; the outer half and feathers also bend at the elbow by amp - 1 times as much), a tail fan, a crest
 	-- and glowing eyes.
 	-- The flock circling you and the diving crows are the same bird (special.newCrow).
@@ -906,6 +921,16 @@ do
 		-- its shards, the same look).
 		secondhand = { { "body", C(255, 200, 80) }, { "detail", C(240, 50, 45) }, { "core", C(255, 235, 160) }, trail = { w = 0.2, life = 0.1, fade = 0.5 } },
 		clockhand = { { "body", C(70, 85, 170) }, { "core", C(240, 190, 90) }, trail = { w = 0.4, life = 0.1, fade = 0.5 } },
+		-- Crow Caller: a ragged raven (art/blender/crow.py). Each half of each wing is its own piece, flapping from the
+		-- shoulder (hinge) and bending at the elbow, like the bird it replaced. wing: which side (the sign of its x).
+		crow = { keepTrail = true, { "aura", C(140, 100, 255), 0.9 }, { "body", C(38, 30, 60) }, { "sheen", C(64, 46, 130) }, { "beak", C(28, 26, 36), 0, plain },
+			{ "eyes", C(255, 60, 50) },
+			{ "wingL_in", C(30, 24, 50), 0, nil, wing = -1, hinge = Vector3.new(-0.25, 0.18, 0), amp = 1 },
+			{ "wingL_out", C(30, 24, 50), 0, nil, wing = -1, hinge = Vector3.new(-0.25, 0.18, 0), elbow = Vector3.new(-1.08, 0.18, 0), amp = 1.75 },
+			{ "wingL_tip", C(150, 110, 255), 0, nil, wing = -1, hinge = Vector3.new(-0.25, 0.18, 0), elbow = Vector3.new(-1.08, 0.18, 0), amp = 1.75 },
+			{ "wingR_in", C(30, 24, 50), 0, nil, wing = 1, hinge = Vector3.new(0.25, 0.18, 0), amp = 1 },
+			{ "wingR_out", C(30, 24, 50), 0, nil, wing = 1, hinge = Vector3.new(0.25, 0.18, 0), elbow = Vector3.new(1.08, 0.18, 0), amp = 1.75 },
+			{ "wingR_tip", C(150, 110, 255), 0, nil, wing = 1, hinge = Vector3.new(0.25, 0.18, 0), elbow = Vector3.new(1.08, 0.18, 0), amp = 1.75 } },
 		gear = { keepTrail = true, { "aura", C(255, 200, 110), 0.85 }, { "detail", C(50, 52, 62), 0, Enum.Material.Metal },
 			{ "body", C(160, 165, 180), 0, Enum.Material.Metal }, { "core", C(240, 190, 90) } },
 	}
@@ -923,7 +948,8 @@ do
 				local size, at = part and part:GetAttribute("LookSize"), part and part:GetAttribute("LookOffset")
 				if size and at then
 					size, at = size * (layers.scale or 1), at * (layers.scale or 1)
-					table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part, turn = l.turn })
+					table.insert(bits, { "mesh", size, l[2], l[3] or 0, CFrame.new(at), l[4], mesh = part, turn = l.turn,
+						wing = l.wing, hinge = l.hinge, elbow = l.elbow, amp = l.amp })
 					if l[1] ~= "aura" then tail = math.max(tail, at.Z + size.Z / 2) end
 				end
 			end
@@ -1387,7 +1413,10 @@ BulletRemote.OnClientEvent:Connect(function(kind, list)
 			-- (Size, piercing and bounces come along when cards change them; t[10] is who fired it.)
 			local attack = Shared.ATTACKS[t[6]]
 			local owner = t[10] and Players:GetPlayerByUserId(t[10])
-			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t[5], life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = t[9],
+			-- (Someone else's Firing Range shot ("r") is only for show, so it starts from the muzzle when it gets here, rather
+			-- than where it would be by now: otherwise the first part of its flight is missing.)
+			local t0 = kind == "r" and math.max(t[5], workspace:GetServerTimeNow()) or t[5]
+			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t0, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = t[9],
 				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = owner, kind = t[6] })
 			if owner and not Shared.SPLIT_FORMS[t[6]] then shooters[owner] = attack end
 		end
@@ -2500,6 +2529,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		cards.close()
 		clearEnemyBullets()
 		hud.showToast("Back in the graveyard", Color3.fromRGB(180, 200, 255), 2.5)
+	elseif kind == "leftrun" then
+		local saved = b > 0 and ("Run saved: continue from floor " .. b .. " at the portal") or "This run wasn't saved"
+		hud.showToast(saved .. (a > 0 and ("  ·  Left during a fight: -" .. a .. " souls") or ""), GOLD, 5)
 	elseif kind == "dailydone" then
 		if a > 0 then
 			hud.showBanner("DAILY BEATEN!", GOLD, 4, "+" .. a .. " souls  ·  " .. b .. "-day streak")
@@ -3035,7 +3067,7 @@ end)
 local aimPoint = Vector3.new(0, Y, -10)
 local shooting = false
 local lastShot = 0
-local roll = { active = false, readyAt = 0 }
+local roll = { active = false, readyAt = 0, ground = RaycastParams.new() }
 local hitReadyAt = 0 -- after a hit you can't be hit again for a moment
 local currentRoom
 
@@ -3103,6 +3135,7 @@ local function tryShoot(root, charge)
 				local a = math.rad(base + off)
 				addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = fired + wait, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
 					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = player, kind = id, damage = damage })
+				if range.on then range.queue({ from.X, from.Z, math.sin(a) * attack.speed, -math.cos(a) * attack.speed, fired + wait, id }) end
 			end
 		end
 	end
@@ -3118,7 +3151,7 @@ local function tryShoot(root, charge)
 			end
 		end)
 	end
-	if not range.on then -- (the Firing Range's shots stay on this screen)
+	if not range.on then -- (the Firing Range's shots don't go through the server's game: range.queue shows them to others)
 		ShootRemote:FireServer(origin, dir, charge)
 		ammo.tellServer()
 	end
@@ -5135,6 +5168,28 @@ function range.update(root, inRun, watching)
 end
 
 -- The dummies, as targets for your shots (see the bullet loop), while they're standing.
+-- Anyone else in the range sees your shots too (for show: only your own count on the dummies on your screen). Sent
+-- a few at a time, and only when there's someone to see them.
+range.remote = remotes:WaitForChild("RangeShots")
+range.outbox = {}
+function range.company()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local root = p ~= player and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		if root and not p:GetAttribute("InRun") and Shared.inRange(root.Position) then return true end
+	end
+	return false
+end
+function range.queue(shot)
+	if #range.outbox >= 40 or not range.company() then return end
+	table.insert(range.outbox, shot)
+	if #range.outbox == 1 then
+		task.delay(0.1, function()
+			local list = range.outbox
+			range.outbox = {}
+			range.remote:FireServer(list)
+		end)
+	end
+end
 function range.addTargets(targets)
 	local folder = workspace:FindFirstChild("Range")
 	local dummies = folder and folder:FindFirstChild("Dummies")
@@ -5147,7 +5202,7 @@ function range.addTargets(targets)
 end
 -- A shot hit a dummy: a flash and a thud, and once it's taken enough it falls (the shot's style plays its kill).
 function range.hit(m, b)
-	if range.down[m] then return end
+	if range.down[m] or b.owner ~= player then return end -- (someone else's shot counts on their own screen)
 	local attack = Shared.ATTACKS[b.kind or ""]
 	local damage = b.damage or (attack and attack.damage) or 2
 	if b.returning and b.recall then damage *= b.recall.mult end -- (a recalled Revenant Blade, as the server does)
@@ -5260,10 +5315,10 @@ end
 -- the server a moment after the last click, and saved with your progress (they come back in the Prefs attribute).
 prefs.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -124), Size = UDim2.new(0, 32, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "⚙", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
 round(prefs.button, 8)
-prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 420), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
+prefs.panel = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0.9, 0, 0, 480), BackgroundColor3 = PANEL, BackgroundTransparency = 0.03, Visible = false, Active = true, ZIndex = 40 }, gui)
 round(prefs.panel, 14)
 make("UIStroke", { Color = GOLD, Thickness = 2 }, prefs.panel)
-make("UISizeConstraint", { MaxSize = Vector2.new(460, 420) }, prefs.panel)
+make("UISizeConstraint", { MaxSize = Vector2.new(460, 480) }, prefs.panel)
 prefs.scale = make("UIScale", {}, prefs.panel) -- (set as it opens: a landscape phone is shorter than the panel)
 text(prefs.panel, { Position = UDim2.new(0, 18, 0, 10), Size = UDim2.new(0.6, 0, 0, 30), Text = "SETTINGS", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 41 })
 prefs.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 10), Size = UDim2.new(0, 36, 0, 30), BackgroundColor3 = Color3.fromRGB(110, 50, 70), Text = "X", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 41 }, prefs.panel)
@@ -5334,10 +5389,35 @@ player:GetAttributeChangedSignal("Prefs"):Connect(function()
 end)
 prefs.load()
 prefs.refresh()
+-- Leave run, with a second press to be sure (and what it'll mean).
+prefs.leave = make("TextButton", { Position = UDim2.new(0, 18, 0, 416), Size = UDim2.new(1, -36, 0, 50), BackgroundColor3 = Color3.fromRGB(120, 34, 44), TextColor3 = WHITE,
+	Font = Enum.Font.GothamBlack, TextSize = 15, TextWrapped = true, Text = "LEAVE RUN", Visible = false }, prefs.panel)
+round(prefs.leave, 8)
+function prefs.leaveReset()
+	prefs.leaveArmed = false
+	prefs.leave.Text = "LEAVE RUN"
+end
+prefs.leave.Activated:Connect(function()
+	if prefs.leaveArmed then
+		prefs.leaveReset()
+		remotes:WaitForChild("LeaveRun"):FireServer()
+		prefs.toggle(false)
+		return
+	end
+	prefs.leaveArmed = true
+	local floor = gameState:GetAttribute("Floor") or 1
+	prefs.leave.Text = (gameState:GetAttribute("RunMode") == "daily" and "SURE? A daily can't be continued." or floor > 1 and "SURE? You'll continue from the start of this floor."
+		or "SURE? Floor 1 isn't saved.") .. " Leaving in a fight costs half this run's souls."
+	task.delay(5, function()
+		if prefs.leaveArmed then prefs.leaveReset() end
+	end)
+end)
 function prefs.toggle(on)
 	prefs.panel.Visible = on
 	if on then
-		prefs.scale.Scale = math.min(1, (camera.ViewportSize.Y - 20) / 420)
+		prefs.scale.Scale = math.min(1, (camera.ViewportSize.Y - 20) / 480)
+		prefs.leave.Visible = player:GetAttribute("InRun") == true
+		prefs.leaveReset()
 		book.toggle(false)
 		wardrobe.toggle(false)
 		prefs.refresh()
@@ -5760,7 +5840,7 @@ function lob.watchTargets()
 	end
 	local crew = workspace:FindFirstChild("Phantoms")
 	for _, m in ipairs(crew and crew:GetChildren() or {}) do
-		if m.PrimaryPart then table.insert(list, { name = m.Name .. " (phantom)", root = m.PrimaryPart }) end
+		if m.PrimaryPart then table.insert(list, { name = m.Name .. " (phantom)", root = m.PrimaryPart, phantom = true }) end
 	end
 	return list
 end
@@ -5778,14 +5858,17 @@ function lob.startWatch()
 	if os.clock() - lob.watch.startedAt < 1 then return end
 	lob.watch.startedAt = os.clock()
 	local list = lob.watchTargets()
-	if #list == 0 then
-		-- A run on another server: off there to watch the one the mirror is showing.
+	if #list == 0 or list[1].phantom then
+		-- Nobody real down on this server: a run on another server comes before the phantom crew (off there to watch
+		-- the one the mirror is showing).
 		local runs = lob.remoteRuns()
 		local run = #runs > 0 and lob.shownRun(runs)
 		if run and run.watch and not player:GetAttribute("Watcher") then
 			remotes:WaitForChild("WatchFar"):FireServer(run.id)
 			return
 		end
+	end
+	if #list == 0 then
 		hud.showToast("Nobody is down in the crypt right now", Color3.fromRGB(200, 180, 255), 2.5)
 		return
 	end
@@ -6023,6 +6106,13 @@ function lob.refresh()
 			local isDaily = portal.Name == "Daily"
 			local tier = Shared.DIFFICULTY[gameState:GetAttribute(active and "RunTier" or "Tier") or 1]
 			label.Title.RichText = true
+			local continueFloor = not isDaily and gameState:GetAttribute("ContinueFloor") or 0
+			local prompt = portal.Pad:FindFirstChild("ContinuePrompt")
+			if prompt then
+				local mine = player:GetAttribute("SavedFloor")
+				prompt.Enabled = mine ~= nil
+				if mine then prompt.ActionText = (continueFloor > 0 and gameState:GetAttribute("ContinueName") == player.DisplayName) and "Start a new run instead" or ("Continue: " .. Shared.FLOORS[mine].name) end
+			end
 			label.Title.Text = isDaily and ("DAILY: " .. string.upper(d.twist.name))
 				or "INTO THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
 			local cd = gameState:GetAttribute("Countdown" .. portal.Name) or 0
@@ -6033,6 +6123,8 @@ function lob.refresh()
 				label.Sub.Text = "Going down in " .. cd .. "...  (" .. waiting .. (waiting == 1 and " player)" or " players)")
 			elseif isDaily then
 				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or "reward waiting")
+			elseif continueFloor > 0 then
+				label.Sub.Text = "Stand in the circle  ·  Continuing " .. (gameState:GetAttribute("ContinueName") or "") .. "'s run: " .. Shared.FLOORS[continueFloor].name
 			else
 				label.Sub.Text = "Stand in the circle to go down  ·  Difficulty: " .. tier.name
 			end
@@ -6145,10 +6237,12 @@ RunService.RenderStepped:Connect(function(dt)
 			humanoid.WalkSpeed = sprint and Shared.LOBBY_SPRINT or Shared.WALK
 			humanoid.JumpPower = Shared.LOBBY_JUMP
 			lob.moved = true
-		elseif lob.moved then
-			lob.moved = false
-			humanoid.WalkSpeed = down and 10 or Shared.WALK * (player:GetAttribute("SpeedMult") or 1)
-			humanoid.JumpPower = 0
+		else
+			humanoid.JumpPower = 0 -- (every frame: a new body, after a respawn or joining late, can jump until told not to)
+			if lob.moved then
+				lob.moved = false
+				humanoid.WalkSpeed = down and 10 or Shared.WALK * (player:GetAttribute("SpeedMult") or 1)
+			end
 		end
 	end
 
@@ -6214,6 +6308,16 @@ RunService.RenderStepped:Connect(function(dt)
 		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
 		lob.setLighting(Shared.inLobby(camFocus))
 
+		-- A dodge at full tilt into a table can fling you into the air: if you're rising with nothing under your feet, you
+		-- stop rising. (Going up the stairs there's a ramp under you, so that's left alone.)
+		if roll.start and os.clock() - roll.start < Shared.ROLL_TIME + 0.3 and root.AssemblyLinearVelocity.Y > 4 then
+			roll.ground.FilterType = Enum.RaycastFilterType.Exclude
+			roll.ground.FilterDescendantsInstances = { player.Character }
+			local below = workspace:Raycast(root.Position, Vector3.new(0, -6, 0), roll.ground)
+			if not below or root.Position.Y - below.Position.Y > 3.6 then
+				root.AssemblyLinearVelocity = root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)
+			end
+		end
 		-- Face the aim, or spin through a roll.
 		humanoid.AutoRotate = false
 		if roll.active then

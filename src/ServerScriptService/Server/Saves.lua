@@ -56,6 +56,7 @@ local function syncProfile(player)
 	local today = Shared.today()
 	player:SetAttribute("DailyStreak", (p.dailyDay or 0) >= today - 1 and (p.streak or 0) or 0)
 	player:SetAttribute("DailyDone", p.dailyDay == today)
+	player:SetAttribute("SavedFloor", p.saved and p.saved.floor or nil)
 	if shop.refresh then shop.refresh(player) end
 end
 
@@ -127,6 +128,7 @@ local function loadProfile(player)
 					if c and c.souls then p.skins[id] = true end
 				end
 				p.prefs = shop.cleanPrefs(data.prefs)
+				p.saved = Shared.cleanCheckpoint(data.saved)
 			end
 		else
 			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
@@ -169,7 +171,7 @@ function G.saveProfile(player, final)
 			p.dirty = false
 			local release = p.final
 			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
-				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), prefs = p.prefs }
+				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), prefs = p.prefs, saved = p.saved }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)

@@ -324,6 +324,41 @@ test("every floor and boss has music", function(bad)
 end)
 
 -- Rules ------------------------------------------------------------------------------------------------------------
+test("a saved run survives the save and bad ones are refused", function(bad)
+	local attrs = { Cards = "a,b", HP = 4, MaxHP = 8, Blanks = 2, PistolDmg = 2, FireRate = 1, DmgMult = 1, Gun = "pistol", Belt = "pistol,repeater", GunMult = 1.2, Pierce = true }
+	local s = Shared.cleanCheckpoint(Shared.checkpointFrom(function(name) return attrs[name] end, 3, 2))
+	if not s then bad("a good checkpoint was refused") return end
+	if s.floor ~= 3 or s.tier ~= 2 or s.hp ~= 4 or s.belt ~= "pistol,repeater" then bad("the checkpoint changed") end
+	if s.stats.GunMult ~= 1.2 or s.stats.Pierce ~= true then bad("a card's effect was lost") end
+	if s.stats.SpeedMult ~= Shared.CARD_STATS.SpeedMult then bad("a missing stat should be its default") end
+	local function broken(k, v)
+		local c = table.clone(s)
+		c[k] = v
+		return Shared.cleanCheckpoint(c) == nil
+	end
+	if not broken("floor", 1) then bad("floor 1 shouldn't be saved") end
+	if not broken("floor", 99) then bad("a floor that doesn't exist got through") end
+	if not broken("gun", "nonsense") then bad("a gun that doesn't exist got through") end
+	if not broken("hp", 0 / 0) then bad("not-a-number hearts got through") end
+	if Shared.cleanCheckpoint("nope") ~= nil then bad("a non-table got through") end
+end)
+
+test("cleanRangeShots passes real shots on and drops silly ones", function(bad)
+	local speed = Shared.ATTACKS.pistol.speed
+	local good = { 1, 2, speed, 0, 100, "pistol" }
+	local out = Shared.cleanRangeShots({ good }, 0, 0, 77, 100)
+	if #out ~= 1 or out[1][6] ~= "pistol" or out[1][10] ~= 77 or out[1][7] ~= false then bad("a real shot came out wrong") end
+	local silly = {
+		{ 1, 2, speed, 0, 100, "nonsense" }, { 500, 2, speed, 0, 100, "pistol" }, { 1, 2, speed * 3, 0, 100, "pistol" },
+		{ 1, 2, speed, 0, 900, "pistol" }, { 0 / 0, 2, speed, 0, 100, "pistol" }, { "a", 2, speed, 0, 100, "pistol" }, "not a shot",
+	}
+	if #Shared.cleanRangeShots(silly, 0, 0, 77, 100) ~= 0 then bad("a silly shot got through") end
+	if #Shared.cleanRangeShots("nope", 0, 0, 77, 100) ~= 0 then bad("a list that isn't one got through") end
+	local long = {}
+	for k = 1, 41 do long[k] = good end
+	if #Shared.cleanRangeShots(long, 0, 0, 77, 100) ~= 0 then bad("too long a list got through") end
+end)
+
 test("shotDamage counts the player's bonuses, the Heartbeat streak and a charge", function(bad)
 	local function fake(attrs)
 		return { GetAttribute = function(_, name) return attrs[name] end }

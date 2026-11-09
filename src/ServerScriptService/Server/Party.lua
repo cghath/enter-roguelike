@@ -32,6 +32,13 @@ function party.go(mode, group)
 		end
 	end
 	local tier = mode == "normal" and (gameState:GetAttribute("Tier") or 1) or 1
+	-- (Someone in this group chose to continue their saved run: its floor and difficulty.)
+	local from
+	if mode == "normal" and party.continuing then
+		local saved = table.find(group, party.continuing) and profiles[party.continuing] and profiles[party.continuing].saved
+		if saved then from, tier = saved.floor, saved.tier end
+		party.setContinue(nil)
+	end
 	local function here()
 		local left = {}
 		for _, p in ipairs(group) do
@@ -40,7 +47,7 @@ function party.go(mode, group)
 		end
 		if #left == 0 then return end
 		if not G.runActive or G.runMode == "phantom" then
-			startRun(mode, left, tier)
+			startRun(mode, left, tier, from)
 		else
 			for _, p in ipairs(left) do FxRemote:FireClient(p, "partyfail") end
 		end
@@ -63,7 +70,7 @@ function party.go(mode, group)
 			code = nil
 			options.ShouldReserveServer = true
 		end
-		options:SetTeleportData({ enter = 1, mode = mode, tier = tier, ids = ids, from = game.JobId, code = code })
+		options:SetTeleportData({ enter = 1, mode = mode, tier = tier, ids = ids, from = game.JobId, code = code, floor = from })
 		local ok, err = pcall(function() return party.TS:TeleportAsync(game.PlaceId, group, options) end)
 		if not ok then
 			warn("Enter: couldn't send a group to its own server, so it plays here: " .. tostring(err))
@@ -96,6 +103,10 @@ party.TS.TeleportInitFailed:Connect(function(player, _, message)
 end)
 Players.PlayerRemoving:Connect(function(player) party.homeTries[player] = nil end)
 -- (A run server) who it's waiting for, from the first arrival's teleport data.
+function party.floorOf(v: any)
+	local n = tonumber(v)
+	return n and math.clamp(math.floor(n), 2, #Shared.FLOORS) or nil
+end
 function party.arrive(player)
 	if not party.isRunServer then return end
 	local join = player:GetJoinData()
@@ -114,7 +125,8 @@ function party.arrive(player)
 		ids[player.UserId] = true
 		local tier = math.clamp(math.floor(tonumber(data.tier) or 1), 1, #Shared.DIFFICULTY)
 		party.expected = { mode = data.mode == "daily" and "daily" or "normal", tier = tier, ids = ids,
-			from = type(data.from) == "string" and data.from or nil, deadline = os.clock() + 25 }
+			from = type(data.from) == "string" and data.from or nil, deadline = os.clock() + 25,
+			floor = party.floorOf(data.floor) }
 		party.code = type(data.code) == "string" and #data.code < 200 and data.code or nil
 	elseif data and party.expected and not party.started then
 		party.expected.ids[player.UserId] = true -- (a Studio test's second player)
@@ -134,6 +146,7 @@ function party.lateJoin(player)
 	end
 	player:SetAttribute("InRun", true)
 	G.resetPlayer(player)
+	if party.expected and party.expected.floor then party.applySaved(player, tower.floor, tower.tier) end
 	stats.started[player] = os.clock()
 	player:LoadCharacter() -- (setupCharacter puts them beside the others)
 	FxRemote:FireClient(player, "runstart", G.runMode, G.daily and G.daily.twist.name, G.daily and G.daily.twist.desc, tower.tier)
@@ -156,7 +169,7 @@ function party.update()
 	elseif #ready > 0 and (missing == 0 or os.clock() > want.deadline) then
 		party.started = true
 		for _, p in ipairs(ready) do party.joined[p] = true end
-		startRun(want.mode, ready, want.tier)
+		startRun(want.mode, ready, want.tier, want.floor)
 	end
 end
 -- (A run server) the run is over: everyone back to their lobby (or any lobby, if theirs has gone or filled up). That's
@@ -253,6 +266,7 @@ remote("WatchLeave").OnServerEvent:Connect(function(player)
 	task.delay(30, function() party.sending[player] = nil end)
 end)
 Players.PlayerRemoving:Connect(function(player)
+	if party.continuing == player then party.setContinue(nil) end
 	party.watchers[player] = nil
 	party.joined[player] = nil
 end)
@@ -444,6 +458,116 @@ do
 	end
 end
 
+-- Saved runs. Arriving on a new floor saves where you are (profile.saved, one per player), so a run can be left and
+-- picked up later from the start of that floor. A wipe or beating the top floor ends it. Floor 1 is never saved.
+party.inSavedRun = {} -- player -> true if this run is the one their save belongs to
+function party.checkpoint(p, floor, tier)
+	local prof = profiles[p]
+	if not prof or not prof.loaded or G.runMode ~= "normal" then return end
+	prof.saved = Shared.cleanCheckpoint(Shared.checkpointFrom(function(name) return p:GetAttribute(name) end, floor, tier))
+	party.inSavedRun[p] = true
+	prof.dirty = true
+	syncProfile(p)
+	task.spawn(G.saveProfile, p)
+end
+function party.applySaved(p, floor, tier)
+	local prof = profiles[p]
+	local s = prof and prof.saved
+	if not s or s.floor ~= floor or s.tier ~= tier then return false end
+	p:SetAttribute("Cards", s.cards)
+	p:SetAttribute("MaxHP", s.maxHp)
+	p:SetAttribute("HP", math.max(1, s.hp))
+	p:SetAttribute("Blanks", s.blanks)
+	p:SetAttribute("PistolDmg", s.pistolDmg)
+	p:SetAttribute("FireRate", s.fireRate)
+	p:SetAttribute("DmgMult", s.dmgMult)
+	for name, v in pairs(s.stats) do p:SetAttribute(name, v) end
+	p:SetAttribute("Gun", s.gun)
+	p:SetAttribute("Belt", s.belt)
+	G.setWalk(p)
+	party.inSavedRun[p] = true
+	return true
+end
+function party.clearSaved(p)
+	local prof = profiles[p]
+	if prof and prof.saved and party.inSavedRun[p] then
+		prof.saved = nil
+		prof.dirty = true
+		syncProfile(p)
+		task.spawn(G.saveProfile, p)
+	end
+	party.inSavedRun[p] = nil
+end
+function party.inFight()
+	for _, rs in pairs(rooms) do
+		if rs.status == "fighting" then return true end
+	end
+	return false
+end
+
+-- Leave run (the settings panel): back up to the lobby. Between fights you keep every soul; in a fight it costs what a
+-- wipe would. The others carry on (checkRooms ends the run when nobody's left).
+remote("LeaveRun").OnServerEvent:Connect(function(player)
+	if not player:GetAttribute("InRun") or not G.runActive or G.runOver or G.runMode == "phantom" then return end
+	local prof = profiles[player]
+	local lost = party.inFight() and math.floor((runSouls[player] or 0) / 2) or 0
+	if prof then
+		prof.souls = math.max(0, prof.souls - lost)
+		prof.dirty = true
+		syncProfile(player)
+		task.spawn(G.saveProfile, player)
+	end
+	stats.started[player], runSouls[player] = nil, nil
+	player:SetAttribute("InRun", false)
+	G.resetPlayer(player, Shared.LOBBY_SPOT * CFrame.new(math.random(-4, 4), 0, math.random(-3, 3)))
+	if G.runMode == "daily" then -- (the daily's own gun and twist stay in the daily)
+		local start = prof and prof.start or "pistol"
+		player:SetAttribute("Gun", start)
+		player:SetAttribute("Belt", start)
+		player:SetAttribute("DmgMult", 1)
+	end
+	FxRemote:FireClient(player, "lobby")
+	FxRemote:FireClient(player, "leftrun", lost, prof and prof.saved and party.inSavedRun[player] and prof.saved.floor or 0)
+	if party.isRunServer then
+		FxRemote:FireClient(player, "partyhome")
+		task.delay(3, function() party.sendBack({ player }, party.expected and party.expected.from) end)
+	end
+end)
+
+-- The Continue prompt on the normal portal: whoever has a saved run can take the next group there to it (only their own
+-- screen shows the prompt). Pressing it again goes back to a new run.
+function party.setContinue(player)
+	party.continuing = player
+	local saved = player and profiles[player] and profiles[player].saved
+	gameState:SetAttribute("ContinueFloor", saved and saved.floor or 0)
+	gameState:SetAttribute("ContinueName", saved and player.DisplayName or "")
+end
+party.setContinue(nil)
+do
+	local pad = lobby.Portals:FindFirstChild("Normal") and lobby.Portals.Normal:FindFirstChild("Pad")
+	if pad then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "ContinuePrompt"
+		prompt.ActionText = "Continue your run"
+		prompt.ObjectText = "Saved run"
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = 9
+		prompt.RequiresLineOfSight = false
+		prompt.UIOffset = Vector2.new(0, 70)
+		prompt.Parent = pad
+		prompt.Triggered:Connect(function(player)
+			local prof = profiles[player]
+			if party.continuing == player then
+				party.setContinue(nil)
+			elseif prof and prof.saved then
+				party.setContinue(player)
+			end
+		end)
+	end
+end
+
 -- Beating the top floor's boss: this tier's trophy (and badge), and the next tier opens up. Told after the victory banner.
 function tower.conquer(player)
 	local p = profiles[player]
@@ -459,12 +583,39 @@ function tower.conquer(player)
 	end)
 end
 
+-- The dungeon's walls are only 8 studs high, and a dodge off a table can carry someone over one: invisible walls above
+-- them (not in Solid, so shots never meet them), and anyone who still gets out to the lobby is put back on their floor.
+do
+	local caps = Instance.new("Folder")
+	caps.Name = "WallCaps"
+	for _, wall in ipairs(G.dungeon.Solid:GetDescendants()) do
+		if wall:IsA("BasePart") and wall.Name == "Wall" and wall.CanCollide then
+			local cap = Instance.new("Part")
+			cap.Name = "WallCap"
+			cap.Size = Vector3.new(wall.Size.X, 60, wall.Size.Z)
+			cap.CFrame = wall.CFrame + Vector3.new(0, wall.Size.Y / 2 + 30, 0)
+			cap.Anchored, cap.Transparency, cap.CanTouch, cap.CastShadow = true, 1, false, false
+			cap.Parent = caps
+		end
+	end
+	caps.Parent = G.dungeon
+end
+function party.backInside()
+	for _, p in ipairs(runners()) do
+		local root = rootOf(p)
+		if root and root.Position.Z > Shared.LOBBY_Z and math.abs(root.Position.X) < 200 then
+			root.CFrame = Shared.floorStart(tower.floor)
+		end
+	end
+end
+
 local function checkRooms()
 	if not G.runActive or G.runOver then return end
 	if #runners() == 0 and G.runMode ~= "phantom" then
 		G.endRun() -- everyone left
 		return
 	end
+	party.backInside()
 	tower.update()
 	for _, room in ipairs(Shared.ROOMS) do
 		local rs = rooms[room.id]
@@ -535,6 +686,7 @@ local function checkRooms()
 					task.spawn(G.saveProfile, p)
 				end
 				FxRemote:FireClient(p, "runsouls", (runSouls[p] or 0) - lost, lost)
+				party.clearSaved(p) -- (a wipe ends a saved run)
 			end
 			local myRun = G.runId
 			task.delay(6, function()

@@ -231,9 +231,9 @@ Players.PlayerRemoving:Connect(function(player)
 	watching[player] = nil
 	onboarded[player] = nil
 	cards.hands[player] = nil
-	-- Leaving in the middle of a run costs the same as a wipe (half of this run's souls), so leaving can't dodge it.
+	-- Leaving in the middle of a fight costs the same as a wipe (half of this run's souls), so leaving can't dodge it.
 	local prof = profiles[player]
-	if prof and player:GetAttribute("InRun") and G.runActive and not G.runOver and G.runMode ~= "phantom" then
+	if prof and player:GetAttribute("InRun") and G.runActive and not G.runOver and G.runMode ~= "phantom" and G.party.inFight() then
 		local lost = math.floor((runSouls[player] or 0) / 2)
 		if lost > 0 then
 			prof.souls = math.max(0, prof.souls - lost)
@@ -446,8 +446,23 @@ local function buildRange()
 		m.Parent = dummies
 	end
 	-- A floor plaque inside the gate.
-	local sign = part("RangeSign", Vector3.new(3.6, 0.12, 10), CFrame.new(R.x1 + 3, 0.22, cz) * CFrame.Angles(0, -math.pi / 2, 0), Color3.fromRGB(56, 40, 30), Enum.Material.Slate)
+	local sign = part("RangeSign", Vector3.new(3.6, 0.12, 10), CFrame.new(R.x1 + 3, 0.22, cz), Color3.fromRGB(56, 40, 30), Enum.Material.Slate)
 	sign.CanCollide, sign.CanQuery = false, false
+	-- Its name in sculpted letters (LobbyKit.Signs, art/blender/lobby_signs.py), lying flat, read walking in through the
+	-- gate; painted on if the place hasn't got them.
+	local kit = game:GetService("ServerStorage"):FindFirstChild("LobbyKit")
+	local letters = kit and kit:FindFirstChild("Signs")
+	if letters and letters:FindFirstChild("SignRange_Letters") then
+		local flat = CFrame.fromMatrix(sign.Position + Vector3.new(0, 0.07, 0), Vector3.new(0, 0, -1), Vector3.new(1, 0, 0), Vector3.new(0, -1, 0))
+		for layer, look in pairs({ Letters = { Color3.fromRGB(255, 200, 110), Enum.Material.Metal }, Outline = { Color3.fromRGB(14, 10, 18), Enum.Material.SmoothPlastic } }) do
+			local shape = letters["SignRange_" .. layer]:Clone()
+			shape.CFrame = flat * CFrame.new(shape:GetAttribute("LookOffset"))
+			shape.Color, shape.Material = look[1], look[2]
+			shape.Parent = sign
+		end
+		folder.Parent = workspace
+		return
+	end
 	local board = Instance.new("SurfaceGui")
 	board.Face = Enum.NormalId.Top
 	board.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
@@ -469,6 +484,28 @@ local function buildRange()
 	folder.Parent = workspace
 end
 buildRange()
+
+-- Firing Range shots are made on the shooter's own screen; this passes them to whoever else is in the range, for show.
+do
+	local shots, bullets = remote("RangeShots"), remote("Bullets")
+	local last = {}
+	local function inTheRange(p)
+		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		return root and not p:GetAttribute("InRun") and Shared.inRange(root.Position) and root or nil
+	end
+	shots.OnServerEvent:Connect(function(player, list)
+		local now = os.clock()
+		local root = inTheRange(player)
+		if not root or now - (last[player] or 0) < 0.07 then return end
+		last[player] = now
+		local clean = Shared.cleanRangeShots(list, root.Position.X, root.Position.Z, player.UserId, workspace:GetServerTimeNow())
+		if #clean == 0 then return end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= player and inTheRange(p) then bullets:FireClient(p, "r", clean) end
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(p) last[p] = nil end)
+end
 
 -- The Hall of Arms through the lobby's south gate (Workspace.Lobby.GunHall): every gun on a pedestal, with a
 -- plaque. Players' screens only show the ones they own (a veiled shape and "???" until then; see the gun book).

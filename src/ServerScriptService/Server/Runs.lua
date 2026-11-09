@@ -85,6 +85,7 @@ function G.killEnemy(e, possessed)
 			markSeen(p, e.kind, e.def.name)
 			if top then FxRemote:FireClient(p, "runsouls", runSouls[p] or 0) end
 			if top and G.runMode == "normal" then tower.conquer(p) end
+			if top then party.clearSaved(p) end
 			runStep(p, (floor - 1) * 10 + 9, "Beat " .. e.def.name)
 			stats.floor(p, "complete", floor)
 			if top then stats.result = "win" end
@@ -202,7 +203,9 @@ function G.resetRun()
 end
 
 -- Takes a group from a portal down into a freshly reset dungeon.
-local function startRun(mode, group, tier)
+-- from: the floor to start on, continuing a saved run (see Party).
+local function startRun(mode, group, tier, from)
+	party.inSavedRun = {}
 	if G.runMode == "phantom" then stopPhantoms() end -- real players take over from the phantom crew
 	G.runMode = mode
 	G.daily = mode == "daily" and Shared.daily(Shared.today()) or nil
@@ -234,6 +237,15 @@ local function startRun(mode, group, tier)
 	gameState:SetAttribute("RunMode", mode)
 	for _, p in ipairs(group) do
 		FxRemote:FireClient(p, "runstart", mode, G.daily and G.daily.twist.name, G.daily and G.daily.twist.desc, tower.tier)
+	end
+	if from then
+		tower.floor, tower.stairs, tower.deadline, tower.climbed = from - 1, nil, nil, {}
+		for i, p in ipairs(group) do
+			party.applySaved(p, from, tower.tier) -- (anyone without a save for this floor comes along as they are)
+			local root = G.rootOf(p)
+			if root then root.CFrame = Shared.floorStart(from) * CFrame.new((i - 2.5) * 3, 0, 0) end
+		end
+		tower.landing()
 	end
 end
 

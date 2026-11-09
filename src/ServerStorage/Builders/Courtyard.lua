@@ -125,6 +125,67 @@ local function ground(f)
 	end
 end
 
+-- The Spire's stained glass: pictures drawn by art/blender/stained_glass.py, each on a thin invisible part in front of
+-- the glowing shape it replaces (those stay in the model, unseen, to hold their lights). Bottom windows: bronze behind
+-- the purple portal's name and violet behind the gold one's, so the words stand out; their lower halves are plain.
+local function spireGlass(s)
+	local IMG = {
+		ruby = "rbxassetid://90718658022372", sapphire = "rbxassetid://90555747253271", amber = "rbxassetid://102245327938285",
+		star = "rbxassetid://138348941393964", normal = "rbxassetid://98743634518275", daily = "rbxassetid://89222806920558",
+		door = "rbxassetid://99684100453904", rose = "rbxassetid://105707207330706",
+	}
+	for _, name in ipairs({ "GlassRed", "GlassBlue", "GlassAmber", "GlassStar", "SoulGlow", "PortalNormal", "PortalDaily" }) do
+		s[name].Transparency = 1
+	end
+	local old = s:FindFirstChild("StainedGlass")
+	if old then old:Destroy() end
+	local model = Instance.new("Model")
+	model.Name = "StainedGlass"
+	-- One window: at (x, y) in the Spire's own plan and height y0, on a face turned by angle round the tower's middle.
+	local function window(image, bx, by, height, angle, w, h)
+		local c, r = math.cos(angle), math.sin(angle)
+		local pos = Vector3.new(bx * c - by * r, height, 96 - (bx * r + by * c))
+		local normal = Vector3.new(r, 0, c)
+		local pane = Instance.new("Part")
+		pane.Name = "Window"
+		pane.Size = Vector3.new(w, h, 0.05)
+		pane.CFrame = CFrame.lookAt(pos + normal * 0.03, pos + normal * 2)
+		pane.Transparency, pane.Anchored = 1, true
+		pane.CanCollide, pane.CanQuery, pane.CanTouch, pane.CastShadow = false, false, false, false
+		local surface = Instance.new("SurfaceGui")
+		surface.Face = Enum.NormalId.Front
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		surface.PixelsPerStud = 50
+		surface.LightInfluence = 0
+		surface.Brightness = 1
+		surface.Parent = pane
+		local picture = Instance.new("ImageLabel")
+		picture.Size = UDim2.fromScale(1, 1)
+		picture.BackgroundTransparency = 1
+		picture.Image = image
+		picture.Parent = surface
+		pane.Parent = model
+	end
+	window(IMG.door, 0, -21, 12.43, 0, 13, 21.26)
+	window(IMG.rose, 0, -20.92, 31.3, 0, 8.5, 8.5)
+	window(IMG.normal, -20, -21, 10.2, 0, 9, 16.79)
+	window(IMG.daily, 20, -21, 10.2, 0, 9, 16.79)
+	local order = { IMG.ruby, IMG.sapphire, IMG.amber, IMG.sapphire, IMG.ruby }
+	for side = 0, 3 do -- the nave's lancets: five on the wide faces, three on the narrow
+		local wide = side % 2 == 0
+		local count = wide and 5 or 3
+		local span = (wide and 40 or 30) - 10
+		local face = -(wide and 30 or 40) / 2 - 0.6
+		for i = 0, count - 1 do
+			window(order[i % 5 + 1], -span / 2 + span * i / (count - 1), face, 55.7, side * math.pi / 2, 3, 16.2)
+		end
+	end
+	for k = 0, 9 do -- the observatory's, round the drum
+		window(IMG.star, 0, -14, 88.83, k * 2 * math.pi / 10, 2.6, 11.25)
+	end
+	model.Parent = s
+end
+
 -- The Spire, with its doors and the soul flame on top lit.
 local function spire(f)
 	local s = piece(f, "Spire", SPIRE, false)
@@ -134,10 +195,11 @@ local function spire(f)
 			pcall(function() p.CollisionFidelity = p.Name == "Plinth" and Enum.CollisionFidelity.PreciseConvexDecomposition or Enum.CollisionFidelity.Box end)
 		end
 	end
-	light(s.SoulGlow, PAL.soul, 1.6, 34)
-	light(s.PortalNormal, PAL.purple, 1.4, 22)
-	light(s.PortalDaily, PAL.gold, 1.4, 22)
+	light(s.SoulGlow, PAL.soul, 1, 34)
+	light(s.PortalNormal, C(255, 170, 90), 0.9, 22)
+	light(s.PortalDaily, C(150, 100, 255), 0.9, 22)
 	light(s.SoulFlame, PAL.soul, 3, 60)
+	spireGlass(s)
 	-- Two mourners at the foot of the stair, looking down the avenue.
 	for _, x in ipairs({ -15, 15 }) do
 		piece(f, "Statue", CFrame.lookAt(Vector3.new(x, 0, 127), Vector3.new(x * 0.6, 0, 160)), true)
@@ -323,6 +385,61 @@ local function moveLandmarks()
 	end
 	local spawn = workspace:FindFirstChild("SpawnLocation")
 	if spawn then spawn.CFrame = CFrame.new(SPAWN + Vector3.new(0, spawn.Size.Y / 2, 0)) end
+end
+
+-- The sculpted letters (art/blender/lobby_signs.py, in LobbyKit.Signs) on the name boards of the buildings: the Hall of
+-- Souls, the Hall of Arms, the Soul Forge's gate (both sides) and the wings inside. They replace the boards' painted
+-- text. Run B.signs() after B.build() and Halls.lua's build(), which make the boards; it can be run again.
+function B.signs()
+	local kit = KIT:WaitForChild("Signs")
+	local folder = L.Decor:FindFirstChild("Signs")
+	if folder then folder:Destroy() end
+	folder = Instance.new("Folder")
+	folder.Name = "Signs"
+	local LOOK = {
+		SignSouls = C(215, 170, 255), SignArms = C(250, 200, 110), SignForge = C(120, 255, 220), SignDeeper = C(230, 200, 120),
+		SignCathedral = C(235, 190, 110), SignObservatory = C(170, 200, 255), SignBelfry = C(235, 190, 110),
+	}
+	local function mount(name, cf)
+		local shape = kit[name .. "_Letters"]:Clone()
+		shape.CFrame = cf * CFrame.new(shape:GetAttribute("LookOffset"))
+		shape.Color, shape.Material = LOOK[name], M.Metal
+		shape.Parent = folder
+		local edge = kit[name .. "_Outline"]:Clone()
+		edge.CFrame = cf * CFrame.new(edge:GetAttribute("LookOffset"))
+		edge.Color, edge.Material = C(14, 10, 18), M.SmoothPlastic
+		edge.Parent = folder
+	end
+	local function front(board)
+		return board.CFrame * CFrame.new(0, 0, -board.Size.Z / 2 - 0.01)
+	end
+	-- Which sign a board gets, the first time from what's painted on it (the paint goes; the name stays on the board).
+	local WORDS = { ["HALL OF SOULS"] = "SignSouls", ["HALL OF ARMS"] = "SignArms", ["SOUL FORGE"] = "SignForge", ["THE DEEPER FLOORS"] = "SignDeeper",
+		["THE HOLLOW CATHEDRAL"] = "SignCathedral", ["THE STARLIT OBSERVATORY"] = "SignObservatory", ["THE CLOCKWORK BELFRY"] = "SignBelfry" }
+	local count = 0
+	for _, board in ipairs(L:GetDescendants()) do
+		if board:IsA("BasePart") and (board.Name == "HallSignBoard" or board.Name == "ForgeSignBoard" or board.Name == "WingSign") then
+			local name = board:GetAttribute("Sign")
+			for _, gui in ipairs(board:GetChildren()) do
+				if gui:IsA("SurfaceGui") then
+					for _, label in ipairs(gui:GetChildren()) do
+						if label:IsA("TextLabel") and WORDS[label.Text] then name = WORDS[label.Text] end
+					end
+					gui:Destroy()
+				end
+			end
+			if name then
+				board:SetAttribute("Sign", name)
+				mount(name, front(board))
+				if board.Name == "ForgeSignBoard" then -- (read from inside the yard too)
+					mount(name, board.CFrame * CFrame.Angles(0, math.pi, 0) * CFrame.new(0, 0, -board.Size.Z / 2 - 0.01))
+				end
+				count += 1
+			end
+		end
+	end
+	folder.Parent = L.Decor
+	return count .. " signs"
 end
 
 function B.build()

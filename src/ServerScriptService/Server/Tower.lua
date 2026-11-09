@@ -149,6 +149,7 @@ function tower.landing()
 	for _, p in ipairs(runners()) do stats.floor(p, "start", f) end
 	for _, p in ipairs(runners()) do
 		if p:GetAttribute("Down") then revive(p) end
+		G.party.checkpoint(p, f, tower.tier) -- (what they arrive with, before the landing's heal and card: see Party)
 		p:SetAttribute("HP", math.min(p:GetAttribute("MaxHP"), p:GetAttribute("HP") + Shared.LANDING_HEAL))
 	end
 	fx("landing", f, Shared.FLOORS[f].name, Shared.LANDING_HEAL / 2)

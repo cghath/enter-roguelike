@@ -1100,6 +1100,53 @@ function Shared.inRange(pos)
 	local r = Shared.RANGE
 	return pos.X > r.x1 and pos.X < r.x2 and pos.Z > r.z1 and pos.Z < r.z2
 end
+-- A run saved at the start of a floor (the player's profile keeps one, as saved): their cards, guns, hearts and blanks
+-- as they arrived, so continuing can't be used to pile up what that floor hands out. attr(name) reads a player attribute.
+function Shared.checkpointFrom(attr, floor, tier)
+	local s = { floor = floor, tier = tier, cards = attr("Cards"), hp = attr("HP"), maxHp = attr("MaxHP"), blanks = attr("Blanks"),
+		pistolDmg = attr("PistolDmg"), fireRate = attr("FireRate"), dmgMult = attr("DmgMult"), gun = attr("Gun"), belt = attr("Belt"), stats = {} }
+	for name in pairs(Shared.CARD_STATS) do s.stats[name] = attr(name) end
+	return s
+end
+-- A checkpoint from the save (or just made), or nil if it doesn't make sense.
+function Shared.cleanCheckpoint(s)
+	if type(s) ~= "table" then return nil end
+	local function number(v, lo, hi) return type(v) == "number" and v == v and v >= lo and v <= hi end
+	if not (number(s.floor, 2, #Shared.FLOORS) and number(s.tier, 1, #Shared.DIFFICULTY) and number(s.maxHp, 1, 200) and number(s.hp, 0, 200)
+		and number(s.blanks, 0, 99) and number(s.pistolDmg, 0, 1000) and number(s.fireRate, 0, 100) and number(s.dmgMult, 0, 100)) then return nil end
+	local gun = Shared.ATTACKS[type(s.gun) == "string" and s.gun or ""]
+	if not (gun and gun.gun) or type(s.belt) ~= "string" or type(s.cards) ~= "string" or type(s.stats) ~= "table" then return nil end
+	local stats = {}
+	for name, default in pairs(Shared.CARD_STATS) do
+		local v = s.stats[name]
+		if type(v) ~= type(default) then v = default end
+		stats[name] = v
+	end
+	return { floor = math.floor(s.floor), tier = math.floor(s.tier), cards = s.cards, hp = math.min(s.hp, s.maxHp), maxHp = s.maxHp, blanks = s.blanks,
+		pistolDmg = s.pistolDmg, fireRate = s.fireRate, dmgMult = s.dmgMult, gun = s.gun, belt = s.belt, stats = stats }
+end
+
+-- Firing Range shots a player's screen passes on for others in the range to see: the ones that make sense, in the form
+-- the Bullets remote sends (false in place of the size, piercing and bounces, which the range doesn't change).
+-- For show only, so it's just kept from being silly: real guns, near the shooter, at the gun's speed, about now.
+function Shared.cleanRangeShots(list, x0, z0, userId, now)
+	local clean = {}
+	if type(list) ~= "table" or #list > 40 then return clean end
+	for _, t in ipairs(list) do
+		if type(t) == "table" and type(t[6]) == "string" then
+			local attack = Shared.ATTACKS[t[6]]
+			local x, z, vx, vz, t0 = t[1], t[2], t[3], t[4], t[5]
+			if attack and attack.gun and type(x) == "number" and type(z) == "number" and type(vx) == "number" and type(vz) == "number" and type(t0) == "number" then
+				local near = math.sqrt((x - x0) ^ 2 + (z - z0) ^ 2) <= 14
+				local fast = math.sqrt(vx * vx + vz * vz) <= attack.speed * 1.05
+				if near and fast and math.abs(t0 - now) <= 3 then
+					table.insert(clean, { x, z, vx, vz, t0, t[6], false, false, false, userId })
+				end
+			end
+		end
+	end
+	return clean
+end
 function Shared.rangeGun(id)
 	local a = Shared.ATTACKS[id]
 	return a ~= nil and a.gun and not a.form and not a.lob and not a.lantern and not a.crow

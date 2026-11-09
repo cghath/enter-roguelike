@@ -1,0 +1,11 @@
+LAYER crow body size 0.900 0.854 4.168 offset -0.000 0.236 0.504 tris 724
+LAYER crow sheen size 0.500 0.427 2.100 offset 0.000 0.485 -0.330 tris 172
+LAYER crow beak size 0.300 0.287 0.780 offset 0.000 0.349 -1.810 tris 96
+LAYER crow eyes size 0.628 0.114 0.130 offset 0.000 0.470 -1.205 tris 152
+LAYER crow aura size 2.600 0.330 3.300 offset -0.000 0.165 -0.250 tris 156
+LAYER crow wingL_in size 1.305 0.270 1.795 offset -0.795 0.185 0.337 tris 716
+LAYER crow wingL_out size 2.469 0.260 1.474 offset -2.267 0.150 0.217 tris 380
+LAYER crow wingL_tip size 2.162 0.079 1.028 offset -2.421 0.067 0.440 tris 224
+LAYER crow wingR_in size 1.305 0.270 1.795 offset 0.795 0.185 0.337 tris 716
+LAYER crow wingR_out size 2.469 0.260 1.474 offset 2.267 0.150 0.217 tris 380
+LAYER crow wingR_tip size 2.162 0.079 1.028 offset 2.421 0.067 0.440 tris 224

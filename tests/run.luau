@@ -367,6 +367,17 @@ test("cleanRangeShots passes real shots on and drops silly ones", function(bad)
 	local long = {}
 	for k = 1, 41 do long[k] = good end
 	if #Shared.cleanRangeShots(long, 0, 0, 77, 100) ~= 0 then bad("too long a list got through") end
+	local charger = Shared.ATTACKS.charger
+	local function shot(id, size, pierce)
+		return Shared.cleanRangeShots({ { 1, 2, Shared.ATTACKS[id].speed, 0, 100, id, size, pierce } }, 0, 0, 77, 100)[1]
+	end
+	local big = shot("charger", 99, true)
+	if big[7] ~= charger.chargedRadius or big[8] ~= true then bad("a charged shot should keep its piercing and a size the gun can reach") end
+	local odd = shot("charger", 0 / 0, "yes")
+	if odd[7] ~= false or odd[8] ~= false then bad("a nonsense charged shot should fall back to a plain one") end
+	local plain = shot("pistol", 5, true)
+	if plain[7] ~= false or plain[8] ~= false then bad("only a charging gun's shots can change size or pierce") end
+	if #big ~= 10 or big[10] ~= 77 then bad("a shot should keep every slot filled, or the remote drops who fired it") end
 end)
 
 test("shotDamage counts the player's bonuses, the Heartbeat streak and a charge", function(bad)

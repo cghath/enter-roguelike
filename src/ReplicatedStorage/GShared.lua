@@ -1143,7 +1143,7 @@ function Shared.saveStays(saved, ours, floor)
 end
 
 -- Firing Range shots a player's screen passes on for others in the range to see: the ones that make sense, in the form
--- the Bullets remote sends (false in place of the size, piercing and bounces, which the range doesn't change).
+-- the Bullets remote sends (false in place of the size, piercing and bounces, which only a charged shot changes here).
 -- For show only, so it's just kept from being silly: real guns, near the shooter, at the gun's speed, about now.
 function Shared.cleanRangeShots(list, x0, z0, userId, now)
 	local clean = {}
@@ -1156,7 +1156,8 @@ function Shared.cleanRangeShots(list, x0, z0, userId, now)
 				local near = math.sqrt((x - x0) ^ 2 + (z - z0) ^ 2) <= 14
 				local fast = math.sqrt(vx * vx + vz * vz) <= attack.speed * 1.05
 				if near and fast and math.abs(t0 - now) <= 3 then
-					table.insert(clean, { x, z, vx, vz, t0, t[6], false, false, false, userId })
+					local size = attack.charge and type(t[7]) == "number" and t[7] == t[7] and math.clamp(t[7], attack.radius, attack.chargedRadius) or false
+					table.insert(clean, { x, z, vx, vz, t0, t[6], size, attack.charge ~= nil and t[8] == true, false, userId })
 				end
 			end
 		end

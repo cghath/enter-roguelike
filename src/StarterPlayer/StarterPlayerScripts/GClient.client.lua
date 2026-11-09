@@ -448,8 +448,8 @@ make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0
 UserInputService.MouseIconEnabled = false
 
 local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
-local range = { on = false, hp = {}, down = {}, queue = nil :: any, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
-local special = {} -- crows, the lantern and soul bursts (see Special guns below)
+local range = { on = false, hp = {}, down = {}, queue = nil :: any, company = nil :: any, remote = nil :: any, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
+local special = { recallBlades = nil :: any } -- crows, the lantern and soul bursts (see Special guns below)
 
 -- Bullets ------------------------------------------------------------------------------------
 -- Every bullet is drawn here. Positions come from when it was fired (server time), so everyone sees them in
@@ -1403,7 +1403,10 @@ local function clearEnemyBullets(pos, radius)
 end
 
 BulletRemote.OnClientEvent:Connect(function(kind, list)
-	if kind == "e" then
+	if kind == "rr" then -- (someone in the Firing Range reloaded their Revenant Blades: list is who)
+		local owner = Players:GetPlayerByUserId(list)
+		if owner then special.recallBlades(owner) end
+	elseif kind == "e" then
 		for _, t in ipairs(list) do
 			addBullet({ id = t[1], x = t[2], z = t[3], vx = t[4], vz = t[5], t0 = t[6], w = t[7], life = Shared.ENEMY_BULLET_LIFE, radius = Shared.ENEMY_BULLET_RADIUS, color = ENEMY_BULLET, enemy = true })
 		end
@@ -1416,7 +1419,7 @@ BulletRemote.OnClientEvent:Connect(function(kind, list)
 			-- (Someone else's Firing Range shot ("r") is only for show, so it starts from the muzzle when it gets here, rather
 			-- than where it would be by now: otherwise the first part of its flight is missing.)
 			local t0 = kind == "r" and math.max(t[5], workspace:GetServerTimeNow()) or t[5]
-			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t0, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = t[9],
+			addBullet({ x = t[1], z = t[2], vx = t[3], vz = t[4], t0 = t0, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = t[7] or attack.radius, color = attack.color, pierce = t[8] or attack.pierce, bounce = kind == "r" and attack.bounce or t[9],
 				home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = owner, kind = t[6] })
 			if owner and not Shared.SPLIT_FORMS[t[6]] then shooters[owner] = attack end
 		end
@@ -2156,7 +2159,8 @@ local anim = {} -- model -> its animation state (see Animation below)
 -- watching; in the lobby only these personal ones get through.
 local lob = {
 	watch = { on = false, index = 1, startedAt = 0 },
-	always = { unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
+	leftUntil = 0, -- (the Leave run message stays up till then)
+	always = { leftrun = true, unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
 local belt: any = { panelOpen = false } -- your gun belt and the Gun Rack panel (see Gun belt, further down)
@@ -2533,6 +2537,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		local saved = b > 0 and ("Run saved: continue from floor " .. b .. " at the portal")
 			or c > 0 and ("This run wasn't saved. Your save on floor " .. c .. " is still there") or "This run wasn't saved"
 		hud.showToast(saved .. (a > 0 and ("  ·  Left during a fight: -" .. a .. " souls") or ""), GOLD, 5)
+		lob.leftUntil = os.clock() + 5
 	elseif kind == "dailydone" then
 		if a > 0 then
 			hud.showBanner("DAILY BEATEN!", GOLD, 4, "+" .. a .. " souls  ·  " .. b .. "-day streak")
@@ -2582,7 +2587,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		hud.showBanner("GATHERING YOUR GROUP", GOLD, 4, "The run starts when everyone's here")
 	elseif kind == "partyhome" then
 		hud.loadingScreen("Back to the graveyard...")
-		hud.showToast("Back up to the lobby in a moment", GOLD, 4)
+		if os.clock() > lob.leftUntil then hud.showToast("Back up to the lobby in a moment", GOLD, 4) end
 	elseif kind == "watchsend" then
 		hud.loadingScreen("Off to watch their run...")
 		hud.showToast("Off to watch their run", GOLD, 4)
@@ -3136,7 +3141,7 @@ local function tryShoot(root, charge)
 				local a = math.rad(base + off)
 				addBullet({ x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = fired + wait, life = attack.life or Shared.PLAYER_BULLET_LIFE, radius = radius, color = attack.color, pierce = pierce, bounce = bounce,
 					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, recall = attack.recall, owner = player, kind = id, damage = damage })
-				if range.on then range.queue({ from.X, from.Z, math.sin(a) * attack.speed, -math.cos(a) * attack.speed, fired + wait, id }) end
+				if range.on then range.queue({ from.X, from.Z, math.sin(a) * attack.speed, -math.cos(a) * attack.speed, fired + wait, id, attack.charge and radius or nil, attack.charge and pierce or nil }) end
 			end
 		end
 	end
@@ -3259,7 +3264,10 @@ function ammo.reload(afterShot)
 		ReloadRemote:FireServer()
 	end
 	playSound("reload", math.clamp(1 / ammo.reloadLen, 0.7, 1.5))
-	if attack.recall then special.recallBlades(player) end -- (Revenant Blades: here at once; the server does the same)
+	if attack.recall then -- (Revenant Blades: here at once; the server does the same, and others in the range are told)
+		special.recallBlades(player)
+		if range.on and range.company() then range.remote:FireServer("recall") end
+	end
 end
 function ammo.tellServer()
 	if not ammo.owed then return end
@@ -6126,7 +6134,8 @@ function lob.refresh()
 			elseif isDaily then
 				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or "reward waiting")
 			elseif continueFloor > 0 then
-				label.Sub.Text = "Stand in the circle  ·  Continuing " .. (gameState:GetAttribute("ContinueName") or "") .. "'s run: " .. Shared.FLOORS[continueFloor].name
+				local who = gameState:GetAttribute("ContinueName") or ""
+				label.Sub.Text = (who == player.DisplayName and "Stand in the circle to continue your run: " or "Stand in the circle with " .. who .. " to continue their run: ") .. Shared.FLOORS[continueFloor].name
 			else
 				label.Sub.Text = "Stand in the circle to go down  ·  Difficulty: " .. tier.name
 			end
@@ -6222,8 +6231,8 @@ RunService.RenderStepped:Connect(function(dt)
 	local lobbyCam = not playing and not watchRoot
 	dev.update()
 	book.update()
-	UserInputService.MouseIconEnabled = not playing or cards.open or dev.open or book.open or wardrobe.open
-	hud.cross.Visible = playing and not touch.active and not cards.open and not dev.open and not book.open and not wardrobe.open
+	UserInputService.MouseIconEnabled = not playing or cards.open or dev.open or book.open or wardrobe.open or prefs.panel.Visible
+	hud.cross.Visible = playing and not touch.active and not cards.open and not dev.open and not book.open and not wardrobe.open and not prefs.panel.Visible
 	touch.ui.Visible = touch.active and playing
 	book.button.Visible = not (inRun and touch.active)
 	music.button.Visible = book.button.Visible

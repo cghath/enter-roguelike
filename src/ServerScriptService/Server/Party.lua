@@ -32,10 +32,11 @@ function party.go(mode, group)
 		end
 	end
 	local tier = mode == "normal" and (gameState:GetAttribute("Tier") or 1) or 1
-	-- (Someone in this group chose to continue their saved run: its floor and difficulty.)
+	-- (Someone in this group chose to continue their saved run: its floor and difficulty. A group they aren't in
+	-- leaves their choice standing.)
 	local from
-	if mode == "normal" and party.continuing then
-		local saved = table.find(group, party.continuing) and profiles[party.continuing] and profiles[party.continuing].saved
+	if party.continuing and table.find(group, party.continuing) then
+		local saved = mode == "normal" and profiles[party.continuing] and profiles[party.continuing].saved
 		if saved then from, tier = saved.floor, saved.tier end
 		party.setContinue(nil)
 	end
@@ -221,6 +222,7 @@ end
 party.watchers = {} -- (a run server) watcher -> the JobId of their lobby (or false)
 function party.watcher(player, from)
 	party.watchers[player] = type(from) == "string" and from or false
+	party.joined[player] = true -- (a runner who left and came back to watch stays a watcher: see party.update)
 	player:SetAttribute("Watcher", true)
 	if G.runActive and not G.runOver then
 		FxRemote:FireClient(player, "watcharrive")
@@ -577,7 +579,8 @@ remote("LeaveRun").OnServerEvent:Connect(function(player)
 end)
 
 -- The Continue prompt on the normal portal: whoever has a saved run can take the next group there to it (only their own
--- screen shows the prompt). Pressing it again goes back to a new run.
+-- screen shows the prompt). Pressing it again goes back to a new run. One at a time: nobody can take it from someone
+-- who's already chosen to, or the first player would be carried off to the second one's floor without their build.
 function party.setContinue(player)
 	party.continuing = player
 	local saved = player and profiles[player] and profiles[player].saved
@@ -603,6 +606,8 @@ do
 			local prof = profiles[player]
 			if party.continuing == player then
 				party.setContinue(nil)
+			elseif party.continuing then
+				FxRemote:FireClient(player, "pickup", party.continuing.DisplayName .. " is continuing their run. Join them in the circle, or they can cancel it", Color3.fromRGB(255, 200, 120))
 			elseif prof and prof.saved then
 				party.setContinue(player)
 			end

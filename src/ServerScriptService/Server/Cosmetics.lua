@@ -488,7 +488,8 @@ buildRange()
 -- Firing Range shots are made on the shooter's own screen; this passes them to whoever else is in the range, for show.
 do
 	local shots, bullets = remote("RangeShots"), remote("Bullets")
-	local last = {}
+	local last, recalled = {}, {}
+	local spent = {} -- player -> { since, shots }: a limit of shots a second (the fastest gun fires under 20)
 	local function inTheRange(p)
 		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 		return root and not p:GetAttribute("InRun") and Shared.inRange(root.Position) and root or nil
@@ -496,15 +497,33 @@ do
 	shots.OnServerEvent:Connect(function(player, list)
 		local now = os.clock()
 		local root = inTheRange(player)
-		if not root or now - (last[player] or 0) < 0.07 then return end
+		if not root then return end
+		local function toOthers(kind, what)
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= player and inTheRange(p) then bullets:FireClient(p, kind, what) end
+			end
+		end
+		if list == "recall" then -- (they reloaded their Revenant Blades: home they come on everyone's screen)
+			if now - (recalled[player] or 0) >= 0.3 then
+				recalled[player] = now
+				toOthers("rr", player.UserId)
+			end
+			return
+		end
+		if now - (last[player] or 0) < 0.07 then return end
 		last[player] = now
 		local clean = Shared.cleanRangeShots(list, root.Position.X, root.Position.Z, player.UserId, workspace:GetServerTimeNow())
 		if #clean == 0 then return end
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= player and inTheRange(p) then bullets:FireClient(p, "r", clean) end
+		local s = spent[player]
+		if not s or now - s.since >= 1 then
+			s = { since = now, shots = 0 }
+			spent[player] = s
 		end
+		if s.shots + #clean > 60 then return end
+		s.shots += #clean
+		toOthers("r", clean)
 	end)
-	Players.PlayerRemoving:Connect(function(p) last[p] = nil end)
+	Players.PlayerRemoving:Connect(function(p) last[p], recalled[p], spent[p] = nil, nil, nil end)
 end
 
 -- The Hall of Arms through the lobby's south gate (Workspace.Lobby.GunHall): every gun on a pedestal, with a

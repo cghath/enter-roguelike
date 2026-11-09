@@ -336,6 +336,16 @@ test("a saved run survives the save and bad ones are refused", function(bad)
 		c[k] = v
 		return Shared.cleanCheckpoint(c) == nil
 	end
+	if not Shared.saveStays({ floor = 3 }, nil, 2) then bad("a friend's lower floor overwrote a further save") end
+	if Shared.saveStays({ floor = 3 }, nil, 3) then bad("getting as far should replace the save") end
+	if Shared.saveStays({ floor = 3 }, true, 2) then bad("a run should keep its own save up to date") end
+	if Shared.saveStays(nil, nil, 2) then bad("no save has nothing to keep") end
+	local some = Shared.CARDS[1].id
+	local kept = table.clone(s)
+	kept.hand, kept.bought = { some, "not a card" }, { "heart", 5 }
+	local back = Shared.cleanCheckpoint(kept)
+	if not back or #back.hand ~= 1 or back.hand[1] ~= some then bad("the card offer wasn't cleaned") end
+	if not back or #back.bought ~= 1 or back.bought[1] ~= "heart" then bad("the stall's list wasn't cleaned") end
 	if not broken("floor", 1) then bad("floor 1 shouldn't be saved") end
 	if not broken("floor", 99) then bad("a floor that doesn't exist got through") end
 	if not broken("gun", "nonsense") then bad("a gun that doesn't exist got through") end

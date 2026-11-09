@@ -155,7 +155,7 @@ function tower.landing()
 	fx("landing", f, Shared.FLOORS[f].name, Shared.LANDING_HEAL / 2)
 	tower.clearBelow(f)
 	tower.buildMerchant(room)
-	task.spawn(cards.deal, room, {})
+	task.spawn(cards.deal, room, {}, true)
 end
 
 -- Everyone's up on floor f now, so the souls and pickups still lying on the floors below can never be reached: gone.
@@ -278,6 +278,7 @@ function tower.buy(p, item)
 		p:SetAttribute("MaxHP", p:GetAttribute("MaxHP") + 2)
 		p:SetAttribute("HP", p:GetAttribute("HP") + 2)
 	end
+	G.party.rememberBuy(p, tower.floor, item.id)
 	fx("loot", p.DisplayName, item.name, string.lower(item.text))
 end
 

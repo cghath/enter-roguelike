@@ -2530,7 +2530,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		clearEnemyBullets()
 		hud.showToast("Back in the graveyard", Color3.fromRGB(180, 200, 255), 2.5)
 	elseif kind == "leftrun" then
-		local saved = b > 0 and ("Run saved: continue from floor " .. b .. " at the portal") or "This run wasn't saved"
+		local saved = b > 0 and ("Run saved: continue from floor " .. b .. " at the portal")
+			or c > 0 and ("This run wasn't saved. Your save on floor " .. c .. " is still there") or "This run wasn't saved"
 		hud.showToast(saved .. (a > 0 and ("  ·  Left during a fight: -" .. a .. " souls") or ""), GOLD, 5)
 	elseif kind == "dailydone" then
 		if a > 0 then
@@ -5406,8 +5407,9 @@ prefs.leave.Activated:Connect(function()
 	end
 	prefs.leaveArmed = true
 	local floor = gameState:GetAttribute("Floor") or 1
-	prefs.leave.Text = (gameState:GetAttribute("RunMode") == "daily" and "SURE? A daily can't be continued." or floor > 1 and "SURE? You'll continue from the start of this floor."
-		or "SURE? Floor 1 isn't saved.") .. " Leaving in a fight costs half this run's souls."
+	local saved = player:GetAttribute("SavedFloor")
+	prefs.leave.Text = (gameState:GetAttribute("RunMode") == "daily" and "SURE? A daily can't be continued." or saved == floor and "SURE? You'll continue from the start of this floor."
+		or saved and ("SURE? This run isn't saved, but your save on floor " .. saved .. " stays.") or "SURE? This run isn't saved yet.") .. " Leaving in a fight costs half this run's souls."
 	task.delay(5, function()
 		if prefs.leaveArmed then prefs.leaveReset() end
 	end)

@@ -104,7 +104,8 @@ end)
 
 -- Deals everyone in the run a hand (lucky = the players who cleared the room without a hit), then opens the
 -- room once they've all picked, or after Shared.CARD_TIME (a random card for anyone still choosing).
-function cards.deal(room, lucky)
+-- landing: a floor's landing, whose offer is kept with a saved run (see Party).
+function cards.deal(room, lucky, landing)
 	local group = runners()
 	if #group == 0 then -- (a phantom crew's run: no cards)
 		setDoors(room, false)
@@ -114,7 +115,9 @@ function cards.deal(room, lucky)
 	task.wait(1) -- let the "cleared" and Unscathed banners show first
 	if myRun ~= G.runId then return end
 	for _, p in ipairs(group) do
-		cards.hands[p] = { cards = cards.hand(p, lucky[p]), run = G.runId }
+		local hand = landing and G.party.savedHand(p, tower.floor) or cards.hand(p, lucky[p])
+		if landing then G.party.rememberHand(p, tower.floor, hand) end
+		cards.hands[p] = { cards = hand, run = G.runId }
 		FxRemote:FireClient(p, "cards", cards.hands[p].cards, Shared.CARD_TIME, lucky[p] == true)
 	end
 	local start = os.clock()

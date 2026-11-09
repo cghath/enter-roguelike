@@ -464,7 +464,13 @@ party.inSavedRun = {} -- player -> true if this run is the one their save belong
 function party.checkpoint(p, floor, tier)
 	local prof = profiles[p]
 	if not prof or not prof.loaded or G.runMode ~= "normal" then return end
-	prof.saved = Shared.cleanCheckpoint(Shared.checkpointFrom(function(name) return p:GetAttribute(name) end, floor, tier))
+	local old, ours = prof.saved, party.inSavedRun[p]
+	if Shared.saveStays(old, ours, floor) then return end
+	local new = Shared.cleanCheckpoint(Shared.checkpointFrom(function(name) return p:GetAttribute(name) end, floor, tier))
+	if not new then return end
+	if old and ours and old.floor == floor then new.hand, new.bought = old.hand, old.bought end -- (continuing: the same landing)
+	if old and not ours then FxRemote:FireClient(p, "pickup", "This run is now your saved run", Color3.fromRGB(255, 210, 120)) end
+	prof.saved = new
 	party.inSavedRun[p] = true
 	prof.dirty = true
 	syncProfile(p)
@@ -482,11 +488,46 @@ function party.applySaved(p, floor, tier)
 	p:SetAttribute("FireRate", s.fireRate)
 	p:SetAttribute("DmgMult", s.dmgMult)
 	for name, v in pairs(s.stats) do p:SetAttribute(name, v) end
+	for _, id in ipairs(s.bought or {}) do tower.bought[p.UserId .. ":" .. floor .. ":" .. id] = true end
 	p:SetAttribute("Gun", s.gun)
 	p:SetAttribute("Belt", s.belt)
 	G.setWalk(p)
 	party.inSavedRun[p] = true
 	return true
+end
+-- A saved floor's landing offers the same cards every time (or leaving would be a free re-roll) and remembers what you
+-- bought at its stall (paid for, so it comes back with you, and it's still one of each).
+function party.ownSave(p, floor)
+	local prof = profiles[p]
+	local s = prof and prof.saved
+	if s and s.floor == floor and party.inSavedRun[p] then return s, prof end
+	return nil, nil
+end
+function party.savedHand(p, floor)
+	local s = party.ownSave(p, floor)
+	return s and s.hand
+end
+function party.rememberHand(p, floor, hand)
+	local s, prof = party.ownSave(p, floor)
+	if not s or s.hand then return end
+	s.hand = hand
+	prof.dirty = true
+	task.spawn(G.saveProfile, p)
+end
+function party.rememberBuy(p, floor, id)
+	local s, prof = party.ownSave(p, floor)
+	if not s then return end
+	s.bought = s.bought or {}
+	table.insert(s.bought, id)
+	if id == "mend" then
+		s.hp = math.min(s.maxHp, s.hp + 2)
+	elseif id == "ward" then
+		s.blanks += 1
+	elseif id == "heart" then
+		s.maxHp, s.hp = s.maxHp + 2, s.hp + 2
+	end
+	prof.dirty = true
+	task.spawn(G.saveProfile, p)
 end
 function party.clearSaved(p)
 	local prof = profiles[p]
@@ -527,7 +568,8 @@ remote("LeaveRun").OnServerEvent:Connect(function(player)
 		player:SetAttribute("DmgMult", 1)
 	end
 	FxRemote:FireClient(player, "lobby")
-	FxRemote:FireClient(player, "leftrun", lost, prof and prof.saved and party.inSavedRun[player] and prof.saved.floor or 0)
+	local saved = prof and prof.saved
+	FxRemote:FireClient(player, "leftrun", lost, saved and party.inSavedRun[player] and saved.floor or 0, saved and saved.floor or 0)
 	if party.isRunServer then
 		FxRemote:FireClient(player, "partyhome")
 		task.delay(3, function() party.sendBack({ player }, party.expected and party.expected.from) end)

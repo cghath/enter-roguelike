@@ -1122,8 +1122,24 @@ function Shared.cleanCheckpoint(s)
 		if type(v) ~= type(default) then v = default end
 		stats[name] = v
 	end
+	-- (hand: the card offer this floor's landing dealt; bought: what they've bought at its stall.)
+	local function strings(list: any, known: any)
+		if type(list) ~= "table" then return nil end
+		local out = {}
+		for k = 1, math.min(#list, 8) do
+			local v = list[k]
+			if type(v) == "string" and (not known or known[v]) then table.insert(out, v) end
+		end
+		return #out > 0 and out or nil
+	end
 	return { floor = math.floor(s.floor), tier = math.floor(s.tier), cards = s.cards, hp = math.min(s.hp, s.maxHp), maxHp = s.maxHp, blanks = s.blanks,
-		pistolDmg = s.pistolDmg, fireRate = s.fireRate, dmgMult = s.dmgMult, gun = s.gun, belt = s.belt, stats = stats }
+		pistolDmg = s.pistolDmg, fireRate = s.fireRate, dmgMult = s.dmgMult, gun = s.gun, belt = s.belt, stats = stats,
+		hand = strings(s.hand, Shared.CARD_BY_ID), bought = strings(s.bought) }
+end
+-- Does a save stay as it is when a run reaches this floor? A run the save doesn't belong to (a new one, or a friend's
+-- you've joined) only replaces it by getting at least as far.
+function Shared.saveStays(saved, ours, floor)
+	return saved ~= nil and not ours and floor < saved.floor
 end
 
 -- Firing Range shots a player's screen passes on for others in the range to see: the ones that make sense, in the form

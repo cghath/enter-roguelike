@@ -234,8 +234,9 @@ local function damageEnemy(e, amount)
 		end
 		return
 	end
-	-- A Windup Soldier standing run down takes extra damage.
+	-- A Windup Soldier standing run down takes extra damage, and so does the Heartwood once its heart is open.
 	if e.mode == "unwound" then amount *= 1.6 end
+	if e.heartOpen then amount *= Shared.HEARTWOOD.heartDamage end
 	e.hp -= amount
 	-- While a new player is learning, a dazed weak enemy can't be shot dead by accident.
 	if e.learning and os.clock() < e.dazedUntil then e.hp = math.max(e.hp, 1) end
@@ -289,7 +290,9 @@ local function lobBomb(from, to, flight, byEnemy, damage, blast)
 	fx("bomb", from, to, flight, byEnemy, blast)
 	local myRun = G.runId
 	task.delay(flight, function()
-		if myRun ~= G.runId then return end
+		-- (An enemy's bomb still in the air when the run is won or lost doesn't burst: the top boss's death has just
+		-- cleared every bullet.)
+		if myRun ~= G.runId or (byEnemy and G.runOver) then return end
 		fx("blast", to, byEnemy, blast)
 		G.blastProps(to, blast or 3.5, 10, byEnemy) -- (an enemy's bomb has no blast size; screens draw it at 3.5)
 		if byEnemy then
@@ -305,6 +308,85 @@ local function lobBomb(from, to, flight, byEnemy, damage, blast)
 			end
 		end
 	end)
+end
+
+-- The Heartwood (see Shared.HEARTWOOD). Its roots are queued on it and fired by its own clock (e.clock) as it's
+-- updated, so none is left to fire once it's dead.
+local function queueRoot(e, angle, delay, speed)
+	table.insert(e.roots, { a = angle, warnAt = e.clock + delay, speed = speed })
+end
+
+-- Each root shows its warning line, then breaks: from near the trunk out to the root's end (or short of a wall or
+-- pillar, where the line stops too), two bullets fly out at right angles to it every few studs.
+local function updateRoots(e)
+	local R = Shared.HEARTWOOD.rootbreak
+	for i = #e.roots, 1, -1 do
+		local r = e.roots[i]
+		if not r.reach and e.clock >= r.warnAt then
+			local a = math.rad(r.a)
+			r.dir = Vector3.new(math.sin(a), 0, -math.cos(a))
+			local wall = workspace:Raycast(e.pos, r.dir * R.to, G.rayParams)
+			r.reach = wall and ((wall.Position - e.pos) * flat).Magnitude - 1 or R.to
+			fx("beamwarn", e.pos, r.a, R.to, R.warn)
+		end
+		if r.reach and e.clock >= r.warnAt + R.warn then
+			for _, d in ipairs(Shared.rootSpots(r.reach)) do
+				local p = e.pos + r.dir * d
+				enemyShot(p.X, p.Z, r.a + 90, r.speed)
+				enemyShot(p.X, p.Z, r.a - 90, r.speed)
+			end
+			fired(e)
+			table.remove(e.roots, i)
+		end
+	end
+end
+
+-- Where a petal hangs: somewhere within reach of the player it falls round, in the room, but never right on top of a
+-- player or inside the tree. (nil if no spot was found in a few tries: that petal is skipped.)
+local function petalSpot(e, tp)
+	local P = Shared.HEARTWOOD.petalfall
+	for _ = 1, 6 do
+		local a, d = math.random() * math.pi * 2, math.sqrt(math.random()) * P.within
+		local spot = clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+		local clear = ((spot - e.pos) * flat).Magnitude > e.radius + 1
+		for _, p in ipairs(alivePlayers()) do
+			if ((rootOf(p).Position - spot) * flat).Magnitude < P.clear then clear = false end
+		end
+		if clear then return spot end
+	end
+	return nil
+end
+
+-- At a third of its health the Heartwood's heart opens. A finished model's bark shutters are swung open on each
+-- player's screen (their "shutter" role, see GClient's animate); the stand-in look's are swung open here, about
+-- 110 degrees on a hinge at each one's outer foot, top first (the model keeps them so as it turns).
+local function openHeart(e)
+	e.heartOpen = true
+	e.model:SetAttribute("HeartOpen", true)
+	if e.animated then return end
+	local core = e.model:FindFirstChild("Core")
+	if not core then return end
+	for _, p in ipairs(e.model:GetChildren()) do
+		if p:IsA("BasePart") and string.sub(p.Name, 1, 7) == "Shutter" then
+			local rel = core.CFrame:ToObjectSpace(p.CFrame)
+			local o = rel.Position
+			local out = Vector3.new(o.X, 0, o.Z)
+			if out.Magnitude > 0.01 then
+				out = out.Unit
+				local reach = math.abs(p.Size.X / 2 * out.X) + math.abs(p.Size.Z / 2 * out.Z)
+				local hinge = Vector3.new(o.X, o.Y - p.Size.Y / 2, o.Z) + out * reach
+				local turn = CFrame.new(hinge) * CFrame.fromAxisAngle(Vector3.new(out.Z, 0, -out.X), math.rad(110)) * CFrame.new(-hinge)
+				p.CFrame = core.CFrame * turn * rel
+			end
+		end
+	end
+end
+
+-- The end of one of the Heartwood's patterns: a rest, and once its heart is open, a root at you during it.
+local function heartwoodRest(e, tp, rage)
+	local H = Shared.HEARTWOOD
+	e.mode, e.modeT = "rest", H.rest
+	if e.heartOpen then queueRoot(e, angleTo(e.pos, tp), 0, rage and H.rootbreak.rageSpeed or H.rootbreak.speed) end
 end
 
 local function updateEnemy(e, dt, now)
@@ -836,6 +918,127 @@ local function updateEnemy(e, dt, now)
 				e.model:SetAttribute("Unwound", true)
 			end
 		end
+	elseif e.kind == "thistle" then
+		-- Darts to a spot 10 to 17 studs from you (as a Star Wisp does), trembles, then puffs a ring of ten seeds that
+		-- hang frozen a moment and drift outward. Each puff turns the ring by half a gap, so the gaps move.
+		if e.mode == "walk" then
+			local a = math.random() * math.pi * 2
+			local d = 10 + math.random() * 7
+			e.dartTo = clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d))
+			e.mode, e.modeT = "dart", 0.9
+		elseif e.mode == "dart" then
+			e.modeT -= dt
+			local to = (e.dartTo - e.pos) * flat
+			if to.Magnitude > 1 and e.modeT > 0 then
+				step(e, to, 26, dt)
+			else
+				e.mode, e.modeT = "tremble", 0.55
+				fx("windup", e.model)
+			end
+		elseif e.mode == "tremble" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.spin = (e.spin or 0) + 18
+				for i = 0, 9 do
+					-- (Each seed starts a little way out, or short of a wall it would be inside, as a Cuckoo's ring does.)
+					local ang = e.spin + i * 36
+					local r = math.rad(ang)
+					local out = Vector3.new(math.sin(r), 0, -math.cos(r)) * 1.8
+					local wall = workspace:Raycast(Vector3.new(x, Y, z), out, G.rayParams)
+					local reach = wall and math.max(0, (wall.Position - Vector3.new(x, Y, z)).Magnitude - 0.6) or 1.8
+					enemyShot(x + math.sin(r) * reach, z - math.cos(r) * reach, ang, 14, nil, 0.45)
+				end
+				fired(e)
+				e.mode, e.modeT = "rest", 0.6 + math.random() * 0.5
+			end
+		else
+			e.modeT -= fire
+			if e.modeT <= 0 then e.mode = "walk" end
+		end
+	elseif e.kind == "thornback" then
+		-- Walks at you, winds up and charges as a Grave Brute does, but drops a pair of thorns every tenth of a second
+		-- of the charge, aimed out to either side: they hang a moment, then fly, a corridor of thorns bursting open
+		-- behind it. It ends the charge with three shots at you.
+		if e.mode == "walk" then
+			step(e, toT, e.def.speed, dt)
+			e.timer -= fire
+			if e.timer <= 0 and dist < 30 then
+				e.mode, e.modeT = "windup", 0.6
+				fx("windup", e.model)
+			end
+		elseif e.mode == "windup" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode, e.modeT, e.dropT = "charge", 0.5, 0
+				e.chargeDir = toT.Magnitude > 0.1 and toT.Unit or e.face
+				e.hitList = {}
+			end
+		elseif e.mode == "charge" then
+			e.modeT -= dt
+			e.dropT -= dt
+			e.face = e.chargeDir
+			step(e, e.chargeDir, 40, dt)
+			contactDamage(e)
+			if e.dropT <= 0 and e.modeT > 0 then
+				e.dropT = 0.1
+				local a = math.deg(math.atan2(e.chargeDir.X, -e.chargeDir.Z))
+				enemyShot(e.pos.X, e.pos.Z, a + 90, 13, nil, 0.8)
+				enemyShot(e.pos.X, e.pos.Z, a - 90, 13, nil, 0.8)
+			end
+			if e.modeT <= 0 then
+				local a = angleTo(e.pos, tp)
+				for _, off in ipairs({ -12, 0, 12 }) do
+					enemyShot(e.pos.X, e.pos.Z, a + off, 24)
+				end
+				fired(e)
+				e.mode, e.modeT = "rest", 1.2
+			end
+		else
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				e.mode = "walk"
+				e.timer = 1.2 + math.random()
+			end
+		end
+	elseif e.kind == "mourner" then
+		-- Keeps its distance as a Bomb Digger does. Every few seconds it kneels (a flash), then weeps three tears: one
+		-- where you're heading and two 7 studs either side of it, across its line to you, each bursting into a ring.
+		-- Every third time it then covers its face and turns to stone a moment: shots bounce off (see damageEnemy).
+		if e.mode == "kneel" then
+			e.modeT -= dt
+			if e.modeT <= 0 then
+				local land = tp + target.AssemblyLinearVelocity * flat * 0.5
+				local across = Vector3.new(-toT.Z, 0, toT.X)
+				across = across.Magnitude > 0.1 and across.Unit or Vector3.xAxis
+				for k = -1, 1 do
+					lobBomb(e.pos, clampToRoom(e, land + across * 7 * k), 1.2, true)
+				end
+				fired(e)
+				e.timer = 3 + math.random() * 0.6
+				e.count = (e.count or 0) + 1
+				if e.count % 3 == 0 then
+					e.mode, e.modeT, e.stone = "stone", 1.2, true
+					e.model:SetAttribute("Stone", true)
+				else
+					e.mode = "walk"
+				end
+			end
+		elseif e.mode == "stone" then
+			e.modeT -= dt
+			e.timer -= fire
+			if e.modeT <= 0 then
+				e.mode, e.stone = "walk", false
+				e.model:SetAttribute("Stone", nil)
+			end
+		else
+			step(e, dist > 24 and toT or dist < 14 and -toT or Vector3.new(-toT.Z, 0, toT.X) * e.strafe, e.def.speed, dt)
+			e.timer -= fire
+			if e.timer <= 0 then
+				if math.random() < 0.4 then e.strafe = -e.strafe end
+				e.mode, e.modeT = "kneel", 0.6
+				fx("windup", e.model)
+			end
+		end
 	elseif e.kind == "automaton" then
 		-- The Grand Automaton: lumbers about the middle and cycles its hands (two clock hands of bullets sweeping
 		-- round, the long one fast, the short one slow the other way), a time stop (a ring of frozen bullets all round
@@ -919,6 +1122,88 @@ local function updateEnemy(e, dt, now)
 				end
 			end
 		end
+		gameState:SetAttribute("BossHP", math.max(0, math.ceil(e.hp)))
+	elseif e.kind == "heartwood" then
+		-- The Heartwood: never moves (speed 0: it only turns to face you) and cycles curtains (Shared.HEARTWOOD has
+		-- the numbers): rootbreak (roots break along warning lines, bullets flying out sideways), petalfall (petals hang
+		-- where they'll be, then all ride the same wind, which turns each cast) and seedfall (pods land in circles and
+		-- burst). Below half health it adds bloom, a petal spiral, and its roots come faster and more. Wakes its garden
+		-- at 66%; at 33% wakes more, and its heart opens: it takes more damage and fires a root in every rest.
+		local H = Shared.HEARTWOOD
+		local rage = e.hp < e.max * H.rage
+		e.clock = (e.clock or 0) + dt
+		e.roots = e.roots or {}
+		e.modeT -= dt
+		local mode = e.mode :: string -- (this frame's pattern)
+		if mode == "rest" or mode == "walk" then
+			if e.modeT <= 0 then
+				local order = rage and { "rootbreak", "petalfall", "seedfall", "bloom" } or { "rootbreak", "petalfall", "seedfall" }
+				e.pattern = (e.pattern or 0) % #order + 1
+				local pick = order[e.pattern]
+				e.mode, e.modeT = pick, H[pick].length
+				e.shotT, e.count = 0, 0
+				if pick == "rootbreak" then
+					local speed = rage and H.rootbreak.rageSpeed or H.rootbreak.speed
+					for i, a in ipairs(Shared.rootAngles(angleTo(e.pos, tp), rage)) do
+						queueRoot(e, a, (i - 1) * H.rootbreak.gap, speed)
+					end
+				end
+			end
+		elseif mode == "rootbreak" then
+			if e.modeT <= 0 then heartwoodRest(e, tp, rage) end
+		elseif mode == "petalfall" then
+			local P = H.petalfall
+			e.shotT -= dt
+			if e.shotT <= 0 and e.count < P.casts then
+				e.shotT = P.gap
+				e.count += 1
+				e.wind = ((e.wind or -90) + 90) % 360 -- (north, east, south, west, and round again)
+				for _ = 1, P.petals do
+					local spot = petalSpot(e, tp)
+					if spot then enemyShot(spot.X, spot.Z, e.wind, P.speed, P.curl, P.hang) end
+				end
+				fired(e)
+			end
+			if e.modeT <= 0 then heartwoodRest(e, tp, rage) end
+		elseif mode == "seedfall" then
+			local S = H.seedfall
+			e.shotT -= dt
+			if e.shotT <= 0 and e.count < S.pods then
+				e.shotT = rage and S.rageGap or S.gap
+				e.count += 1
+				local a = math.random() * math.pi * 2
+				local d = e.count == 1 and 0 or S.near + math.random() * (S.far - S.near)
+				lobBomb(e.pos, clampToRoom(e, tp + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)), S.flight, true)
+				fired(e)
+			end
+			if e.modeT <= 0 then heartwoodRest(e, tp, rage) end
+		elseif mode == "bloom" then
+			local B = H.bloom
+			e.shotT -= dt
+			if e.shotT <= 0 then
+				e.shotT = B.every
+				e.count += 1
+				e.spin = (e.spin or 0) + B.turn
+				local curl = e.count % 2 == 0 and B.curl or -B.curl
+				for i = 0, B.arms - 1 do
+					enemyShot(x, z, e.spin + i * 360 / B.arms, B.speed, curl)
+				end
+			end
+			if e.modeT <= 0 then heartwoodRest(e, tp, rage) end
+		end
+		updateRoots(e)
+		-- Wakes its garden along the north side of the room (each wake once, however many players are hitting it).
+		for k, s in ipairs(H.summons) do
+			if not e["summoned" .. k] and e.hp < e.max * s.at then
+				e["summoned" .. k] = true
+				fx("banner", s.banner, Color3.fromRGB(235, 200, 255), 1.6)
+				for i, kind in ipairs(s.kinds) do
+					local side = i - (#s.kinds + 1) / 2
+					spawnEnemy(kind, e.room, clampToRoom(e, Vector3.new(e.room.x + side * 24, Y, e.room.z - 30)))
+				end
+			end
+		end
+		if not e.heartOpen and e.hp < e.max * H.heart then openHeart(e) end
 		gameState:SetAttribute("BossHP", math.max(0, math.ceil(e.hp)))
 	elseif e.kind == "keeper" then
 		-- The boss: drifts around the middle and cycles spiral, fan and ring attacks.

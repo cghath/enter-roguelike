@@ -80,6 +80,9 @@
         "Clockwork": {
           "$path": "src/ServerStorage/Builders/Clockwork.lua"
         },
+        "Garden": {
+          "$path": "src/ServerStorage/Builders/Garden.lua"
+        },
         "Rock": {
           "$path": "src/ServerStorage/Builders/Rock.lua"
         },

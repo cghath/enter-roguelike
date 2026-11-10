@@ -58,6 +58,7 @@ function G.killEnemy(e, possessed)
 			end
 		end
 		table.clear(enemyBullets)
+		table.clear(outgoing) -- (any fired this same frame, not sent yet, would arrive after the screens cleared theirs)
 		fx("clearbullets")
 		gameState:SetAttribute("BossName", "")
 		rooms[e.room.id].status = "cleared"
@@ -72,7 +73,7 @@ function G.killEnemy(e, possessed)
 			if p:GetAttribute("Down") then revive(p) end
 		end
 		if top then
-			fx("victory", G.runMode ~= "phantom")
+			fx("victory", G.runMode ~= "phantom", e.kind) -- (the boss beaten, for its own last words)
 		else
 			fx("floorclear", Shared.FLOORS[floor].name, Shared.FLOORS[floor + 1].name)
 			tower.raiseStairs(e.room, e.pos)

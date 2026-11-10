@@ -323,6 +323,182 @@ test("every floor and boss has music", function(bad)
 	end
 end)
 
+test("lists kept by floor have an entry for every floor", function(bad)
+	for _, item in ipairs(Shared.MERCHANT) do
+		if item.costs then
+			for f in ipairs(Shared.FLOORS) do
+				local cost = Shared.merchantCost(item, f)
+				if item.costs[f] == nil then bad("the merchant's %s has no price for floor %d", item.id, f) end
+				if f > 1 and cost < Shared.merchantCost(item, f - 1) then bad("the merchant's %s is cheaper on floor %d than below it", item.id, f) end
+			end
+		end
+	end
+end)
+
+test("a floor's waves only hold enemies from that floor or below", function(bad)
+	for f, floor in ipairs(Shared.FLOORS) do
+		for t, pool in ipairs(floor.waves or {}) do
+			for w, wave in ipairs(pool) do
+				for kind in pairs(wave) do
+					local e = Shared.ENEMIES[kind]
+					if e and (e.floor or 1) > f then bad("floor %d tier %d wave %d: %s is from floor %d, higher up", f, t, w, kind, e.floor) end
+				end
+			end
+		end
+	end
+end)
+
+test("only the top floor's boss ends the run, and every floor's boss is its own", function(bad)
+	-- (Runs.lua wins the run on the boss of floor #FLOORS and raises stairs for every other: adding a floor moves the
+	-- end, and the unlocks with it, so a boss on two floors would end the run early or never.)
+	local seen = {}
+	for f, floor in ipairs(Shared.FLOORS) do
+		if seen[floor.boss] then bad("%s is the boss of floors %d and %d", floor.boss, seen[floor.boss], f) end
+		seen[floor.boss] = f
+		local e = Shared.ENEMIES[floor.boss]
+		if e and e.floor and e.floor ~= f then bad("floor %d's boss %s says it's on floor %d", f, floor.boss, e.floor) end
+	end
+	local top = Shared.FLOORS[#Shared.FLOORS]
+	if top.boss ~= "heartwood" then bad("the top floor's boss is %s, not the Heartwood", tostring(top.boss)) end
+end)
+
+test("the Dawnlit Garden has the plan's 13 rooms, 7 of them fights, and the Hedge Court is on the only way north", function(bad)
+	local rooms, fights = 0, 0
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.floor == 5 then
+			rooms += 1
+			if r.kind == "fight" then fights += 1 end
+		end
+	end
+	if rooms ~= 13 or fights ~= 7 then bad("floor 5 has %d rooms and %d fights, not 13 and 7", rooms, fights) end
+	-- (Every way to the Crown passes the Hedge Court: the only corridor into the Long Pergola comes from it, and the only
+	-- one into the Crown from the Pergola.)
+	local into = {}
+	for _, c in ipairs(Shared.CORRIDORS) do
+		for _, pair in ipairs({ { c[1], c[3] }, { c[3], c[1] } }) do
+			into[pair[2]] = into[pair[2]] or {}
+			table.insert(into[pair[2]], pair[1])
+		end
+	end
+	if not deepEqual(into.crypt5 or {}, { "pergola5" }) then bad("the Crown can be reached from %s", table.concat(into.crypt5 or {}, ", ")) end
+	local pergola = into.pergola5 or {}
+	table.sort(pergola)
+	if not deepEqual(pergola, { "crypt5", "hedgecourt5" }) then bad("the Long Pergola joins %s", table.concat(pergola, ", ")) end
+end)
+
+test("tier unlocks and trophies keep their saved names", function(bad)
+	-- (Saves hold "beat_normal" and "beat_hard"; renaming a tier would take away what players have earned.)
+	local want = { "normal", "hard", "nightmare" }
+	for i, id in ipairs(want) do
+		local d = Shared.DIFFICULTY[i]
+		if not d or d.id ~= id then bad("tier %d is %s, not %s", i, d and d.id or "missing", id) end
+	end
+	if Shared.DIFFICULTY[2] and Shared.DIFFICULTY[2].unlock ~= "beat_normal" then bad("Hard isn't unlocked by beat_normal") end
+	if Shared.DIFFICULTY[3] and Shared.DIFFICULTY[3].unlock ~= "beat_hard" then bad("Nightmare isn't unlocked by beat_hard") end
+	for _, c in ipairs({ "haunted", "embers", "nightmare" }) do
+		local earn = Shared.COSMETIC_BY_ID[c] and Shared.COSMETIC_BY_ID[c].earn
+		if earn and not string.match(earn, "^beat_") then bad("%s is earned with %s, not a beat_ trophy", c, earn) end
+	end
+end)
+
+test("every enemy has a death sound, every body a golden Bestiary entry, and every non-boss can be possessed", function(bad)
+	local families = { Bone = true, Fire = true, Ghoul = true, Ghost = true, Metal = true, Stone = true, Magic = true, Bell = true }
+	local collected, possessable = {}, {}
+	for _, id in ipairs(Shared.COLLECTION) do collected[id] = true end
+	for _, kind in ipairs(Shared.POSSESSABLE) do possessable[kind] = true end
+	for kind, e in pairs(Shared.ENEMIES) do
+		local family = Shared.DEATH_SOUNDS[kind]
+		if not family then bad("%s has no death sound", kind) elseif not families[family] then bad("%s dies with %s, a sound the screen doesn't have", kind, family) end
+		if not e.boss and not possessable[kind] then bad("%s can't be possessed", kind) end
+		if possessable[kind] and not collected[kind .. "_golden"] then bad("%s has no golden Bestiary entry", kind) end
+	end
+	for kind in pairs(Shared.DEATH_SOUNDS) do
+		if not Shared.ENEMIES[kind] then bad("DEATH_SOUNDS: %s is no enemy", kind) end
+	end
+end)
+
+test("lobbed attacks say how far, how long and how big", function(bad)
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.lob then
+			for _, key in ipairs({ "range", "flight", "damage", "blast" }) do
+				if type(a[key]) ~= "number" or a[key] <= 0 then bad("%s is lobbed but has no %s", id, key) end
+			end
+		end
+	end
+end)
+
+test("each floor's own enemies turn up in its waves", function(bad)
+	for f, floor in ipairs(Shared.FLOORS) do
+		if floor.waves then
+			local used = {}
+			for _, pool in ipairs(floor.waves) do
+				for _, wave in ipairs(pool) do
+					for kind in pairs(wave) do used[kind] = true end
+				end
+			end
+			for kind, e in pairs(Shared.ENEMIES) do
+				if e.floor == f and not e.boss and not e.mini and not used[kind] then bad("floor %d's %s is in none of its waves", f, kind) end
+			end
+		end
+	end
+end)
+
+test("each floor's boss is tougher than the one below", function(bad)
+	-- (Health is the boss's hp times its floor's; players and the tier multiply every boss alike.)
+	local last = 0
+	for f, floor in ipairs(Shared.FLOORS) do
+		local e = Shared.ENEMIES[floor.boss]
+		local hp = e and e.hp * floor.hp or 0
+		if hp <= last then bad("floor %d's boss has %s health, not more than %s below it", f, tostring(hp), tostring(last)) end
+		last = hp
+	end
+	local h = Shared.ENEMIES.heartwood
+	if h and not near(h.hp * Shared.FLOORS[5].hp, 672) then bad("the Heartwood has %s health on Normal alone, not the plan's 672", tostring(h.hp * Shared.FLOORS[5].hp)) end
+end)
+
+test("the Heartwood's fight keeps the plan's numbers, and wakes real enemies", function(bad)
+	local H = Shared.HEARTWOOD
+	if not H then bad("there is no Shared.HEARTWOOD") return end
+	if not (H.heart < H.rage and H.rage < 1) then bad("its heart opens at %s, not below its rage at %s", tostring(H.heart), tostring(H.rage)) end
+	-- The bullets in each pattern, as the plan counts them (docs/FLOOR5-PLAN.md, part 4).
+	local spots = #Shared.rootSpots(H.rootbreak.to)
+	if spots ~= 14 then bad("a full root has %d spots, not 14", spots) end
+	if #Shared.rootSpots(20) ~= 4 then bad("a root 20 studs to a wall has %d spots, not 4 (8, 12, 16, 20)", #Shared.rootSpots(20)) end
+	if #Shared.rootSpots(5) ~= 0 then bad("a root blocked right by the trunk still has spots") end
+	local counts = {
+		rootbreak = #Shared.rootAngles(0, false) * spots * 2,
+		rage = #Shared.rootAngles(0, true) * spots * 2,
+		petalfall = H.petalfall.casts * H.petalfall.petals,
+		seedfall = H.seedfall.pods * 8,
+		bloom = math.ceil(H.bloom.length / H.bloom.every) * H.bloom.arms,
+	}
+	local want = { rootbreak = 84, rage = 140, petalfall = 42, seedfall = 48, bloom = 135 }
+	for k, n in pairs(want) do
+		if counts[k] ~= n then bad("%s fires %d bullets, not %d", k, counts[k], n) end
+	end
+	-- (The roots are aimed at you and spread evenly either side.)
+	local three, five = Shared.rootAngles(10, false), Shared.rootAngles(10, true)
+	if not deepEqual(three, { -20, 10, 40 }) then bad("three roots at 10 degrees go at %s", table.concat(three, ", ")) end
+	if not deepEqual(five, { -34, -12, 10, 32, 54 }) then bad("five roots at 10 degrees go at %s", table.concat(five, ", ")) end
+	-- Each pattern's roots and pods all go off before it ends.
+	local R = H.rootbreak
+	if (R.rageRoots - 1) * R.gap + R.warn > R.length then bad("the last root breaks after the rootbreak is over") end
+	if R.warn > H.rest then bad("a root in a rest warns longer than the rest") end
+	if (H.seedfall.pods - 1) * H.seedfall.gap > H.seedfall.length then bad("not every seed pod is lobbed in time") end
+	if (H.petalfall.casts - 1) * H.petalfall.gap > H.petalfall.length then bad("not every petal cast falls in time") end
+	local last = 1
+	for i, s in ipairs(H.summons) do
+		if not (s.at < last and s.at > 0) then bad("summon %d is at %s, not below the one before", i, tostring(s.at)) end
+		last = s.at
+		if type(s.banner) ~= "string" or s.banner == "" then bad("summon %d has no banner", i) end
+		for _, kind in ipairs(s.kinds) do
+			local e = Shared.ENEMIES[kind]
+			if not e or e.boss or e.mini then bad("summon %d wakes %s, which isn't a regular enemy", i, kind)
+			elseif (e.floor or 1) > 5 then bad("summon %d wakes %s, from above the garden", i, kind) end
+		end
+	end
+end)
+
 -- Rules ------------------------------------------------------------------------------------------------------------
 test("a saved run survives the save and bad ones are refused", function(bad)
 	local attrs = { Cards = "a,b", HP = 4, MaxHP = 8, Blanks = 2, PistolDmg = 2, FireRate = 1, DmgMult = 1, Gun = "pistol", Belt = "pistol,repeater", GunMult = 1.2, Pierce = true }
@@ -348,6 +524,23 @@ test("a saved run survives the save and bad ones are refused", function(bad)
 	if not back or #back.bought ~= 1 or back.bought[1] ~= "heart" then bad("the stall's list wasn't cleaned") end
 	if not broken("floor", 1) then bad("floor 1 shouldn't be saved") end
 	if not broken("floor", 99) then bad("a floor that doesn't exist got through") end
+	if not broken("floor", #Shared.FLOORS + 1) then bad("a floor past the top got through") end
+	-- Every floor from 2 to the top can be saved and continued, the new top floor too.
+	for f = 2, #Shared.FLOORS do
+		local c = Shared.cleanCheckpoint(Shared.checkpointFrom(function(name) return attrs[name] end, f, 1))
+		if not c or c.floor ~= f then bad("a checkpoint on floor %d didn't survive the save", f) end
+	end
+	-- A run saved before the garden was added (floors 2 to 4, without the card offer or the stall's list) still loads,
+	-- as it was.
+	for f = 2, 4 do
+		local old = { floor = f, tier = 3, cards = "heart,hot", hp = 6, maxHp = 8, blanks = 2, pistolDmg = 2, fireRate = 1, dmgMult = 1,
+			gun = "repeater", belt = "pistol,repeater", stats = { GunMult = 1.2 } }
+		local c = Shared.cleanCheckpoint(old)
+		if not c then bad("an old checkpoint on floor %d no longer loads", f)
+		elseif c.floor ~= f or c.tier ~= 3 or c.hp ~= 6 or c.cards ~= "heart,hot" or c.belt ~= "pistol,repeater" or c.stats.GunMult ~= 1.2 then
+			bad("an old checkpoint on floor %d came back changed", f)
+		end
+	end
 	if not broken("gun", "nonsense") then bad("a gun that doesn't exist got through") end
 	if not broken("hp", 0 / 0) then bad("not-a-number hearts got through") end
 	if Shared.cleanCheckpoint("nope") ~= nil then bad("a non-table got through") end
@@ -625,7 +818,7 @@ end)
 test("hasPossessed spots possessable kinds and their golden versions only", function(bad)
 	local cases = {
 		[""] = false, ["keeper"] = false, ["keeper_master,bell"] = false, ["bonehead"] = true, ["keeper,wick_golden"] = true,
-		["bulwark_golden"] = true, ["seer"] = true, ["boneheadx"] = false,
+		["bulwark_golden"] = true, ["seer"] = true, ["boneheadx"] = false, ["thistle"] = true, ["heartwood"] = false, ["thornback"] = true, ["heartwood,mourner_golden"] = true,
 	}
 	for list, want in pairs(cases) do
 		if Shared.hasPossessed(list) ~= want then bad("hasPossessed(%q) isn't %s", list, tostring(want)) end

@@ -763,6 +763,11 @@ do
 			{ "ball", V(0.45, 0.45, 0.45), C(70, 66, 76), 0, nil, Enum.Material.Metal },
 			{ "ball", V(0.7, 0.7, 0.7), C(235, 90, 80), 0.6 },
 		}, trail = { w = 0.3, life = 0.08, C(255, 150, 120), C(160, 50, 40) } },
+		-- The garden's: a Thornback's bramble thorn.
+		thornback = { r = 0.55, bits = {
+			{ "egg", V(0.28, 0.28, 1.1), C(225, 215, 175) },
+			{ "egg", V(0.5, 0.5, 0.7), C(110, 150, 80), 0, N(0, 0, 0.35) },
+		}, trail = { w = 0.35, life = 0.1, C(180, 210, 130), C(90, 120, 60) } },
 	}
 	-- Revenant Blades: a ghostly throwing knife (blade, diamond tip, iron guard, dark grip, a soul-glow pommel) in a
 	-- pale haze, spinning flat as it flies; stuck, it stands tip-down in the floor (bulletLook.place).
@@ -2511,9 +2516,10 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			bell = "Slip through the gaps in its rings. Watch where it lands!",
 			eclipse = "Falling stars land in the circles: keep moving! Its crescents curve.",
 			automaton = "When time stops, get out through a gap before the ring closes in!",
+			heartwood = "Roots break along the lines. Petals hang, then ride the wind!",
 		}
 		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
-		local colors = { bell = GOLD, eclipse = Color3.fromRGB(255, 205, 130), automaton = Color3.fromRGB(255, 215, 140) }
+		local colors = { bell = GOLD, eclipse = Color3.fromRGB(255, 205, 130), automaton = Color3.fromRGB(255, 215, 140), heartwood = Color3.fromRGB(225, 180, 255) }
 		hud.showBanner(string.upper(a), colors[b] or GHOST, 2.6, hint)
 		hud.letterbox(2.8)
 		playSound("boss")
@@ -2541,11 +2547,12 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("edie", 0.5)
 		shakeUntil = math.max(shakeUntil, os.clock() + 0.45)
 	elseif kind == "victory" then
-		-- (a: the whole tower was climbed; otherwise the phantom crew beat the Crypt)
+		-- (a: the whole tower was climbed, b the boss at the top; otherwise the phantom crew beat the Crypt)
 		cards.close()
 		clearEnemyBullets()
+		local lastWords = { heartwood = "The Heartwood falls quiet. Every soul it held goes home." }
 		if a then
-			hud.showBanner("TOWER CONQUERED!", GOLD, 10, "Every floor beaten, every soul kept. A new run starts in a few seconds.")
+			hud.showBanner("TOWER CONQUERED!", GOLD, 10, lastWords[b] or "Every floor beaten, every soul kept. A new run starts in a few seconds.")
 		else
 			hud.showBanner("FLOOR CLEAR!", GOLD, 10, "The Crypt Keeper is beaten. A new run starts in a few seconds.")
 		end
@@ -2753,7 +2760,7 @@ local function stateFor(model)
 		if w:IsA("Weld") and w.Name == "Anim" and w.Part1 then
 			table.insert(s.parts, { weld = w, c0 = w.C0, part = w.Part1, size = w.Part1.Size })
 		elseif w:IsA("Weld") and w.Name == "Limb" and w.Part1 then
-			table.insert(s.limbs, { weld = w, c0 = w.C0, role = w:GetAttribute("Role"), spin = w:GetAttribute("Spin") })
+			table.insert(s.limbs, { weld = w, c0 = w.C0, role = w:GetAttribute("Role"), spin = w:GetAttribute("Spin"), open = 0 })
 		elseif w:IsA("BasePart") and w.Name ~= "Core" then
 			table.insert(s.meshParts, w)
 		end
@@ -2900,6 +2907,10 @@ local function animate(model, kind, dt, now, opts)
 			roll = math.sin(s.phase * 0.6) * math.rad(4) * move
 			pitch = s.kick * math.rad(-8)
 			arms.leftArm, arms.rightArm = arms.leftArm + s.kick * math.rad(40), arms.rightArm + s.kick * math.rad(40)
+		elseif kind == "heartwood" then
+			-- Rooted: it never walks, only shivers a little as it fires and is hit.
+			y, roll = 0, 0
+			pitch = s.kick * math.rad(2) + s.squash * math.rad(3)
 		end
 		local flap = 0
 		if kind == "gargoyle" and not stone then
@@ -2939,6 +2950,17 @@ local function animate(model, kind, dt, now, opts)
 				l.weld.C0 = l.c0 * CFrame.Angles(0, now * (l.spin or 1.2), 0)
 			elseif l.role == "leftWing" or l.role == "rightWing" then
 				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, (l.role == "leftWing" and 1 or -1) * flap)
+			elseif l.role == "shutter" then
+				-- The Heartwood's bark shutters: shut until its heart opens (HeartOpen), then each swings out over about
+				-- a second, 110 degrees about the level line through its hinge, at right angles to the line out from the
+				-- trunk's middle to the hinge, top first. (Worked out in the joint's own axes, however the rig turned them.)
+				local want = model:GetAttribute("HeartOpen") and 1 or 0
+				l.open += math.clamp(want - l.open, -dt, dt)
+				local out = l.c0.Position * flat
+				if out.Magnitude > 0.01 then
+					local axis = l.c0:VectorToObjectSpace(Vector3.new(out.Unit.Z, 0, -out.Unit.X)) -- (straight up, crossed with out)
+					l.weld.C0 = l.c0 * CFrame.fromAxisAngle(axis, math.rad(110) * l.open)
+				end
 			end
 		end
 		if fade > 0 or s.faded then
@@ -3081,7 +3103,7 @@ local function refreshCollection()
 			end
 		end
 		-- The trophies, dark until earned: Unscathed (the Keeper beaten without a hit), and one for beating the
-		-- Grand Automaton on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
+		-- top floor's boss on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
 		local trophies = { { "Trophy_master", "keeper_master", "UNSCATHED", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
 		for _, t in ipairs(Shared.DIFFICULTY) do
 			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole spire, beaten on " .. t.name, t.trophy, t.color })
@@ -6000,15 +6022,27 @@ lob.model = workspace:WaitForChild("Lobby")
 lob.hintRun = hud.hint.Text
 player.CameraMinZoomDistance = 6
 player.CameraMaxZoomDistance = 30
--- Moonlit graveyard vs the dungeon: the lighting changes with where the camera is (on this screen only).
-lob.dungeonLight = { Ambient = game.Lighting.Ambient, OutdoorAmbient = game.Lighting.OutdoorAmbient, FogColor = game.Lighting.FogColor, FogStart = game.Lighting.FogStart, FogEnd = game.Lighting.FogEnd }
+-- Moonlit graveyard vs the dungeon vs the daylit garden at the top (a floor with daylight in Shared.FLOORS): the
+-- lighting changes with where the camera is (on this screen only). The lobby and the garden each change some of the
+-- dungeon's settings; the rest stay the dungeon's.
+lob.dungeonLight = {}
+for _, k in ipairs({ "Ambient", "OutdoorAmbient", "FogColor", "FogStart", "FogEnd", "ClockTime", "Brightness" }) do lob.dungeonLight[k] = game.Lighting[k] end
 -- (The fog starts close enough to hide where the world ends, and is a misty blue, so the dead forest and hills
 -- stand out against it as dark shapes.)
 lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(46, 52, 84), FogStart = 90, FogEnd = 420 }
-function lob.setLighting(inLobby)
-	if inLobby == lob.lit then return end
-	lob.lit = inLobby
-	for k, v in pairs(inLobby and lob.lobbyLight or lob.dungeonLight) do game.Lighting[k] = v end
+-- (Early morning: a low warm sun that throws long shadows off the hedges, bright pale ambient, and a soft golden haze
+-- far off.)
+lob.gardenLight = { Ambient = Color3.fromRGB(150, 150, 142), OutdoorAmbient = Color3.fromRGB(175, 172, 160), FogColor = Color3.fromRGB(235, 222, 200), FogStart = 140, FogEnd = 600, ClockTime = 7.4, Brightness = 2.2 }
+function lob.setLighting(pos)
+	local mode = Shared.inLobby(pos) and "lobby" or Shared.FLOORS[Shared.floorAt(pos)].daylight and "garden" or "dungeon"
+	if mode == lob.lit then return end
+	lob.lit = mode
+	local over = mode == "lobby" and lob.lobbyLight or mode == "garden" and lob.gardenLight or {}
+	for k, v in pairs(lob.dungeonLight) do
+		local want = over[k]
+		if want == nil then want = v end
+		game.Lighting[k] = want
+	end
 end
 
 -- Watching: follow someone who's down in the dungeon.
@@ -6504,7 +6538,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if humanoid then humanoid.AutoRotate = true end
 		shooting = false
 		camFocus = nil
-		if root then lob.setLighting(Shared.inLobby(root.Position)) end
+		if root then lob.setLighting(root.Position) end
 	elseif camera.CameraType ~= Enum.CameraType.Scriptable then
 		-- In a run (or watching one) the camera looks straight down from above, leaning toward where you aim.
 		camera.CameraType = Enum.CameraType.Scriptable
@@ -6519,7 +6553,7 @@ RunService.RenderStepped:Connect(function(dt)
 		camFocus = camFocus and camFocus:Lerp(target, math.min(1, dt * 8)) or target
 		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * (prefs.calm and 0.4 or 1.2) * prefs.shake / 2 or Vector3.zero
 		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
-		lob.setLighting(Shared.inLobby(camFocus))
+		lob.setLighting(camFocus)
 
 		-- A dodge at full tilt into a table can fling you into the air: if you're rising with nothing under your feet, you
 		-- stop rising. (Going up the stairs there's a ramp under you, so that's left alone.)

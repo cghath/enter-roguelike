@@ -16,7 +16,7 @@ Shared.ROLL_COOLDOWN = 0.15
 Shared.WEAK_AT = 0.4 -- enemies at 40% health or less are weakened and can be possessed
 Shared.DAZE_TIME = 2.5 -- a newly weakened enemy is stunned this long
 Shared.NEWBIE_DAZE_TIME = 7 -- ...or this long while someone in the game has never possessed anything yet
-Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer", "cogling", "cuckoo", "soldier" }
+Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer", "cogling", "cuckoo", "soldier", "thistle", "thornback", "mourner" }
 
 -- True if this Bestiary list ("bonehead,wick_golden,...") shows the player has possessed something before.
 function Shared.hasPossessed(collected)
@@ -128,6 +128,11 @@ Shared.ATTACKS = {
 	-- hang: the shots wait this long where they were fired, then fly (time stops for a moment).
 	cuckoo = { name = "Frozen call", cooldown = 0.45, speed = 85, damage = 3, radius = 0.5, angles = { -12, 0, 12 }, hang = 0.3, color = Color3.fromRGB(255, 225, 160) },
 	soldier = { name = "Clockwork rifle", cooldown = 0.5, burst = 3, burstGap = 0.08, speed = 92, damage = 2.5, radius = 0.45, angles = { 0 }, color = Color3.fromRGB(235, 90, 80) },
+	-- The Dawnlit Garden's bodies. Thistle: a ring of seeds that hangs a moment, and the roll becomes a blink.
+	thistle = { name = "Seed puff", cooldown = 0.5, speed = 55, damage = 2.5, radius = 0.5, ring = 8, hang = 0.2, blink = true, color = Color3.fromRGB(245, 245, 230) },
+	-- Thornback: a tough body with a front shield. Mourner: tears lobbed over cover (the Bomb Digger's, a little weaker).
+	thornback = { name = "Bramble shot", cooldown = 0.55, speed = 72, damage = 3.5, radius = 0.55, angles = { -12, 0, 12 }, shield = true, color = Color3.fromRGB(150, 175, 95) },
+	mourner = { name = "Tears", cooldown = 0.85, lob = true, range = 32, flight = 0.7, damage = 6, blast = 5.5, radius = 0.7, angles = { 0 }, color = Color3.fromRGB(175, 220, 255) },
 }
 
 -- The split attacks (a Rose Window's shards, a Starcaller's stardust, a Gear Grinder's broken gears): shots that come
@@ -283,9 +288,67 @@ Shared.ENEMIES = {
 	-- A toy soldier with a key in its back: marches at you firing bursts until its spring runs down, then stands
 	-- still (taking extra damage) while it winds back up.
 	soldier = { floor = 4, name = "Windup Soldier", hp = 22, radius = 1.8, speed = 7, bodyHP = 10, decay = 0.3, walk = 17, attack = "soldier", color = Color3.fromRGB(190, 60, 60) },
-	-- The belfry's boss, the top of the spire: a towering clockwork figure with a clock for a face.
+	-- The belfry's boss: a towering clockwork figure with a clock for a face.
 	automaton = { floor = 4, name = "The Grand Automaton", hp = 380, radius = 5.5, speed = 4.5, boss = true, color = Color3.fromRGB(230, 180, 90) },
+	-- The Dawnlit Garden's enemies.
+	-- A white dandelion clock on spindly stalk legs: darts to a spot near you, trembles, then puffs a ring of seeds
+	-- that hang frozen a moment and drift outward. Each puff turns the ring, so the gaps move.
+	thistle = { floor = 5, name = "Thistle", hp = 11, radius = 1.3, speed = 10, bodyHP = 6, decay = 0.3, walk = 21, attack = "thistle", color = Color3.fromRGB(245, 245, 230) },
+	-- A boar-sized ball of bramble: walks at you, charges (as a Grave Brute does) dropping pairs of thorns that hang
+	-- a moment and then fly out sideways, and ends the charge with three shots at you.
+	thornback = { floor = 5, name = "Thornback", hp = 26, radius = 2.2, speed = 6, bodyHP = 11, decay = 0.3, walk = 16, attack = "thornback", color = Color3.fromRGB(110, 95, 60) },
+	-- A veiled stone garden statue: keeps its distance (as a Bomb Digger does), kneels and lobs three tears that
+	-- burst into rings, and every third time turns to stone a moment (shots bounce off, as off a Gargoyle).
+	mourner = { floor = 5, name = "Mourner", hp = 16, radius = 1.7, speed = 5, bodyHP = 8, decay = 0.3, walk = 17, attack = "mourner", color = Color3.fromRGB(200, 205, 215) },
+	-- The garden's boss, the top of the spire: a vast white tree that never moves. Cycles curtains of bullets (roots
+	-- breaking along lines, petals that hang then ride the wind, seed pods), adds a petal spiral below half health,
+	-- and at a third its heart opens: it takes more damage, and fires a root in every rest. See Server/Enemies.
+	heartwood = { floor = 5, name = "The Heartwood", hp = 420, radius = 7, speed = 0, boss = true, color = Color3.fromRGB(200, 120, 255) },
 }
+
+-- The Heartwood's fight (docs/FLOOR5-PLAN.md, part 4), its numbers in one place. Times are seconds, speeds studs a
+-- second, angles degrees. It cycles rootbreak, petalfall and seedfall, with bloom added below rage (a share of its
+-- health), resting between patterns. Below heart its heart is open: it takes heartDamage times the damage and fires
+-- one root at you in every rest.
+-- rootbreak: roots at your angle and spread either side (rageRoots, rageSpread below rage), gap apart; each warns
+--   with a line for warn, then from `from` to `to` studs out along it (or short of a wall), every `every` studs, two
+--   bullets fly out at right angles to it.
+-- petalfall: casts, gap apart, of petals at random within `within` studs of you (never within clear of a player);
+--   each hangs where it is, then every petal in a cast rides the same wind, which turns 90 degrees a cast.
+-- seedfall: pods lobbed gap apart (rageGap below rage), the first on you and the rest near to far studs off; each
+--   bursts into the usual ring of eight.
+-- bloom: every `every` seconds, arms bullets evenly round, the curl flipping sign each volley and the spin turning.
+-- summons: at each share of health, a banner and the enemies it wakes (spread across the room's north side).
+Shared.HEARTWOOD = {
+	rest = 1.2, rage = 0.5, heart = 0.33, heartDamage = 1.25,
+	rootbreak = { length = 2.6, roots = 3, spread = 30, rageRoots = 5, rageSpread = 22, gap = 0.25, warn = 0.9, from = 8, to = 60, every = 4, speed = 12, rageSpeed = 14 },
+	petalfall = { length = 2.4, casts = 3, gap = 0.6, petals = 14, within = 20, clear = 3, hang = 0.9, speed = 11, curl = 0.3 },
+	seedfall = { length = 2.4, pods = 6, gap = 0.4, rageGap = 0.3, near = 5, far = 14, flight = 1.1 },
+	bloom = { length = 3.2, every = 0.12, arms = 5, speed = 17, curl = 0.5, turn = 9 },
+	summons = {
+		{ at = 0.66, banner = "The Heartwood wakes its garden!", kinds = { "thistle", "mourner", "thistle" } },
+		{ at = 0.33, banner = "The heart opens!", kinds = { "thistle", "thornback", "thistle" } },
+	},
+}
+-- How far out along a root its bullets start, for a root that can reach `reach` studs before a wall.
+function Shared.rootSpots(reach)
+	local r = Shared.HEARTWOOD.rootbreak
+	local list = {}
+	for d = r.from, math.min(r.to, reach), r.every do
+		table.insert(list, d)
+	end
+	return list
+end
+-- The angles of a rootbreak's roots, aimed at `aim` (below rage there are more, closer together).
+function Shared.rootAngles(aim, rage)
+	local r = Shared.HEARTWOOD.rootbreak
+	local n, spread = rage and r.rageRoots or r.roots, rage and r.rageSpread or r.spread
+	local list = {}
+	for i = 0, n - 1 do
+		table.insert(list, aim + (i - (n - 1) / 2) * spread)
+	end
+	return list
+end
 
 -- The floor --------------------------------------------------------------------
 -- North is -Z. Room sizes are inside the walls. doors lists the sides with a doorway.
@@ -401,7 +464,7 @@ Shared.FLOORS = {
 		},
 		props = { fight = { table = 1, urn = 2, telescope = 2, orb = 3 }, boss = { orb = 4, telescope = 2 } },
 	},
-	-- The Clockwork Belfry, the top of the spire: inside the great clock, all brass gears, dark wood and amber light.
+	-- The Clockwork Belfry: inside the great clock, all brass gears, dark wood and amber light.
 	{ name = "The Clockwork Belfry", x = 3000, hp = 1.45, boss = "automaton",
 		rooms = {
 			{ id = "start", name = "Stairwell Landing", x = 0, z = 0, w = 44, d = 44, kind = "landing", doors = { "N" } },
@@ -434,6 +497,45 @@ Shared.FLOORS = {
 			{ "clockface", "N", "crypt", "S" },
 		},
 		props = { fight = { table = 1, barrel = 2, crate = 1, grandclock = 1, mantelclock = 2, gearbox = 1 }, boss = { barrel = 2, grandclock = 1, mantelclock = 2, gearbox = 2 } },
+	},
+	-- The Dawnlit Garden, the top of the spire: a roof garden open to the dawn, all clipped hedge, white roses and roots.
+	-- (daylight: each player's screen lights it as day while their camera is over it; see GClient's lob.setLighting.)
+	{ name = "The Dawnlit Garden", x = 4000, hp = 1.6, boss = "heartwood", daylight = true,
+		rooms = {
+			{ id = "start", name = "Stairwell Landing", x = 0, z = 0, w = 44, d = 44, kind = "landing", doors = { "N" } },
+			{ id = "terrace", name = "Rose Terrace", x = 0, z = -100, w = 70, d = 56, kind = "fight", doors = { "S", "W", "E", "N" } },
+			{ id = "topiary", name = "Topiary Walk", x = -110, z = -100, w = 64, d = 64, kind = "fight", doors = { "E", "N" } },
+			{ id = "glasshouse", name = "The Glasshouse", x = 110, z = -100, w = 64, d = 56, kind = "fight", doors = { "W", "E", "N" } },
+			{ id = "armory", name = "Potting Shed", x = 190, z = -100, w = 36, d = 36, kind = "armory", doors = { "W" }, lockedBy = "glasshouse" },
+			{ id = "fountain", name = "Fountain Court", x = 0, z = -220, w = 72, d = 72, kind = "fight", doors = { "S", "W", "E", "N" },
+				fixed = { { 0, 0, 9 } } }, -- (the wishing fountain)
+			{ id = "mourning", name = "Mourners' Garden", x = -110, z = -220, w = 64, d = 64, kind = "fight", doors = { "S", "E" } },
+			{ id = "reliquary", name = "Gardener's Lodge", x = 110, z = -220, w = 40, d = 40, kind = "chest", doors = { "S", "W" } },
+			-- (The mini boss's room. TEMPORARY: an ordinary fight room until the Hedgewarden exists, build step 6 of
+			-- docs/FLOOR5-PLAN.md, which adds mini = "warden" here and the rules for it in Shared.remix.)
+			{ id = "hedgecourt", name = "The Hedge Court", x = 0, z = -335, w = 80, d = 76, kind = "fight", doors = { "S", "N" } },
+			{ id = "pergola", name = "The Long Pergola", x = 0, z = -450, w = 48, d = 88, kind = "fight", doors = { "S", "N" } },
+			{ id = "crypt", name = "The Crown", x = 0, z = -600, w = 104, d = 100, kind = "boss", doors = { "S" },
+				pillars = { { -32, -26 }, { 32, -26 }, { -32, 26 }, { 32, 26 } } },
+			{ id = "shrine", name = "Bramble Shrine", x = -186, z = -220, w = 26, d = 26, kind = "secret", doors = {} },
+			{ id = "vault", name = "Seed Vault", x = -186, z = -100, w = 24, d = 24, kind = "secret", doors = {} },
+		},
+		corridors = {
+			{ "start", "N", "terrace", "S" },
+			{ "terrace", "W", "topiary", "E" },
+			{ "terrace", "E", "glasshouse", "W" },
+			{ "glasshouse", "E", "armory", "W" },
+			{ "terrace", "N", "fountain", "S" },
+			{ "topiary", "N", "mourning", "S" },
+			{ "mourning", "E", "fountain", "W" },
+			{ "glasshouse", "N", "reliquary", "S" },
+			{ "fountain", "E", "reliquary", "W" },
+			{ "fountain", "N", "hedgecourt", "S" },
+			{ "hedgecourt", "N", "pergola", "S" },
+			{ "pergola", "N", "crypt", "S" },
+		},
+		-- (Existing prop kinds only: urns read as stone planters. A garden prop can come later.)
+		props = { fight = { table = 1, barrel = 1, crate = 1, urn = 3 }, boss = { urn = 4, barrel = 2 } },
 	},
 }
 for _, r in ipairs(Shared.ROOMS) do r.floor, r.base = 1, r.id end
@@ -485,7 +587,7 @@ Shared.LANDING_HEAL = 4 -- half-hearts back on reaching a landing
 Shared.MERCHANT = {
 	{ id = "mend", name = "Ghost Broth", text = "Heals 1 heart", cost = 12, color = Color3.fromRGB(140, 255, 160) },
 	{ id = "ward", name = "Spare Ward", text = "+1 ward", cost = 10, color = Color3.fromRGB(150, 210, 255) },
-	{ id = "heart", name = "Bone Heart", text = "+1 max heart", cost = 35, costs = { 35, 35, 60, 90 }, color = Color3.fromRGB(255, 90, 110) },
+	{ id = "heart", name = "Bone Heart", text = "+1 max heart", cost = 35, costs = { 35, 35, 60, 90, 120 }, color = Color3.fromRGB(255, 90, 110) },
 }
 -- A ware's price on a floor's landing (costs: by floor, so a Bone Heart costs more the higher you are and the more
 -- souls you've had the chance to pick up).
@@ -643,9 +745,54 @@ Shared.LAYOUTS.clockface = {
 	{ { -12, -12 }, { 12, -12 }, { -12, 12 }, { 12, 12 } },
 	{ { -14, -26 }, { 14, 26 }, { 0, 0, 6 } },
 }
+-- The garden's: copies of the floor 3 and 4 rooms of the same size (those already keep the secrets' spots and the
+-- fountain clear), and the Hedge Court's own, an open duelling ground with low hedges.
+Shared.LAYOUTS.terrace = { -- (the Gear Hall's)
+	{ { -18, -12 }, { 18, -12 }, { -18, 12 }, { 18, 12 } },
+	{ { 0, 0, 7 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -14 } },
+	{ { -12, -10 }, { 12, 10 }, { -26, 12 }, { 26, -12 } },
+}
+Shared.LAYOUTS.topiary = { -- (the Orrery's: the flowerbeds of its secret sit clear of these)
+	{ { -20, -20 }, { 20, 20 } },
+	{ { -20, 20 }, { 20, -20 } },
+	{ { -22, 0 }, { 22, 0 } },
+	{ { 0, -22 }, { 0, 22 }, { -22, 0 } },
+}
+Shared.LAYOUTS.glasshouse = { -- (the Tinker's Workshop's)
+	{ { -14, -10 }, { 14, -10 }, { -14, 10 }, { 14, 10 } },
+	{ { 0, 0, 6 } },
+	{ { -20, 0 }, { 0, 0 }, { 20, 0 } },
+	{ { -18, -12 }, { 18, 12 } },
+}
+Shared.LAYOUTS.fountain = { -- (the Escapement's: the fountain in the middle is kept clear)
+	{ { -22, -22 }, { 22, -22 }, { -22, 22 }, { 22, 22 } },
+	{ { -24, 0 }, { 24, 0 }, { 0, -24 }, { 0, 24 } },
+	{ { -16, -20 }, { 16, 20 }, { -26, 16 }, { 26, -16 } },
+	{ { -20, 0 }, { 20, 0 } },
+}
+Shared.LAYOUTS.mourning = { -- (the Moon Garden's)
+	{ { -18, -18 }, { 18, 18 } },
+	{ { -20, 16 }, { 20, -16 }, { 0, -22 } },
+	{ { -22, 0 }, { 22, 0 } },
+	{ { -16, -20 }, { 16, -20 }, { -16, 20 }, { 16, 20 } },
+}
+Shared.LAYOUTS.hedgecourt = {
+	{ { -22, 0 }, { 22, 0 } },
+	{ { 0, -20, 5 }, { 0, 20, 5 } },
+	{ { -20, -18 }, { 20, 18 } },
+	{ { -24, -20 }, { 24, -20 }, { 0, 22 } },
+}
+Shared.LAYOUTS.pergola = { -- (the Clock Face Walk's)
+	{ { -12, -20 }, { 12, 0 }, { -12, 20 } },
+	{ { 0, -24, 5 }, { 0, 24, 5 } },
+	{ { -12, -12 }, { 12, -12 }, { -12, 12 }, { 12, 12 } },
+	{ { -14, -26 }, { 14, 26 }, { 0, 0, 6 } },
+}
 Shared.ROOM_TIER = { hall = 1, chapel = 2, ossuary = 3, gate = 3, nave = 1, baptistery = 1, choir = 2, scriptorium = 2, cloister = 2, belfry = 3,
 	starhall = 1, orrery = 1, gallery = 1, planetarium = 2, garden = 2, bridge = 3,
-	gearhall = 1, pendulum = 1, workshop = 1, escapement = 2, chime = 2, clockface = 3 }
+	gearhall = 1, pendulum = 1, workshop = 1, escapement = 2, chime = 2, clockface = 3,
+	terrace = 1, topiary = 1, glasshouse = 1, fountain = 2, mourning = 2, hedgecourt = 3, pergola = 3 }
 -- The cathedral's waves (bigger rooms, bigger waves), by tier.
 Shared.FLOORS[2].waves = {
 	{ { chorister = 2, bonehead = 2 }, { bellringer = 1, bonehead = 2 }, { gargoyle = 2, wick = 1 }, { chorister = 1, knight = 1, bonehead = 1 }, { bellringer = 1, chorister = 2 } },
@@ -663,6 +810,12 @@ Shared.FLOORS[4].waves = {
 	{ { cogling = 3 }, { cogling = 2, cuckoo = 1 }, { soldier = 1, cogling = 2 }, { cuckoo = 2, wisp = 1 }, { soldier = 1, cuckoo = 1 } },
 	{ { soldier = 1, cogling = 3 }, { cuckoo = 2, cogling = 2 }, { soldier = 2, cuckoo = 1 }, { cogling = 3, seer = 1 }, { cuckoo = 2, golem = 1 }, { soldier = 1, gargoyle = 2 } },
 	{ { soldier = 2, cuckoo = 2 }, { cogling = 4, soldier = 1 }, { cuckoo = 3, cogling = 2 }, { bulwark = 1, cuckoo = 2, cogling = 1 }, { soldier = 2, golem = 1 }, { seer = 1, soldier = 1, cogling = 2 } },
+}
+-- The garden's (a little bigger than the belfry's), with guests from the floors below.
+Shared.FLOORS[5].waves = {
+	{ { thistle = 3 }, { thistle = 2, mourner = 1 }, { thornback = 1, thistle = 2 }, { mourner = 2, cogling = 1 }, { thistle = 2, cuckoo = 1 } },
+	{ { thornback = 1, thistle = 3 }, { mourner = 2, thistle = 2 }, { thornback = 2, mourner = 1 }, { thistle = 3, seer = 1 }, { mourner = 1, soldier = 1, thistle = 1 }, { thornback = 1, gargoyle = 2 } },
+	{ { thornback = 2, mourner = 2 }, { thistle = 4, thornback = 1 }, { mourner = 3, thistle = 2 }, { bulwark = 1, mourner = 2, thistle = 1 }, { thornback = 2, soldier = 1 }, { golem = 1, thornback = 1, thistle = 2 } },
 }
 Shared.WAVE_POOLS = {
 	{ { bonehead = 3 }, { bonehead = 2, wick = 1 }, { bonehead = 2, knight = 1 }, { wick = 2, knight = 1 }, { bonehead = 1, wick = 2 } },
@@ -737,7 +890,7 @@ end
 -- Saved progress ----------------------------------------------------------------------------------
 -- Souls drop from enemies and are kept for good, except that a wipe (everyone down) loses half of the run's. Spend them at the Soul Forge in the
 -- Entrance to unlock guns; each run the Armory offers a random gun you've unlocked.
-Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60, cogling = 2, cuckoo = 3, soldier = 4, automaton = 80 }
+Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60, cogling = 2, cuckoo = 3, soldier = 4, automaton = 80, thistle = 2, thornback = 4, mourner = 3, heartwood = 100 }
 Shared.DEFAULT_GUNS = { "repeater" }
 Shared.GUN_SHOP = {
 	{ id = "nailer", cost = 30 },
@@ -857,6 +1010,7 @@ Shared.GOLDEN_SOULS = 5
 Shared.COLLECTION = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "keeper",
 	"bulwark", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse",
 	"cogling", "cuckoo", "soldier", "automaton", "cogling_golden", "cuckoo_golden", "soldier_golden",
+	"thistle", "thornback", "mourner", "heartwood", "thistle_golden", "thornback_golden", "mourner_golden",
 	"wisp_golden", "golem_golden", "seer_golden",
 	"bulwark_golden", "chorister_golden", "gargoyle_golden", "bellringer_golden",
 	"bonehead_golden", "wick_golden", "brute_golden", "digger_golden", "banshee_golden", "knight_golden", "keeper_master" }
@@ -906,14 +1060,14 @@ Shared.CRATE_DROPS = { heart = 0.12, blank = 0.06, soul = 0.5 } -- chances, chec
 Shared.DEATH_SOUNDS = {
 	bonehead = "Bone", digger = "Bone", keeper = "Bone",
 	wick = "Fire",
-	brute = "Ghoul",
-	banshee = "Ghost", chorister = "Ghost", bellringer = "Ghost", wisp = "Ghost",
+	brute = "Ghoul", thornback = "Ghoul",
+	banshee = "Ghost", chorister = "Ghost", bellringer = "Ghost", wisp = "Ghost", thistle = "Ghost",
 	knight = "Metal", bulwark = "Metal", cogling = "Metal", cuckoo = "Metal", soldier = "Metal",
-	gargoyle = "Stone", golem = "Stone",
+	gargoyle = "Stone", golem = "Stone", mourner = "Stone",
 	seer = "Magic", eclipse = "Magic",
-	bell = "Bell", automaton = "Bell",
+	bell = "Bell", automaton = "Bell", heartwood = "Bell",
 }
-Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse", "cogling", "cuckoo", "soldier", "automaton" }
+Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse", "cogling", "cuckoo", "soldier", "automaton", "thistle", "thornback", "mourner", "heartwood" }
 
 -- What the chest can hold.
 Shared.CHEST_LOOT = {
@@ -1251,17 +1405,19 @@ function Shared.dailyReward(streak)
 	return Shared.DAILY_BASE + Shared.DAILY_STREAK_BONUS * (math.clamp(streak, 1, Shared.DAILY_STREAK_MAX) - 1)
 end
 
--- Difficulty tiers, picked at the normal portal (the daily is always Normal). Beating the Grand Automaton on a tier unlocks
--- the next one and earns that tier's trophy in the Hall of Souls (saved as "beat_<id>"). hp and count multiply enemy
+-- Difficulty tiers, picked at the normal portal (the daily is always Normal). Beating the top floor's boss on a tier
+-- unlocks the next one and earns that tier's trophy in the Hall of Souls (saved as "beat_<id>": never rename an id, or
+-- the unlocks and trophies players have earned are lost; the Grand Automaton gave them until the garden was added,
+-- and those who have them keep them). hp and count multiply enemy
 -- health and wave sizes, speed the enemy bullets' speed, fire how fast enemies get to their next attack, and souls
 -- the souls they drop.
 Shared.DIFFICULTY = {
 	{ id = "normal", name = "Normal", color = Color3.fromRGB(150, 220, 255), hp = 1, count = 1, speed = 1, fire = 1, souls = 1,
-		desc = "The spire as it was built", trophy = "Beat the Grand Automaton on Normal" },
+		desc = "The spire as it was built", trophy = "Conquer the Spire on Normal" },
 	{ id = "hard", name = "Hard", color = Color3.fromRGB(255, 170, 80), unlock = "beat_normal", hp = 1.35, count = 1.25, speed = 1.15, fire = 1.15, souls = 1.5,
-		desc = "Tougher enemies, more of them, faster bullets. Souls x1.5", trophy = "Beat the Grand Automaton on Hard" },
+		desc = "Tougher enemies, more of them, faster bullets. Souls x1.5", trophy = "Conquer the Spire on Hard" },
 	{ id = "nightmare", name = "Nightmare", color = Color3.fromRGB(255, 70, 90), unlock = "beat_hard", hp = 1.75, count = 1.5, speed = 1.3, fire = 1.3, souls = 2,
-		desc = "Far tougher enemies, many more, much faster bullets. Souls x2", trophy = "Beat the Grand Automaton on Nightmare" },
+		desc = "Far tougher enemies, many more, much faster bullets. Souls x2", trophy = "Conquer the Spire on Nightmare" },
 }
 
 -- Cosmetics: looks only, never power. Most are Game Passes: pass is its number from the Creator Hub (0 = not made yet,
@@ -1387,12 +1543,14 @@ Shared.MUSIC = {
 		{ id = 9046503137, volume = 0.32 }, -- The Hollow Cathedral: "Imminent Closure", organ into driving strings and brass
 		{ id = 1839889717, volume = 0.32 }, -- The Starlit Observatory: "Get Ahead", otherworldly electronica
 		{ id = 9041776401, volume = 0.32 }, -- The Clockwork Belfry: "Pulsating Countdown" (picked by its name: a countdown pulse)
+		{ id = 1839889717, volume = 0.32 }, -- The Dawnlit Garden: TEMPORARY, the Observatory's "Get Ahead" until it has a track of its own
 	},
 	bosses = {
 		keeper = { id = 9045953483, volume = 0.38 }, -- "Last Man Standing": huge trailer orchestra and choir
 		bell = { id = 9042559426, volume = 0.38 }, -- "Destiny War": menacing horns and big percussion
 		eclipse = { id = 9043171470, volume = 0.38 }, -- "Edge Of Extinction": pulsing synths into orchestra and choir
 		automaton = { id = 9040111018, volume = 0.38 }, -- "Large Scale Maneuvers": an imposing, martial drum theme
+		heartwood = { id = 9045953483, volume = 0.38 }, -- TEMPORARY: the Keeper's "Last Man Standing" until it has a track of its own
 	},
 }
 

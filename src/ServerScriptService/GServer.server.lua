@@ -346,6 +346,68 @@ local LOOKS = {
 		{ "Cylinder", Vector3.new(0.6, 5, 5), Vector3.new(0, 4.6, -0.8), Color3.fromRGB(240, 230, 200), "SmoothPlastic" },
 		{ "Block", Vector3.new(0.3, 0.3, 2), Vector3.new(0, 4.6, -1.3), Color3.fromRGB(40, 30, 20), "Metal" },
 	},
+	-- The garden's, until their finished models are in. Thistle: a white seed puff on two stalk legs, its green seed
+	-- head showing at the front.
+	thistle = {
+		{ "Ball", Vector3.new(2.8, 2.8, 2.8), Vector3.new(0, 1, 0), Color3.fromRGB(248, 248, 238), "Fabric" },
+		{ "Ball", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1, -0.95), Color3.fromRGB(150, 180, 105), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.3, 2.4, 0.3), Vector3.new(-0.5, -1.2, 0), Color3.fromRGB(110, 150, 80), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.3, 2.4, 0.3), Vector3.new(0.5, -1.2, 0), Color3.fromRGB(110, 150, 80), "SmoothPlastic" },
+	},
+	-- Thornback: a dark bramble ball with pale thorns bristling on top, a mossy snout and amber eyes at the front, on
+	-- four stubby legs.
+	thornback = {
+		{ "Ball", Vector3.new(4.2, 3.6, 4.2), Vector3.new(0, 0.2, 0), Color3.fromRGB(92, 78, 52), "Grass" },
+		{ "Ball", Vector3.new(1.8, 1.4, 1.6), Vector3.new(0, -0.2, -1.9), Color3.fromRGB(110, 150, 80), "Grass" },
+		{ "Block", Vector3.new(0.4, 0.3, 0.2), Vector3.new(-0.55, 0.6, -2.05), Color3.fromRGB(255, 190, 70), "Neon" },
+		{ "Block", Vector3.new(0.4, 0.3, 0.2), Vector3.new(0.55, 0.6, -2.05), Color3.fromRGB(255, 190, 70), "Neon" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(-0.9, 2.1, 0.3), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(0.9, 2.1, -0.3), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(0, 2.2, 1.1), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(0.2, 2.2, -0.8), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(-1.2, -1.8, -1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(1.2, -1.8, -1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(-1.2, -1.8, 1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(1.2, -1.8, 1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+	},
+	-- Mourner: a veiled stone statue, its hands over its face at the front, two tears of light below them.
+	mourner = {
+		{ "Block", Vector3.new(2.4, 3.2, 2), Vector3.new(0, -0.9, 0), Color3.fromRGB(196, 198, 200), "Limestone" },
+		{ "Ball", Vector3.new(2, 2, 2), Vector3.new(0, 1.4, 0), Color3.fromRGB(228, 228, 232), "Fabric" },
+		{ "Block", Vector3.new(1.3, 0.7, 0.5), Vector3.new(0, 1.4, -0.95), Color3.fromRGB(180, 182, 186), "Limestone" },
+		{ "Ball", Vector3.new(0.35, 0.35, 0.35), Vector3.new(-0.35, 0.8, -1.05), Color3.fromRGB(175, 220, 255), "Neon", "Tears" },
+		{ "Ball", Vector3.new(0.35, 0.35, 0.35), Vector3.new(0.35, 0.8, -1.05), Color3.fromRGB(175, 220, 255), "Neon", "Tears" },
+	},
+	-- The Heartwood: a white trunk with faint violet eyes in its bark, a ring of blossom round it (kept within its
+	-- own radius, so it never hides a player), and at the top of the trunk a violet heart shut in by four bark
+	-- shutters. When the heart opens they swing out (see openHeart in Server/Enemies) and the heart shows to the sky.
+	heartwood = {
+		{ "Block", Vector3.new(13, 0.6, 1.4), Vector3.new(0, -2.7, 0), Color3.fromRGB(205, 196, 176), "Wood" },
+		{ "Block", Vector3.new(1.4, 0.6, 13), Vector3.new(0, -2.7, 0), Color3.fromRGB(205, 196, 176), "Wood" },
+		{ "Block", Vector3.new(4.6, 7, 4.6), Vector3.new(0, -0.5, 0), Color3.fromRGB(232, 228, 214), "Wood", "Trunk" },
+		{ "Block", Vector3.new(0.7, 0.35, 0.2), Vector3.new(-0.9, 1.2, -2.35), Color3.fromRGB(200, 150, 255), "Neon", "Eyes" },
+		{ "Block", Vector3.new(0.7, 0.35, 0.2), Vector3.new(0.9, 1.2, -2.35), Color3.fromRGB(200, 150, 255), "Neon", "Eyes" },
+		{ "Ball", Vector3.new(2.4, 2.4, 2.4), Vector3.new(0, 3.6, 0), Color3.fromRGB(200, 120, 255), "Neon", "Heart" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(-1.15, 4.3, -1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterFront" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(-1.15, 4.3, 1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterRight" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(1.15, 4.3, 1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterBack" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(1.15, 4.3, -1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterLeft" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(0, 3, -5.2), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(3.7, 3, -3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(5.2, 3, 0), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(3.7, 3, 3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(0, 3, 5.2), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(-3.7, 3, 3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(-5.2, 3, 0), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(-3.7, 3, -3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+	},
+}
+
+-- The pieces of a finished model that glow, by their name (an imported mesh can be named "<model>_<piece>"): they're
+-- turned to Neon in this colour, and those with a light get a soft one. (The export bakes colour only.)
+local GLOW_PIECES = {
+	heartwood = { Heart = { Color3.fromRGB(200, 120, 255), 14 }, Eyes = { Color3.fromRGB(165, 125, 215) } }, -- (the eyes faint)
+	mourner = { Tears = { Color3.fromRGB(175, 220, 255), 6 } },
 }
 
 -- Finished models (AI-generated meshes) live in ServerStorage.EnemyModels, one per kind, each with an
@@ -362,6 +424,27 @@ local function addGlow(kind, core)
 	end
 end
 
+-- Lights up a finished model's glowing pieces (GLOW_PIECES). A model without them is left as it is.
+local function glowPieces(kind, model)
+	local pieces = GLOW_PIECES[kind]
+	if not pieces then return end
+	for _, p in ipairs(model:GetDescendants()) do
+		local glow = p:IsA("BasePart") and (pieces[p.Name] or pieces[string.match(p.Name, "_(%w+)$") or ""])
+		if glow then
+			p.Material = Enum.Material.Neon
+			p.Color = glow[1]
+			if glow[2] and not p:FindFirstChildOfClass("PointLight") then
+				local light = Instance.new("PointLight")
+				light.Color = glow[1]
+				light.Range = glow[2]
+				light.Brightness = 1.2
+				light.Shadows = true -- (so a heart shut behind its bark doesn't shine through it)
+				light.Parent = p
+			end
+		end
+	end
+end
+
 -- Builds a look as a model at cf, with an invisible "Core" part as its middle.
 local function makeLook(kind, cf)
 	local template = finishedModels and finishedModels:FindFirstChild(kind)
@@ -369,6 +452,7 @@ local function makeLook(kind, cf)
 		local model = template:Clone()
 		model:PivotTo(cf)
 		addGlow(kind, model.Core)
+		glowPieces(kind, model)
 		return model
 	end
 	local model = Instance.new("Model")
@@ -385,6 +469,7 @@ local function makeLook(kind, cf)
 	model.PrimaryPart = core
 	for _, l in ipairs(LOOKS[kind]) do
 		local p = Instance.new("Part")
+		if l[6] then p.Name = l[6] end -- (a named piece: one the game moves or lights, such as the Heartwood's shutters)
 		p.Shape = Enum.PartType[l[1]]
 		p.Size = l[2]
 		p.CFrame = cf * CFrame.new(l[3])

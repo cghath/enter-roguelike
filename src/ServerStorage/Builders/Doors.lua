@@ -1,5 +1,6 @@
--- Turns every door in Workspace.Dungeon.Solid.Doors into a portcullis: iron bars (brass on the Observatory and the Belfry) and a
--- thin red glow behind them, welded to the door. The door part itself turns invisible (ClosedT 1, used by GServer's
+-- Turns every door in Workspace.Dungeon.Solid.Doors into a portcullis: iron bars (brass on the Observatory and the Belfry,
+-- verdigris on the Dawnlit Garden) and a thin red glow behind them, welded to the door. The door part itself turns
+-- invisible (ClosedT 1, used by GServer's
 -- moveDoor) but is still what stops players and bullets; the bars and glow are only for show.
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). Run it again after any
 -- floor builder, since those make their floor's doors afresh. It first deletes the bars it made before.
@@ -8,6 +9,7 @@ local B = {}
 local M = Enum.Material
 local IRON = Color3.fromRGB(98, 92, 106)
 local BRASS = Color3.fromRGB(176, 132, 68)
+local VERDIGRIS = Color3.fromRGB(112, 158, 136) -- (the garden's old green bronze)
 local GLOW = Color3.fromRGB(200, 30, 50)
 
 local function bar(door, name, size, offset, color, material)
@@ -29,7 +31,8 @@ local function bar(door, name, size, offset, color, material)
 end
 
 function B.build()
-	local Shared = require(game:GetService("ReplicatedStorage"):WaitForChild("GShared"))
+	-- (Read afresh each time, as the floor builders do: a required copy can be one from before the floors last changed.)
+	local Shared = assert(loadstring(game:GetService("ReplicatedStorage").GShared.Source), "GShared doesn't compile")()
 	local doors = workspace:WaitForChild("Dungeon"):WaitForChild("Solid"):WaitForChild("Doors")
 	local count = 0
 	for _, door in ipairs(doors:GetChildren()) do
@@ -38,7 +41,7 @@ function B.build()
 				if c:GetAttribute("Portcullis") then c:Destroy() end
 			end
 			local floor = Shared.floorAt(door.Position)
-			local metal = floor >= 3 and BRASS or IRON
+			local metal = Shared.FLOORS[floor].daylight and VERDIGRIS or floor >= 3 and BRASS or IRON
 			-- The door's long side runs along its own X or Z.
 			local alongX = door.Size.X >= door.Size.Z
 			local width, height = alongX and door.Size.X or door.Size.Z, door.Size.Y

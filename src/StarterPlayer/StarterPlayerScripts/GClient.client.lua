@@ -3020,20 +3020,22 @@ local function animate(model, kind, dt, now, opts)
 			y, roll = 0, 0
 			pitch = s.kick * math.rad(2) + s.squash * math.rad(3)
 		elseif kind == "warden" then
-			-- The Hedgewarden's Arm (both arms and the shears, role rightArm): drawn back and shaking through a lunge's
-			-- warning, thrust out ahead through the lunge, snapped as the shears fire, and down in the ground, the
-			-- body bowed over them, while it's stuck (GuardDown).
+			-- The Hedgewarden's Arm (both arms and the shears, role rightArm) rests with the shears held level ahead:
+			-- a positive angle lifts the tips, a negative one dips them (as does a negative body pitch, a lean forward).
+			-- Raised back and shaking through a lunge's warning, thrust out level (4 degrees down, with the lean)
+			-- through the lunge, clacked as the shears fire, and tips in the ground, the body bowed over them, while
+			-- it's stuck (GuardDown: 46 degrees down in all, the joint 6.4 up and the tips 9.2 out).
 			if now < (s.windupUntil or 0) then
-				arms.rightArm = -math.rad(45) + math.sin(now * 50) * math.rad(4)
+				arms.rightArm = math.rad(35) + math.sin(now * 50) * math.rad(4)
 				pitch = math.rad(8)
 			elseif s.speed > 25 then
-				arms.rightArm = math.rad(75)
+				arms.rightArm = math.rad(10)
 				pitch = -math.rad(14)
 			elseif model:GetAttribute("GuardDown") then
-				arms.rightArm = math.rad(60)
+				arms.rightArm = -math.rad(34)
 				pitch = -math.rad(12)
 			end
-			arms.rightArm += s.kick * math.rad(35)
+			arms.rightArm += s.kick * math.rad(13)
 		end
 		local flap = 0
 		if kind == "gargoyle" and not stone then

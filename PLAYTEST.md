@@ -106,7 +106,17 @@ These were seen working in Studio. What's left needs a real phone or a second pl
 ## Floor 5, The Dawnlit Garden (branch `floor-5-dawnlit-garden`), added 2026-11-10
 
 Floor 5 was played in Studio by one tester at about 10 frames a second, with plain shapes standing in for the models.
-Everything below is what that couldn't cover. Use the DEV button's FLOOR 5 in Studio, or play up to it.
+The real models were imported afterwards (2026-11-10) and only checked briefly: they appear, stand on the ground and
+fight without errors. Everything below is what that couldn't cover. Use the DEV button's FLOOR 5 in Studio, or play
+up to it.
+
+- [ ] **How the new creatures move.** Nobody has watched them closely with the real models: the Hedgewarden's
+  shears in its lunge and when it's stuck, the Thistle and Thornback walking, the Heartwood's bark shutters swinging
+  open at a third of its health. Say anything that looks wrong.
+- [ ] **The Heartwood's blossom.** Its pink canopy is wide. When you stand near the trunk, can you still see
+  yourself and the bullets?
+- [ ] **The four new guns in your hand.** Do they sit right in the hand and point the way you aim? Does the
+  Whirligig's rotor spin in the right place?
 
 ### First, by yourself on PC (about 20 minutes)
 

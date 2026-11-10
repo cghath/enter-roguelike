@@ -1,8 +1,11 @@
 # Floor 5 art notes
 
 What Clay built for floor 5, what the user has to import, and what Mason needs to know to use each model. Kept by
-the Manager from Clay's reports, 2026-11-10. Nothing here is imported into Studio yet: until the user imports it,
-the game uses plain-part stand-ins.
+the Manager from Clay's reports, 2026-11-10.
+
+**Imported and filed on 2026-11-10** (the four model files; the five mosaic pictures are not uploaded yet). See
+"Where everything was filed in Studio" at the bottom. The filed models live only in the Studio place, like floor
+4's: saving the place (Ctrl+S) keeps them.
 
 ## Files to import (Studio: Import 3D)
 
@@ -33,8 +36,8 @@ helm, lantern and shears are at the front, clear from above; the Heartwood's ope
 
 ## Creatures: pieces and how to use them
 
-All models stand at ground level and face −Z in Roblox. Exports come in 10 times too big, so `LookSize` and
-`LookOffset` set the real size, as for floor 4. The export bakes colour only: to make a piece glow, give it Neon
+All models stand at ground level and face −Z in Roblox. They imported at their real size (only the bullets come in
+10 times too big, with `LookSize` and `LookOffset` setting the real size). The export bakes colour only: to make a piece glow, give it Neon
 material or a light (Lantern, Heart, Eyes, Tears).
 
 | Model | Triangles | Pieces |
@@ -102,3 +105,23 @@ Everything is under budget. Every piece stands on the ground with its front faci
 - **Sundial:** already turned for the game's camera; the gnomon points north (−Z), toward the Crown.
 - **Not made** (they weren't on the art list): the chalk words under the tool wall, "FOR NEXT SPRING" in the Seed
   Vault, and the words on the top step. Those are drawn by the game as text.
+
+## Where everything was filed in Studio (2026-11-10)
+
+Done by the Manager from the four imported "Scene" models, which were then removed from Workspace.
+
+| What | Where | How |
+|---|---|---|
+| Creatures | `ServerStorage.EnemyModels`: `thistle`, `thornback`, `mourner`, `warden`, `heartwood` | Rigged like floor 4's: an invisible 1-stud `Core` (the PrimaryPart) 3 studs above the feet; a Weld `Anim` from Core to the main piece (`Body`, or `Trunk` for the Heartwood); each jointed piece on a Weld `Limb` from the main piece, at its joint, with a `Role`; still pieces (Lantern, Tears, Canopy, Heart, Eyes) on a Weld `Fixed`. Numbers from `art/export/garden_creatures_rig.txt`. Every piece sat within 0.001 studs of where that file says. |
+| Roles | | Hedgewarden: Head `head`, Arm `rightArm`, LeftLeg `rightLeg`, RightLeg `leftLeg` (floor 4's left-right swap). Thistle and Thornback: FrontLeftLeg and BackRightLeg `rightLeg`, FrontRightLeg and BackLeftLeg `leftLeg`; Puff or Head `head`. Mourner: Head `head`. Heartwood: four shutters `shutter`. |
+| Sleeping Mourner | `ServerStorage.GardenKit.MournerAsleep` (Statue and Plinth) | Kept for later (a statue); the game greys the awake model while it sleeps and doesn't use this yet. |
+| Guns | `ReplicatedStorage.GunModels`: `changeling`, `hummingbird`, `whirligig`, `graft`, `whirligig_rotor` | One anchored mesh each, with `Grip` as listed above and `Length` 2.5, 2.6, 2.1 and 2.5. The rotor has no attribute: the code's own rotor point is used. |
+| Bullets | `ReplicatedStorage.BulletModels`: `whirligig`, `whirligig_whirl`, `changeling`, `hummingbird`, `graft`, `graft_mark` | A model per bullet, a mesh per layer named `body`, `detail`, `core`, `glow` or `aura`, with `LookSize` and `LookOffset` from `floor5_layers.txt`. The file was imported twice; one copy was used and both removed. |
+| Room pieces and props | `ServerStorage.GardenKit` (a folder of 26 meshes, `Kit_<piece>` and `Prop_<piece>`) | `Garden.lua` places the twelve props it knows; `Secrets.lua` uses the two flowerbeds. **The twelve `Kit_` room pieces (hedge blocks, balustrade, flagstone, rose bush, pergola arch and beam, glasshouse panel, lantern post, root tangle) are filed but nothing places them yet**: the walls and hedges are still plain parts. |
+| Hedge cover | `ServerStorage.PillarTemplate5` | An invisible solid `Pillar` 4 x 8 x 4 with the `Kit_HedgePillar` mesh as its look. No `GardenStandIn` attribute, so `Garden.lua` keeps it. |
+
+After filing, `Garden`, `Doors` and `Atmosphere` were re-run (3,611 parts in the rooms and walks, 102 doors).
+
+**Texture warnings.** For some minutes after an import the output shows "No asset content representation found"
+for the new texture ids. The textures still draw (the hedge pillars' roses showed in play). It is Roblox still
+preparing the new uploads, and it most likely explains the same warning seen once before (backlog item 24).

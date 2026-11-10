@@ -137,7 +137,12 @@ The agent's report answers every line with one of: **done, and how I checked** /
   - Models are made by script (`art/blender/*.py`), so they can be rebuilt and adjusted later.
   - `.blend` working files are not committed.
 - **Lessons learned:**
-  - Exports come out 10 times too big; the model's `LookSize` and `LookOffset` attributes in Studio set its real size.
+  - Bullet exports come out 10 times too big; each layer's `LookSize` and `LookOffset` attributes in Studio set its
+    real size. Creatures, guns, room pieces and props import at their real size (seen on floor 5's import,
+    2026-11-10): no rescaling.
+  - After exporting a creature, save the `ROBLOX piece` lines `export_pieces.py` prints (sizes, middles, joints,
+    roles) to a text file beside the export. The Manager needs them to rig the model in Studio; floor 5's are in
+    `art/export/garden_creatures_rig.txt`.
   - Blender's own outline tool makes long spikes on sharp letter corners. Use the custom outline in
     `lobby_signs.py` instead.
 

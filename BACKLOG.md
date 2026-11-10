@@ -102,12 +102,18 @@ Not done until the user has: imported the models, played it, and published.
 |---|---|---|---|---|
 | 8 | Judge the new gun sounds | Each gun got its own sound; you haven't said yet whether they feel right | You | Waiting on you |
 | 9 | Soul Forge sign board is still orange, and the Firing Range plaque is dark | They don't match the new sculpted signs on the other buildings | Clay, then Mason | Not started |
+| 19 | The Hedgewarden fight is too long | 161 s to kill with the Pistol shooting only while it's stuck (kneel at 103 s); the design aims for 60 to 90 s. Lower its health again or lengthen the 1.4 s it stays stuck | You judge it first, then Dana and Mason | Open after the fix pass |
+| 20 | "You possessed the Hedgewarden!" never shows | The room-cleared messages take its place | Mason | Open |
+| 21 | Hall of Souls statues for the five floor 5 creatures | Plan step 9, not built; the game notes it once in the output | Clay, then Mason | Not started |
+| 22 | Floor 5 music and gun sounds | The floor and its boss reuse old tracks; the four guns reuse old sounds at new pitches | You (pick tracks), then Mason | Not started |
+| 23 | Small floor 5 leftovers | Grave Lance's model reaches into the Hall of Arms wall; Forge name labels pile up from above; the journal's last page still says "Read again for the next page"; the plan's numbers are out of date | Mason, Dana | Open |
 | 10 | More cosmetics bought with souls | Noted in the 2026-11-03 audit as wanted content, not a fix | Dana (plan first) | Idea |
 
 ## 4. Housekeeping
 
 | # | What | Why it matters | Who | Status |
 |---|---|---|---|---|
+| 24 | Find what asset 73359105122587 is | A new warning, "No asset content representation found", three times in the last floor 5 playtest only | Piper | Not started |
 | 11 | Find what asset 203785492 is | A "wrong type" warning prints three times on every start; harmless so far, but unidentified | Piper | Not started |
 | 12 | The last player to leave a run server is sent home twice | Found in the 2026-11-09 audit; no effect a player can see | Mason, when next in that code | Low |
 | 13 | Commit the team files | `TEAM.md`, `BACKLOG.md`, `PLAYTEST.md` and `.claude/agents/` aren't in git yet | Reed, on your yes | Waiting on you |

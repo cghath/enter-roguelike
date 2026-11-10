@@ -198,3 +198,81 @@ The agent's report answers every line with one of: **done, and how I checked** /
   - The user tests on the published game. Restarting a test doesn't pick up a change: it must be published first.
   - GitHub doesn't update the game. Pushed and published are two different things.
   - The `.blend` files in `art/renders/` stay untracked on purpose.
+
+---
+
+## Lessons from the first day (2026-11-10): everyone reads this
+
+The team's first day built the new-player fixes and floor 5. These are the things that went wrong or cost time, so
+they don't happen twice. Read your own name and "Everyone".
+
+**Everyone**
+- Rojo is usually live: a saved file reaches Studio at once. A file that doesn't compile, even for a minute, can
+  break someone else's playtest. Save only code that compiles.
+- Numbers in a plan drift once testing starts. If you change a number the plan gives, say so in your report, so the
+  Manager can note what was built against what was planned.
+- Say plainly what you ran and what you only read. Every report today did, and it's why the Manager could trust
+  them.
+
+**Mason**
+- Never run `python tools/check.py --accept` unless the job says to: it rewrites the type checker's list of known
+  false alarms. If you do it by mistake, restore `tools/typecheck-baseline.txt` with git and say so.
+- A trailing comment once swallowed the end of a table line in the player's screen script, and Studio had a broken
+  screen for a minute. Run the check before every save of that file, not just at the end.
+- One job should be two or three steps of a plan at most. Bigger jobs ran out of room.
+- A boss's or enemy's attack is only fair if the player can see it coming. The first Hedgewarden drew its warning
+  line a third as wide as what the lunge hit, and its follow-up thorns had no warning at all. For every attack,
+  write down its tell, and make the drawn warning match the real hit.
+
+**Quinn**
+- You can't run git, so the Manager gives you a diff file. When others are still editing, review the diff and treat
+  the working files as moving: quote the code you mean, not just a line number.
+- The questions that found real problems today: "what did this change for code that used to be only for bosses?",
+  "what does a shot already in the air do after the player changes something?", and "what happens on a server still
+  running the old version?".
+
+**Piper**
+- Studio stops drawing frames when the PC's display switches off, and the player's screen script then stops
+  updating. Count RenderStepped for three seconds before every test; if it's 0, stop and say so.
+- Studio ran at about 10 frames a second all day, so it can't compare performance between floors. Say so when
+  asked for frame rates.
+- Dev tools are fired from the player's screen: `GRemotes.Dev:FireServer(name, value)`. `god` needs `true` to turn
+  on. Aiming with the mouse through the tools is unreliable: fire through the Shoot remote, aimed at the target.
+- The Studio tester's save is not a new player's and owns few guns. Set the player's attributes from the Server to
+  stand in for another kind of player, and put them back. A gun the save doesn't own can't be tried in the Firing
+  Range.
+- Moving the character with a server teleport is not how players move. Once it seemed to start a room's fight with
+  nobody inside. If something odd follows a teleport, say it may be the teleport.
+- Before saying a mechanic is broken, check its conditions were met. The Graftvine's leap needs the grafted enemy
+  to be weak, and the first test tried it at 90% health.
+
+**Nico**
+- Working out pixel sizes from the code (camera distance, studs per pixel on a 375-tall phone) found three
+  inscriptions nobody could have read. Keep doing the sums.
+- A hint should say what to do, not what is happening.
+
+**Clay**
+- Blender is at `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`, run headless with
+  `-b --factory-startup -P <script> -- art/renders`. Models go through `export_pieces.py` (or `export_gun.py` for
+  guns) and bundles through `merge_glb.py`, as floor 4's did.
+- Don't edit a shared script another job may be using: copy the helper into your own script and say so.
+- Two Clay jobs ran at once without trouble because each had its own list of files.
+
+**Dana**
+- Checking every number against the code caught a wrong fact in the Manager's brief (a ward clears every bullet,
+  not just nearby ones). Keep doing it.
+- A plan the team can build from names, for every enemy and gun, the existing behaviour it reuses or says "new
+  code". That made the estimates honest.
+
+**Reed**
+- Commit by naming files, never everything at once: artists' working files sit untracked beside the code on
+  purpose.
+- Floor 5's branch was started on top of the new-player branch. Say so every time, because merging the second
+  brings the first with it.
+
+**The Manager**
+- Have the work reviewed and played before fixing, then make one fix pass. The playtest found problems no review
+  did, and the reviews found problems no playtest could.
+- Only one agent in Studio at a time, and the map builders are run by the Manager in Edit mode, never by an agent
+  in a playtest.
+- Commit a checkpoint before the next build step starts, so a diff for review covers only the new work.

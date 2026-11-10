@@ -593,6 +593,9 @@ function DECOR.pergola(f, room) -- the Long Pergola
 		local tile = part(f.decor, "Mosaic", Vector3.new(6, 0.13, 6), CFrame.new(c + Vector3.new(0, 0.12, 0)), grounds[k], M.Slate)
 		local decal = KIT and KIT:FindFirstChild("mosaic_" .. picture, true)
 		if decal and decal:IsA("Decal") then
+			-- (A Top-face decal's top points +Z, south, so seen from the camera in the south it is upside down; half a
+			-- turn of the square tile puts the picture's top north.)
+			tile.CFrame *= CFrame.Angles(0, math.pi, 0)
 			local d = decal:Clone()
 			d.Face = Enum.NormalId.Top
 			d.Parent = tile

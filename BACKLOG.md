@@ -19,7 +19,7 @@ Who: the team member who'd do it (see `TEAM.md`). "You" means the user.
 
 **Where it stands (end of 2026-11-10): built, reviewed, played in Studio by one tester, and committed on the branch
 `floor-5-dawnlit-garden`. Not merged, not pushed, not published. The models were imported and filed in Studio on
-2026-11-10 (see the end of `docs/FLOOR5-ART-NOTES.md`); the five mosaic pictures are not uploaded. It is waiting on
+2026-11-10 (see the end of `docs/FLOOR5-ART-NOTES.md`), and so were the five mosaic pictures. It is waiting on
 the user: play it, decide. The full account is in `docs/REPORT-2026-11-10.md`, and what only people can test is in
 `PLAYTEST.md`.**
 
@@ -110,7 +110,6 @@ Not done until the user has: imported the models, played it, and published.
 | 22 | Floor 5 music and gun sounds | The floor and its boss reuse old tracks; the four guns reuse old sounds at new pitches | You (pick tracks), then Mason | Not started |
 | 23 | Small floor 5 leftovers | Grave Lance's model reaches into the Hall of Arms wall; Forge name labels pile up from above; the journal's last page still says "Read again for the next page"; the plan's numbers are out of date | Mason, Dana | Open |
 | 25 | Use the twelve Blender room pieces on floor 5 | Hedge blocks, balustrade, pergola arch and the rest are imported (`ServerStorage.GardenKit`, `Kit_...`) but the map builder still draws walls and hedges as plain parts | Mason (`Garden.lua`), then the Manager re-runs the builder | Not started |
-| 26 | Upload the five Long Pergola mosaic pictures | The pergola draws its mosaics in plain tiles until `GardenKit` holds Decals named `mosaic_skull`, `mosaic_bell`, `mosaic_moon`, `mosaic_clock`, `mosaic_tree` | The Manager, on your yes (or you, in Studio) | Waiting on you |
 | 27 | The Heartwood's blossom ring may hide players near the trunk | The real canopy is about 23 studs across, well past the boss's 7-stud radius; the stand-in was kept inside it | You judge it in play, then Mason or Clay | Not checked |
 | 10 | More cosmetics bought with souls | Noted in the 2026-11-03 audit as wanted content, not a fix | Dana (plan first) | Idea |
 

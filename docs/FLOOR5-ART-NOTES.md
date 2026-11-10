@@ -3,7 +3,7 @@
 What Clay built for floor 5, what the user has to import, and what Mason needs to know to use each model. Kept by
 the Manager from Clay's reports, 2026-11-10.
 
-**Imported and filed on 2026-11-10** (the four model files; the five mosaic pictures are not uploaded yet). See
+**Imported and filed on 2026-11-10** (the four model files, and the five mosaic pictures on the user's yes). See
 "Where everything was filed in Studio" at the bottom. The filed models live only in the Studio place, like floor
 4's: saving the place (Ctrl+S) keeps them.
 
@@ -118,6 +118,7 @@ Done by the Manager from the four imported "Scene" models, which were then remov
 | Guns | `ReplicatedStorage.GunModels`: `changeling`, `hummingbird`, `whirligig`, `graft`, `whirligig_rotor` | One anchored mesh each, with `Grip` as listed above and `Length` 2.5, 2.6, 2.1 and 2.5. The rotor has no attribute: the code's own rotor point is used. |
 | Bullets | `ReplicatedStorage.BulletModels`: `whirligig`, `whirligig_whirl`, `changeling`, `hummingbird`, `graft`, `graft_mark` | A model per bullet, a mesh per layer named `body`, `detail`, `core`, `glow` or `aura`, with `LookSize` and `LookOffset` from `floor5_layers.txt`. The file was imported twice; one copy was used and both removed. |
 | Room pieces and props | `ServerStorage.GardenKit` (a folder of 26 meshes, `Kit_<piece>` and `Prop_<piece>`) | `Garden.lua` places the twelve props it knows; `Secrets.lua` uses the two flowerbeds. **The twelve `Kit_` room pieces (hedge blocks, balustrade, flagstone, rose bush, pergola arch and beam, glasshouse panel, lantern post, root tangle) are filed but nothing places them yet**: the walls and hedges are still plain parts. |
+| Mosaic pictures | `ServerStorage.GardenKit`: Decals `mosaic_skull` (71800643276398), `mosaic_bell` (137028629426653), `mosaic_moon` (123322383547269), `mosaic_clock` (96327846178571), `mosaic_tree` (123387657337536) | Uploaded through Studio to the user's account. `Garden.lua` lays each on its tile in the Long Pergola, turned so its top points north for the camera. The first upload try may have left a spare copy of some of them in the account's images: harmless. |
 | Hedge cover | `ServerStorage.PillarTemplate5` | An invisible solid `Pillar` 4 x 8 x 4 with the `Kit_HedgePillar` mesh as its look. No `GardenStandIn` attribute, so `Garden.lua` keeps it. |
 
 After filing, `Garden`, `Doors` and `Atmosphere` were re-run (3,611 parts in the rooms and walks, 102 doors).

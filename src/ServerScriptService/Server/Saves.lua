@@ -33,7 +33,7 @@ local function withRetries(f)
 	return false, result
 end
 local profiles = {} -- player -> { souls, guns = {id = true}, seen = {key = true}, found = {id = true} (higher floors' guns
--- they've come across, now for sale), start (starting gun), loaded, dirty }
+-- they've come across, now for sale), tips = {id = true} (Shared.TIPS seen), start (starting gun), loaded, dirty }
 local runSouls = {} -- player -> souls picked up this run
 
 local function listOf(set)
@@ -52,6 +52,7 @@ local function syncProfile(player)
 	player:SetAttribute("Collected", table.concat(listOf(p.seen), ","))
 	player:SetAttribute("StartGun", p.start or "pistol")
 	player:SetAttribute("Found", table.concat(listOf(p.found), ","))
+	player:SetAttribute("Tips", table.concat(listOf(p.tips), ","))
 	-- A streak only counts if the last daily was beaten today or yesterday.
 	local today = Shared.today()
 	player:SetAttribute("DailyStreak", (p.dailyDay or 0) >= today - 1 and (p.streak or 0) or 0)
@@ -72,7 +73,7 @@ function shop.cleanPrefs(t)
 		assist = t.assist ~= false, shake = math.clamp(math.floor(tonumber(t.shake) or 2), 0, 2) }
 end
 local function loadProfile(player)
-	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, loaded = false, dirty = false }
+	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, tips = {}, tipAt = 0, loaded = false, dirty = false }
 	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
 	profiles[player] = p
 	if saveStore then
@@ -127,6 +128,7 @@ local function loadProfile(player)
 					local c = Shared.COSMETIC_BY_ID[id]
 					if c and c.souls then p.skins[id] = true end
 				end
+				p.tips = Shared.cleanTips(data.tips)
 				p.prefs = shop.cleanPrefs(data.prefs)
 				p.saved = Shared.cleanCheckpoint(data.saved)
 			end
@@ -171,7 +173,7 @@ function G.saveProfile(player, final)
 			p.dirty = false
 			local release = p.final
 			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
-				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), prefs = p.prefs, saved = p.saved }
+				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)

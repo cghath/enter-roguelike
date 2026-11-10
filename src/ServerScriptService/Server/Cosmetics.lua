@@ -112,6 +112,18 @@ remote("Prefs").OnServerEvent:Connect(function(player, t)
 	p.dirty = true
 	player:SetAttribute("Prefs", game:GetService("HttpService"):JSONEncode(clean))
 end)
+-- A tutorial tip has shown on the player's screen: kept so it never shows again. Only Shared.TIPS ids, each once,
+-- and one a second at most.
+remote("TipSeen").OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	if not p or type(id) ~= "string" or not Shared.TIPS[id] or p.tips[id] then return end
+	local now = os.clock()
+	if now - p.tipAt < 1 then return end
+	p.tipAt = now
+	p.tips[id] = true
+	p.dirty = true
+	syncProfile(player)
+end)
 -- Equip one you own (or nil to take it off), or ("buy", id) a gun skin that costs souls.
 shop.remote.OnServerEvent:Connect(function(player, slot, id)
 	local p = profiles[player]

@@ -809,6 +809,35 @@ function Shared.canStartWith(id)
 	end
 	return false
 end
+-- What the cheapest gun the Forge sells from the start costs (the higher floors' guns are only for sale once found).
+function Shared.cheapestGun()
+	local cheapest = math.huge
+	for _, item in ipairs(Shared.GUN_SHOP) do
+		local a = Shared.ATTACKS[item.id]
+		if a and not a.floor then cheapest = math.min(cheapest, item.cost) end
+	end
+	return cheapest
+end
+
+-- Tutorial tips each player sees once for good (the profile keeps the ones they've seen, as tips; their screen
+-- tells the server through the TipSeen remote). Only these ids are kept. (forge: they've stood at the Soul Forge
+-- while the lobby's gold line led there, so the returning player's guide is done.)
+Shared.TIPS = { roll = true, ward = true, forge = true }
+-- The saved list of seen tips as a set: known ids only (an old save without one is an empty set).
+function Shared.cleanTips(list)
+	local set = {}
+	if type(list) ~= "table" then return set end
+	for k = 1, math.min(#list, 32) do
+		local id = list[k]
+		if type(id) == "string" and Shared.TIPS[id] then set[id] = true end
+	end
+	return set
+end
+-- True if this Bestiary list ("bonehead,keeper,...") shows the first floor's boss has been beaten (a boss's entry
+-- only comes from beating it: bosses can't be possessed).
+function Shared.beatFirstBoss(collected)
+	return string.find("," .. (collected or "") .. ",", "," .. Shared.FLOORS[1].boss .. ",", 1, true) ~= nil
+end
 -- A gun's numbers for the bestiary's bars: damage a trigger pull, trigger pulls a second, range in studs, and
 -- its clip (nil: it never reloads).
 function Shared.gunStats(id)
@@ -1267,7 +1296,7 @@ Shared.TRAILS = {
 		burst = 75802806405087, line = 0.35, drops = { rate = 10, size = 1.8 },
 		strands = { { r = 1.4, roll = 40, w = 0.24 }, { r = 1.4, roll = 40, w = 0.24, phase = math.pi * 2 / 3 }, { r = 1.4, roll = 40, w = 0.24, phase = math.pi * 4 / 3 } },
 		core = Color3.fromRGB(255, 250, 225), glow = Color3.fromRGB(255, 195, 50), tail = Color3.fromRGB(190, 110, 10) },
-	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Beat the Keeper unscathed", desc = "Speed lines, and a shockwave on every hit",
+	{ id = "untouchable", name = "Untouchable", earn = "keeper_master", how = "Beat the Keeper without a hit", desc = "Speed lines, and a shockwave on every hit",
 		burst = 103503514883913, line = 0.5, drops = { rate = 10, size = 2 },
 		strands = { { r = 1, w = 0.18, life = 0.22 }, { r = 1, w = 0.18, life = 0.22, phase = math.pi } },
 		core = Color3.fromRGB(255, 255, 255), glow = Color3.fromRGB(200, 230, 255), tail = Color3.fromRGB(110, 150, 255) },

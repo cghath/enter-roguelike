@@ -301,9 +301,13 @@ make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = 
 hud.blanks = text(gui, { Position = UDim2.new(0, 22, 0, 100), Size = UDim2.new(0, 300, 0, 22), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(150, 210, 255), TextStrokeTransparency = 0.3 })
 hud.gun = text(gui, { Position = UDim2.new(0, 22, 0, 126), Size = UDim2.new(0, 360, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(255, 230, 120), TextStrokeTransparency = 0.3 })
 hud.souls = text(gui, { Position = UDim2.new(0, 22, 0, 150), Size = UDim2.new(0, 300, 0, 20), Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(120, 255, 220), TextStrokeTransparency = 0.3 })
--- Shown during a fight while you haven't been hit yet (still unscathed). (In a run, the gun belt's strip sits under
--- your gun and these move down below it.)
-hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 220), Size = UDim2.new(0, 300, 0, 20), Text = "◆ NO HITS YET: UNSCATHED", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
+-- Shown during a fight while you haven't been hit yet, and for a moment in grey when a hit loses the bonus
+-- (hud.noHitLost: until when). (In a run, the gun belt's strip sits under your gun and these move down below it.)
+hud.flawless = text(gui, { Position = UDim2.new(0, 22, 0, 220), Size = UDim2.new(0, 300, 0, 20), Text = "◆ No hits = +1 max heart", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, TextStrokeTransparency = 0.3, Visible = false })
+hud.noHitLost = 0
+-- A tutorial tip that's just been shown makes its button glow (phones) or the wards line (otherwise) until it's
+-- next pressed (see Roll and ward tips).
+hud.glow = { roll = false, ward = false }
 -- The upgrade cards you've picked this run.
 hud.cardList = text(gui, { Position = UDim2.new(0, 22, 0, 246), Size = UDim2.new(0, 330, 0, 80), TextScaled = false, TextSize = 15, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(205, 175, 255), TextStrokeTransparency = 0.4 })
 
@@ -422,16 +426,69 @@ function hud.loadingScreen(words)
 	label.Parent = back
 	pcall(function() game:GetService("TeleportService"):SetTeleportGui(screen) end)
 end
-function hud.showToast(words, color, seconds)
+-- tutorial: a tutorial tip (true, or a function called just as its turn comes: it returns true if the tip's moment
+-- is still on, or else the tip is skipped), or "must" for a message that must be read (see hud.mustToast). Nothing
+-- ordinary replaces either while it's up (hud.held says which is up): tutorial tips wait their turn, must-show ones
+-- wait behind a must-show one, and an ordinary toast waits in one slot (the newest wins; dropped if it's waited
+-- over 2 s, so it isn't shown late). A must-show toast never waits behind a tutorial tip: it ends it at once.
+hud.held, hud.tutorialQueue, hud.mustQueue, hud.toastWaiting = nil :: any, {}, {}, nil :: any
+function hud.showToast(words, color, seconds, tutorial)
+	local must = tutorial == "must"
+	if hud.held == "must" or (hud.held == "tutorial" and not must) then
+		local entry = { words = words, color = color, seconds = seconds, tutorial = tutorial, at = os.clock() }
+		if must then
+			table.insert(hud.mustQueue, entry)
+		elseif tutorial then
+			table.insert(hud.tutorialQueue, entry)
+		else
+			hud.toastWaiting = entry
+		end
+		return
+	end
+	if type(tutorial) == "function" and not tutorial() then
+		hud.nextToast() -- (its moment has passed: skipped, and the next in line has its turn)
+		return
+	end
 	seconds = hud.readTime(seconds, words)
 	hud.toastToken += 1
 	local token = hud.toastToken
 	hud.toast.Text = words
 	hud.toast.TextColor3 = color or GOLD
 	hud.toast.Visible = true
+	hud.held = must and "must" or tutorial and "tutorial" or nil
 	task.delay(seconds or 2, function()
-		if token == hud.toastToken then hud.toast.Visible = false end
+		if token ~= hud.toastToken then return end
+		hud.toast.Visible = false
+		if not tutorial then return end
+		hud.held = nil
+		hud.nextToast()
 	end)
+end
+-- After a tutorial tip or must-show toast: the next waiting one (must-show first), or the ordinary one if it's fresh.
+function hud.nextToast()
+	local nextOne = table.remove(hud.mustQueue, 1) or table.remove(hud.tutorialQueue, 1)
+	if not nextOne then
+		nextOne = hud.toastWaiting
+		hud.toastWaiting = nil
+		if nextOne and os.clock() - nextOne.at > 2 then nextOne = nil end
+	end
+	if nextOne then hud.showToast(nextOne.words, nextOne.color, nextOne.seconds, nextOne.tutorial) end
+end
+-- A message that must be read (what a run kept, why you're going home...): shown at once even over a tutorial tip,
+-- and never replaced or dropped.
+function hud.mustToast(words, color, seconds)
+	hud.showToast(words, color, seconds, "must")
+end
+-- A run's over (or you're off to another server): the waiting tips and toast are dropped, and a tutorial tip on
+-- screen comes down, so none shows in the graveyard or behind a loading screen. (A must-show toast stays.)
+function hud.clearTips()
+	table.clear(hud.tutorialQueue)
+	hud.toastWaiting = nil
+	if hud.held == "tutorial" then
+		hud.held = nil
+		hud.toastToken += 1
+		hud.toast.Visible = false
+	end
 end
 
 -- Controls, bottom left (the body panel sits above this line).
@@ -2167,6 +2224,14 @@ local belt: any = { panelOpen = false } -- your gun belt and the Gun Rack panel 
 function lob.involved()
 	return player:GetAttribute("InRun") == true or lob.watch.on
 end
+-- Whether you're in a run on your own.
+function lob.solo()
+	if player:GetAttribute("InRun") ~= true then return false end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p:GetAttribute("InRun") == true then return false end
+	end
+	return true
+end
 
 FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	if not lob.involved() and not lob.always[kind] then return end
@@ -2316,13 +2381,13 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		burst(a, Color3.fromRGB(150, 110, 75), 6, 0.5)
 		playSound("door", 1.6)
 	elseif kind == "master" then
-		hud.showBanner("UNSCATHED!", GOLD, 2.8, "No hits in the " .. a .. ": +1 max heart")
+		hud.showBanner("NO HITS!", GOLD, 2.8, "Room cleared without a hit: +1 max heart")
 		playSound("victory", 1.4)
 	elseif kind == "masterboss" then
-		hud.showBanner("UNSCATHED!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
+		hud.showBanner("NO HITS!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
 		playSound("victory", 1.4)
 	elseif kind == "masterlost" then
-		hud.showToast("Hit! Not unscathed in this room", Color3.fromRGB(255, 150, 120), 1.6)
+		hud.noHitLost = os.clock() + 1.5 -- (the HUD line goes grey for a moment, see the HUD)
 	elseif kind == "spawnmark" then
 		-- Glowing marks where enemies are about to appear.
 		for _, pos in ipairs(a) do
@@ -2512,7 +2577,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("victory", 0.8)
 	elseif kind == "runover" then
 		cards.close()
-		hud.showBanner("RUN OVER", RED, 5, "Everyone is down. Back to the graveyard...")
+		hud.clearTips()
+		hud.showBanner("RUN OVER", RED, 5, lob.solo() and "You're down. Back to the graveyard..." or "Everyone is down. Back to the graveyard...")
 		playSound("hurt", 0.6)
 	elseif kind == "gunflourish" then
 		local p = Players:GetPlayerByUserId(a)
@@ -2532,11 +2598,12 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "lobby" then
 		cards.close()
 		clearEnemyBullets()
-		hud.showToast("Back in the graveyard", Color3.fromRGB(180, 200, 255), 2.5)
+		hud.clearTips()
+		hud.mustToast("Back in the graveyard", Color3.fromRGB(180, 200, 255), 2.5)
 	elseif kind == "leftrun" then
 		local saved = b > 0 and ("Run saved: continue from floor " .. b .. " at the portal")
 			or c > 0 and ("This run wasn't saved. Your save on floor " .. c .. " is still there") or "This run wasn't saved"
-		hud.showToast(saved .. (a > 0 and ("  ·  Left during a fight: -" .. a .. " souls") or ""), GOLD, 5)
+		hud.mustToast(saved .. (a > 0 and ("  ·  Left during a fight: -" .. a .. " souls") or ""), GOLD, 5)
 		lob.leftUntil = os.clock() + 5
 	elseif kind == "dailydone" then
 		if a > 0 then
@@ -2559,7 +2626,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("hurt", kind == "hurt" and 1.8 or 2.4)
 		shakeUntil = os.clock() + 0.2
 	elseif kind == "down" then
-		if a == player.UserId then
+		-- (Alone, RUN OVER follows at once and says it instead.)
+		if a == player.UserId and not lob.solo() then
 			hud.showBanner("YOU'RE DOWN", RED, 3, "You come back when your team clears the room")
 		end
 		playSound("hurt", 0.8)
@@ -2582,28 +2650,30 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	-- Runs on servers of their own: off to one, waiting there for the rest, coming back, or it didn't work.
 	elseif kind == "partysend" then
 		hud.loadingScreen(a == "daily" and "Into the daily..." or "Down into the crypt...")
+		hud.clearTips()
 		hud.showBanner("THE WAY OPENS", GOLD, 3, "Taking your group down")
 	elseif kind == "partywait" then
 		hud.showBanner("GATHERING YOUR GROUP", GOLD, 4, "The run starts when everyone's here")
 	elseif kind == "partyhome" then
 		hud.loadingScreen("Back to the graveyard...")
-		if os.clock() > lob.leftUntil then hud.showToast("Back up to the lobby in a moment", GOLD, 4) end
+		hud.clearTips()
+		if os.clock() > lob.leftUntil then hud.mustToast("Back up to the lobby in a moment", GOLD, 4) end
 	elseif kind == "watchsend" then
 		hud.loadingScreen("Off to watch their run...")
 		hud.showToast("Off to watch their run", GOLD, 4)
 	elseif kind == "watchfail" then
 		lob.watch.leaving = false
-		hud.showToast("Couldn't get to that run. Try again in a moment", Color3.fromRGB(255, 150, 120), 4)
+		hud.mustToast("Couldn't get to that run. Try again in a moment", Color3.fromRGB(255, 150, 120), 4)
 	elseif kind == "watcharrive" then
 		hud.showBanner("WATCHING THEIR RUN", GOLD, 3.5, "BACK takes you up to the lobby")
 	elseif kind == "partyfail" then
-		hud.showToast("The way down didn't open. Step into the portal again", Color3.fromRGB(255, 150, 120), 4)
+		hud.mustToast("The way down didn't open. Step into the portal again", Color3.fromRGB(255, 150, 120), 4)
 	elseif kind == "tierwin" then
 		-- (a: the tier just beaten; b: the tier it unlocked, if any)
-		hud.showToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The spire is yours."), GOLD, 6)
+		hud.mustToast(string.upper(a) .. " CONQUERED!  " .. (b and (b .. " is unlocked: pick it at the portal") or "Nothing left to unlock. The spire is yours."), GOLD, 6)
 		playSound("victory", 1.3)
 	elseif kind == "tierlocked" then
-		hud.showToast("Beat the Grand Automaton on Normal to unlock " .. a, GHOST, 3)
+		hud.showToast("Beat all " .. #Shared.FLOORS .. " floors on Normal to unlock " .. a, GHOST, 3)
 	elseif kind == "collected" then
 		hud.showToast("NEW IN YOUR BESTIARY: " .. string.upper(a), PURPLE, 2.6)
 		playSound("victory", 1.6)
@@ -2619,9 +2689,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		-- (b: souls lost to a wipe, half the run's)
 		task.delay(1.5, function()
 			if b and b > 0 then
-				hud.showToast("+" .. a .. " souls kept (" .. b .. " lost in the wipe)", Color3.fromRGB(120, 255, 220), 4.5)
+				hud.mustToast("+" .. a .. " souls saved (" .. b .. " lost when the run ended)", Color3.fromRGB(120, 255, 220), 4.5)
+			elseif a == 0 then
+				hud.mustToast("No souls this run. Souls buy guns at the Soul Forge", Color3.fromRGB(120, 255, 220), 4)
 			else
-				hud.showToast("+" .. a .. " souls this run (kept for good)", Color3.fromRGB(120, 255, 220), 4)
+				hud.mustToast("+" .. a .. " souls saved! Spend them at the Soul Forge", Color3.fromRGB(120, 255, 220), 4)
 			end
 		end)
 	elseif kind == "revive" then
@@ -3168,6 +3240,7 @@ local function tryShoot(root, charge)
 end
 
 local function startRoll()
+	hud.glow.roll = false -- (pressed: the roll tip's glow is done)
 	local root, humanoid = getRoot()
 	if roll.active or os.clock() < roll.readyAt or not root or not humanoid or player:GetAttribute("Down") or not player:GetAttribute("InRun") then return end
 	local dir = humanoid.MoveDirection * flat
@@ -4050,6 +4123,12 @@ function gunFx.word(words, good)
 	task.delay(0.95, function() board:Destroy() end)
 end
 
+-- Q, LB or the WARD button.
+local function useWard()
+	hud.glow.ward = false -- (pressed: the ward tip's glow is done)
+	if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
+end
+
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -4062,7 +4141,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.Space then
 		startRoll()
 	elseif input.KeyCode == Enum.KeyCode.Q then
-		if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
+		useWard()
 	elseif input.KeyCode == Enum.KeyCode.E then
 		PossessRemote:FireServer()
 	-- Controller buttons (see Controllers below).
@@ -4071,7 +4150,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.ButtonL2 then
 		startRoll()
 	elseif input.KeyCode == Enum.KeyCode.ButtonL1 then
-		if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
+		useWard()
 	elseif input.KeyCode == Enum.KeyCode.ButtonY then
 		PossessRemote:FireServer()
 	end
@@ -4083,7 +4162,7 @@ end)
 -- Controllers (Xbox, PlayStation, or a pad on a PC) ----------------------------------------------------
 -- Left stick moves (Roblox's own). Right stick aims and shoots, with the phones' aim assist (RT shoots too); LT rolls,
 -- LB blanks, Y possesses. X is Roblox's own button for prompts (chests, tables, the mirror), and the D-pad
--- watches runs from the lobby. Hints switch to these names while a controller is the last thing used.
+-- watches runs from the lobby (in a run, D-pad up opens the big map, see Finding your way). Hints switch to these names while a controller is the last thing used.
 local pad = { active = false, aim = Vector3.new(0, 0, -1) }
 function pad.refreshMode()
 	pad.active = UserInputService:GetLastInputType().Name:sub(1, 7) == "Gamepad"
@@ -4143,9 +4222,7 @@ end)
 touch.possess.Activated:Connect(function()
 	PossessRemote:FireServer()
 end)
-touch.blank.Activated:Connect(function()
-	if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
-end)
+touch.blank.Activated:Connect(useWard)
 
 local function isStickInput(input)
 	return input.UserInputType == Enum.UserInputType.Touch
@@ -4296,7 +4373,7 @@ function cards.show(hand, seconds, lucky)
 	cards.hand, cards.picked, cards.open, cards.shownAt = hand, nil, true, os.clock()
 	cards.choice = pad.active and 2 or nil
 	cards.deadline, cards.seconds = os.clock() + seconds, seconds
-	cards.sub.Text = lucky == "shrine" and "★ The shrine answers: rare cards" or lucky and "◆ Unscathed: better cards!" or "It lasts for the rest of this run"
+	cards.sub.Text = lucky == "shrine" and "★ The shrine answers: rare cards" or lucky and "◆ No hits: better cards!" or "It lasts for the rest of this run"
 	cards.sub.TextColor3 = lucky and GOLD or Color3.fromRGB(200, 190, 220)
 	local view = camera.ViewportSize
 	cards.scale.Scale = math.min(1, view.X / 820, view.Y / 480)
@@ -5285,7 +5362,8 @@ function book.refreshHall()
 			if sg and sg:FindFirstChild("Title") then
 				sg.Title.Text = owned and attack.name or "???"
 				sg.Title.TextColor3 = owned and attack.color or Color3.fromRGB(150, 140, 170)
-				sg.Source.Text = equipped and "YOUR STARTING GUN" or Shared.gunSource(id) .. (owned and Shared.canStartWith(id) and "  ·  F to equip" or "")
+				sg.Source.Text = equipped and "YOUR STARTING GUN" or Shared.gunSource(id)
+					.. (owned and Shared.canStartWith(id) and (touch.active and "  ·  Walk up, hold Equip" or ("  ·  Hold " .. pad.key("X", "F") .. " to equip")) or "")
 				sg.Source.TextColor3 = equipped and Color3.fromRGB(120, 255, 170) or Color3.fromRGB(250, 200, 110)
 				sg.Desc.Text = owned and (attack.desc or "") or "Unlock it to see it here."
 			end
@@ -5492,7 +5570,9 @@ end)
 -- Until you've possessed something, a tip explains it at the first fight, then an arrow points at the first
 -- weakened enemy and tells you what to do. (The server also keeps that enemy dazed longer.)
 -- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
-local tip = { stage = "intro", guide = false, welcomed = false }
+-- (fight: fight rooms started this run; lesson: the one a tip was last taught in, so it's one lesson a room. The rest
+-- are for the roll and ward tips and the lobby's guide, below.)
+local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, arrived = true, atForge = false }
 -- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
 tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
 tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
@@ -5500,6 +5580,11 @@ tip.point = text(tip.arrow, { Position = UDim2.new(0, 0, 0, 30), Size = UDim2.ne
 
 function tip.learning()
 	return testSwitch("EnterTestNewPlayer") == true or not Shared.hasPossessed(player:GetAttribute("Collected"))
+end
+
+-- (A possession tip whose turn comes once you're down or out of the run is skipped: see hud.showToast.)
+function tip.inRun()
+	return player:GetAttribute("InRun") == true and not player:GetAttribute("Down")
 end
 
 function tip.update(root)
@@ -5514,9 +5599,11 @@ function tip.update(root)
 		tip.arrow.Visible = false
 		local def = Shared.ENEMIES[body]
 		task.delay(1.7, function()
-			hud.showToast("You have the " .. def.name .. "'s attack now! Its body wears out over time.", PURPLE, 3.2)
+			if not tip.inRun() then return end
+			hud.showToast("You have the " .. def.name .. "'s attack now! Its body wears out over time.", PURPLE, 3.2, tip.inRun)
 			task.delay(3.4, function()
-				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it blasts away nearby bullets", PURPLE, 3.6)
+				if not tip.inRun() then return end
+				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it blasts away nearby bullets", PURPLE, 3.6, tip.inRun)
 			end)
 		end)
 		return
@@ -5535,7 +5622,8 @@ function tip.update(root)
 	end
 	if tip.stage == "intro" and not best and #enemyFolder:GetChildren() > 0 then
 		tip.stage = "watch"
-		hud.showToast("Tip: shoot an enemy until it glows purple, then you can take over its body!", PURPLE, 4)
+		tip.lesson = tip.fight
+		hud.showToast("Tip: shoot an enemy until it glows purple, then you can take over its body!", PURPLE, 4, tip.inRun)
 	end
 	if best then
 		local reach = bestD < Shared.possessRange(player) + 1.5
@@ -5553,6 +5641,75 @@ workspace:GetAttributeChangedSignal("EnterTestNewPlayer"):Connect(function()
 	if tip.learning() then tip.stage = "intro" end
 end)
 
+-- Roll and ward tips ------------------------------------------------------------------------------
+-- One lesson a fight room: possession in the first (above), rolling in the second (the first time you're hit
+-- there, or 8 s in), and warding when it's needed (the first time you're down to your last heart in a fight with a
+-- ward left, or else 6 s after the first boss's intro). Each shows once for good: the server keeps the ones you've
+-- seen (your Tips attribute), told through the TipSeen remote. Then its phone button (or the wards line, for the
+-- ward tip on a PC or controller) glows until you next press it. (Test switch EnterTestNewPlayer shows them again,
+-- once a run.)
+function tip.seen(id)
+	if testSwitch("EnterTestNewPlayer") == true then return false end
+	local tips = player:GetAttribute("Tips")
+	-- (No Tips yet: the save hasn't loaded, so leave it for now.)
+	return type(tips) ~= "string" or string.find("," .. tips .. ",", "," .. id .. ",", 1, true) ~= nil
+end
+-- In a fight you can be hurt in (the Flawless attribute is only set during one).
+function tip.fighting()
+	return player:GetAttribute("InRun") == true and not player:GetAttribute("Down") and player:GetAttribute("Flawless") ~= nil
+end
+function tip.show(id, words)
+	tip.lesson = tip.fight
+	hud.showToast(words, Color3.fromRGB(150, 210, 255), 4, function()
+		-- (Its turn came after the fight, or once you're down or the run's over: skipped, and not kept as seen, so
+		-- it's taught another time.)
+		if not tip.fighting() then return false end
+		hud.glow[id] = true
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer(id) end
+		return true
+	end)
+end
+function tip.roll()
+	if tip.rolled or tip.fight ~= 2 or not tip.fighting() or tip.seen("roll") then return end
+	tip.rolled = true
+	tip.show("roll", touch.active and "Tap ROLL to dodge: bullets can't hit you mid-roll"
+		or ("Press " .. pad.key("LT", "Space") .. " to roll: bullets can't hit you mid-roll"))
+end
+-- boss: the boss intro's fallback, so it doesn't need you to be low.
+function tip.ward(boss)
+	local hp, max, wards = player:GetAttribute("HP") or 0, player:GetAttribute("MaxHP") or 0, player:GetAttribute("Blanks") or 0
+	local low = hp > 0 and hp <= 2 and max > 2 -- (as the red danger edge, see the HUD)
+	local rollRoom = tip.fight == 2 and not tip.rolled and not tip.seen("roll") -- (kept for the roll tip)
+	if tip.warded or wards < 1 or not (low or boss) or tip.lesson == tip.fight or rollRoom or not tip.fighting() or tip.seen("ward") then return end
+	tip.warded = true
+	local left = " (" .. wards .. " left)"
+	tip.show("ward", touch.active and ("Tap WARD: all enemy bullets vanish!" .. left)
+		or ("Press " .. pad.key("LB", "Q") .. " to ward: all enemy bullets vanish!" .. left))
+end
+FxRemote.OnClientEvent:Connect(function(kind, a)
+	if kind == "runstart" then
+		tip.fight, tip.lesson, tip.rolled, tip.warded = 0, 0, false, false
+	elseif player:GetAttribute("InRun") ~= true then
+		return -- (not when watching someone else's run)
+	elseif kind == "doors" and a == true then
+		-- A fight starts (the boss's too).
+		tip.fight += 1
+		local n = tip.fight
+		if n == 2 then
+			task.delay(8, function()
+				if tip.fight == n then tip.roll() end
+			end)
+		end
+		task.defer(tip.ward, false) -- (still low from the room before)
+	elseif kind == "hurt" or kind == "bodyhit" then
+		tip.roll()
+	elseif kind == "boss" then
+		task.delay(6, function() tip.ward(true) end) -- (after the intro's banner)
+	end
+end)
+player:GetAttributeChangedSignal("HP"):Connect(function() tip.ward(false) end)
+
 -- Start here: until you've been down once, a welcome when you arrive, a glowing line from you to the crypt portal
 -- and START HERE over it, so a new player is in a run within moments. (Test switch EnterTestNewPlayer shows it too.)
 function tip.newcomer()
@@ -5561,31 +5718,70 @@ function tip.newcomer()
 	-- (Not until the save has loaded; and anyone with anything collected has played before, "ran" or not.)
 	return collected == ""
 end
-function tip.lobby(root)
-	local show = root ~= nil and not lob.watch.on and Shared.inLobby(root.Position) and tip.newcomer()
-	local g = tip.guide
-	if not show then
-		if g then
-			for _, thing in ipairs(g.things) do thing:Destroy() end
-			tip.guide = false
-		end
-		return
+-- After that, each time you arrive, until the returning player's guide is done for good (you own a gun the Soul Forge
+-- sells, any of Shared.GUN_SHOP's; or you've stood at the Forge while the line led there, kept as the "forge" tip; or
+-- you've beaten the first floor's boss): with enough souls for the cheapest gun, the line leads to the Forge
+-- ("forge"; once you're there, on to the portal for the rest of this visit, "portal"); short of it, a welcome back
+-- says how many more ("short").
+function tip.lobbyMode(root)
+	if tip.newcomer() then return "new" end
+	local souls, collected = player:GetAttribute("Souls"), player:GetAttribute("Collected")
+	if collected == nil or player:GetAttribute("Guns") == nil or type(souls) ~= "number" then return nil end
+	for _, item in ipairs(Shared.GUN_SHOP) do
+		if Shared.ownsGun(player, item.id) then return nil end
 	end
+	if tip.atForge then return "portal" end
+	if tip.seen("forge") or Shared.beatFirstBoss(collected) then return nil end
+	if souls < Shared.cheapestGun() then return "short" end
+	if tip.guide and tip.guide.mode == "forge" and ((root.Position - Shared.FORGE) * flat).Magnitude < 18 then
+		tip.atForge = true
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("forge") end
+		return "portal"
+	end
+	return "forge"
+end
+-- (A real arrival is joining or coming back from a run, so that's when the guide starts afresh and greets you; not a
+-- respawn in the lobby, nor a change of mode while you're there.)
+player:GetAttributeChangedSignal("InRun"):Connect(function()
+	if player:GetAttribute("InRun") == true then tip.arrived, tip.atForge = true, false end
+end)
+function tip.lobby(root)
+	local here = root ~= nil and Shared.inLobby(root.Position)
+	local mode = here and not lob.watch.on and tip.lobbyMode(root) or nil
+	local g = tip.guide
+	if g and g.mode ~= mode then
+		for _, thing in ipairs(g.things) do thing:Destroy() end
+		tip.guide = false
+		g = false
+	end
+	if not mode then return end
 	if not g then
-		local portalPad = lob.model.Portals.Normal.Pad
-		g = { things = {} }
+		local target = lob.model.Portals.Normal.Pad
+		g = { things = {}, mode = mode }
+		if mode == "forge" then
+			target = make("Part", { Name = "ForgeGuide", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1,
+				Size = Vector3.one, Position = Shared.FORGE + Vector3.new(0, 1, 0) }, workspace)
+		end
 		local from = make("Attachment", { Name = "GuideFrom", Position = Vector3.new(0, -2.6, 0) }, root)
-		local to = make("Attachment", { Name = "GuideTo", Position = Vector3.new(0, 0.4, 0) }, portalPad)
+		local to = make("Attachment", { Name = "GuideTo", Position = Vector3.new(0, 0.4, 0) }, target)
 		g.beam = make("Beam", { Attachment0 = from, Attachment1 = to, Color = ColorSequence.new(GOLD), LightEmission = 1, LightInfluence = 0,
 			Width0 = 1.1, Width1 = 1.6, FaceCamera = true, Segments = 24, Transparency = NumberSequence.new(0.25) }, from)
-		g.sign = make("BillboardGui", { Name = "StartHere", Adornee = portalPad, Size = UDim2.new(12, 0, 3, 0), StudsOffset = Vector3.new(0, 9, 0),
+		g.sign = make("BillboardGui", { Name = "StartHere", Adornee = target, Size = UDim2.new(12, 0, 3, 0), StudsOffset = Vector3.new(0, 9, 0),
 			LightInfluence = 0, MaxDistance = 400 }, gui)
-		text(g.sign, { Size = UDim2.fromScale(1, 1), Text = "START HERE ▼", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextStrokeTransparency = 0 })
+		text(g.sign, { Size = UDim2.fromScale(1, 1), Text = mode == "forge" and "SOUL FORGE ▼" or "START HERE ▼", Font = Enum.Font.GothamBlack, TextColor3 = GOLD, TextStrokeTransparency = 0 })
 		g.things = { from, to, g.sign }
+		if mode == "forge" then table.insert(g.things, target) end
 		tip.guide = g
-		if not tip.welcomed then
+		local arriving = tip.arrived
+		tip.arrived = false
+		if mode == "new" and not tip.welcomed then
 			tip.welcomed = true
 			hud.showBanner("WELCOME TO THE SPIRE OF SOULS", GOLD, 5, "Follow the gold line into the portal to start your first run")
+		elseif arriving and mode == "forge" then
+			hud.showBanner("YOU CAN BUY A GUN!", GOLD, 5, "Follow the gold line to the Soul Forge")
+		elseif arriving and mode == "short" then
+			hud.showBanner("WELCOME BACK", GOLD, 5, (player:GetAttribute("Souls") or 0) .. " / " .. Shared.cheapestGun() .. " souls for your first gun. Play a run to earn more!")
 		end
 	end
 	-- (It breathes, and the sign bobs.)
@@ -5609,6 +5805,12 @@ make("UIStroke", { Color = Color3.fromRGB(150, 110, 220), Transparency = 0.3, Th
 nav.map = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -6), Size = UDim2.fromScale(0.9, 0.82), BackgroundTransparency = 1, ZIndex = 3 }, nav.frame)
 nav.title = text(nav.frame, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.new(1, -10, 0, 14), Text = "", TextColor3 = Color3.fromRGB(200, 180, 240), ZIndex = 4 })
 nav.frame.Activated:Connect(function()
+	nav.big = not nav.big
+	playSound("pickup", 1.6)
+end)
+-- On a controller, D-pad up does the same in a run (in the lobby it's for watching runs, see Watching).
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed or input.KeyCode ~= Enum.KeyCode.DPadUp or not player:GetAttribute("InRun") or not nav.frame.Visible then return end
 	nav.big = not nav.big
 	playSound("pickup", 1.6)
 end)
@@ -6538,7 +6740,12 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	-- In the lobby only your souls matter; hearts, blanks and gun are for runs.
 	hud.heartRow.Visible = inRun
-	hud.flawless.Visible = inRun and player:GetAttribute("Flawless") == true
+	local noHits = player:GetAttribute("Flawless") == true
+	hud.flawless.Visible = inRun and (noHits or os.clock() < hud.noHitLost)
+	-- (A boss beaten without a hit pays souls, not a heart: the boss bar shows while BossName is set.)
+	local bossFight = (gameState:GetAttribute("BossName") or "") ~= ""
+	hud.flawless.Text = noHits and (bossFight and "◆ No hits = bonus souls" or "◆ No hits = +1 max heart") or "◇ No-hit bonus lost"
+	hud.flawless.TextColor3 = noHits and GOLD or Color3.fromRGB(150, 145, 160)
 	hud.cardList.Visible = inRun
 	local picked = player:GetAttribute("Cards") or ""
 	if picked ~= hud.cardsShown then
@@ -6568,7 +6775,7 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.blanks.Visible = inRun
 	hud.gun.Visible = inRun
 	if pad.active then
-		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  D-pad ◀ ▶ switch gun  ·  X flip a table  ·  View settings"
+		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  D-pad ◀ ▶ switch gun  ·  D-pad up map  ·  View settings"
 			or "Left stick move  ·  A jump  ·  LB guns  ·  RB style  ·  View settings  ·  D-pad up: watch a run  ·  Stand in a glowing circle to start a run"
 	else
 		hud.hint.Text = inRun and lob.hintRun or "WASD move  ·  Shift sprint  ·  Space jump  ·  Right-drag to look  ·  Stand in a glowing circle to start a run"
@@ -6576,6 +6783,8 @@ RunService.RenderStepped:Connect(function(dt)
 	if not touch.active then hud.bodyHint.Text = "[" .. pad.key("Y", "E") .. "] leave the body early" end
 	local blanks = player:GetAttribute("Blanks") or 0
 	hud.blanks.Text = string.rep("◎ ", blanks) .. (blanks > 0 and (touch.active and " wards" or (" [" .. pad.key("LB", "Q") .. "] ward")) or "no wards")
+	local glowing = (math.sin(os.clock() * 8) + 1) / 2 -- (0 to 1, for the tips' glow)
+	hud.blanks.TextColor3 = hud.glow.ward and not touch.active and Color3.fromRGB(150, 210, 255):Lerp(GOLD, glowing) or Color3.fromRGB(150, 210, 255)
 	local gunAttack = Shared.ATTACKS[player:GetAttribute("Gun") or "pistol"]
 	local _, clip = ammo.check()
 	hud.gun.Text = "Gun: " .. (gunAttack and gunAttack.name or "Pistol") .. (not clip and "" or ammo.reloadEnd and "   RELOADING" or ("   " .. ammo.count .. "/" .. clip))
@@ -6612,6 +6821,15 @@ RunService.RenderStepped:Connect(function(dt)
 		touch.possess.TextTransparency = lit and 0 or 0.45
 		touch.blank.Text = "WARD " .. blanks
 		touch.blank.BackgroundTransparency = blanks > 0 and 0.2 or 0.75
+		-- (A tip's button has a thick gold ring pulsing round it until it's pressed.)
+		for button, on in pairs({ [touch.roll] = hud.glow.roll, [touch.blank] = hud.glow.ward }) do
+			local edge = button:FindFirstChildOfClass("UIStroke")
+			if edge then
+				edge.Color = on and GOLD or WHITE
+				edge.Thickness = on and 3 + 4 * glowing or 2
+				edge.Transparency = on and 0 or 0.4
+			end
+		end
 		local attack = ammo.gunAttack()
 		local beat = ammo.reloadEnd and attack.active
 		touch.reload.Text = beat and "BEAT" or attack.recall and "RECALL" or "RELOAD"

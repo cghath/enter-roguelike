@@ -353,6 +353,42 @@ test("a saved run survives the save and bad ones are refused", function(bad)
 	if Shared.cleanCheckpoint("nope") ~= nil then bad("a non-table got through") end
 end)
 
+test("cleanTips keeps known tip ids only, and an old save without any is an empty set", function(bad)
+	local set = Shared.cleanTips({ "roll", "nonsense", 5, "ward", "roll", "forge" })
+	if not set.roll or not set.ward or not set.forge then bad("a known tip was dropped") end
+	if set.nonsense or set[5] then bad("an unknown tip got through") end
+	if next(Shared.cleanTips(nil)) ~= nil then bad("an old save without tips should load as an empty set") end
+	if next(Shared.cleanTips("roll")) ~= nil then bad("a list that isn't one got through") end
+	local long = {}
+	for k = 1, 40 do long[k] = "nonsense" end
+	long[40] = "roll"
+	if Shared.cleanTips(long).roll then bad("too long a list should be cut short") end
+	for id in pairs(Shared.TIPS) do
+		if type(id) ~= "string" then bad("tip id %s isn't a string", tostring(id)) end
+	end
+end)
+
+test("beatFirstBoss finds the first floor's boss in the Bestiary list, and nothing else", function(bad)
+	local boss = Shared.FLOORS[1].boss
+	if not Shared.beatFirstBoss("bonehead," .. boss .. ",wick") then bad("a beaten first boss wasn't found") end
+	if not Shared.beatFirstBoss(boss) then bad("a list of just the first boss wasn't found") end
+	if Shared.beatFirstBoss("bonehead,wick_golden") then bad("a list without the boss counted") end
+	if Shared.beatFirstBoss(boss .. "x,bonehead") then bad("a longer id that starts the same counted") end
+	if Shared.beatFirstBoss(nil) or Shared.beatFirstBoss("") then bad("an empty list counted") end
+	if Shared.ENEMIES[boss] == nil or not Shared.ENEMIES[boss].boss then bad("the first floor's boss isn't a boss") end
+	for _, kind in ipairs(Shared.POSSESSABLE) do
+		if kind == boss then bad("the first floor's boss can be possessed, so its entry doesn't mean it was beaten") end
+	end
+end)
+
+test("cheapestGun is the lowest price the Forge asks from the start", function(bad)
+	local cheapest = Shared.cheapestGun()
+	if cheapest == math.huge then bad("the Forge sells nothing from the start") return end
+	for _, item in ipairs(Shared.GUN_SHOP) do
+		if not Shared.ATTACKS[item.id].floor and item.cost < cheapest then bad("%s costs less than cheapestGun", item.id) end
+	end
+end)
+
 test("cleanRangeShots passes real shots on and drops silly ones", function(bad)
 	local speed = Shared.ATTACKS.pistol.speed
 	local good = { 1, 2, speed, 0, 100, "pistol" }

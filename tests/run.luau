@@ -386,6 +386,131 @@ test("the Dawnlit Garden has the plan's 13 rooms, 7 of them fights, and the Hedg
 	if not deepEqual(pergola, { "crypt5", "hedgecourt5" }) then bad("the Long Pergola joins %s", table.concat(pergola, ", ")) end
 end)
 
+test("every thing to read has words and a real floor-5 room, and every one with a prompt fits its card", function(bad)
+	local seen, readable = {}, 0
+	for i, piece in ipairs(Shared.LORE) do
+		local name = tostring(piece.id or i)
+		if seen[name] then bad("%s is listed twice", name) end
+		seen[name] = true
+		if Shared.LORE_BY_ID[name] ~= piece then bad("LORE_BY_ID[%s] isn't that piece", name) end
+		local room = Shared.ROOM_BY_ID[piece.room or ""]
+		if not room then bad("%s is in %s, which isn't a room", name, tostring(piece.room))
+		elseif room.floor ~= 5 then bad("%s is in %s, on floor %d", name, room.id, room.floor) end
+		if Stub.typeof(piece.at) ~= "Vector3" then bad("%s has no spot", name) end
+		local words = (piece.lines and #piece.lines > 0) or (piece.pages and #piece.pages > 0) or (piece.fortunes and #piece.fortunes > 0) or (type(piece.ring) == "string" and piece.ring ~= "")
+		if not words then bad("%s has no words", name) end
+		if piece.ring and not (piece.r and piece.r > 0) then bad("%s's ring has no radius", name) end
+		if (piece.w or piece.d) and not (piece.w and piece.d and piece.lines) then bad("%s's words in the floor need w, d and lines", name) end
+		if piece.prompt then
+			readable += 1
+			local action, object = piece.prompt[1], piece.prompt[2]
+			if type(action) ~= "string" or action == "" or type(object) ~= "string" or object == "" then bad("%s's prompt has no label", name) end
+			if piece.fortunes and type(piece.intro) ~= "string" then bad("%s's fortunes have no intro", name) end
+			local pages = piece.pages and #piece.pages or piece.fortunes and #piece.fortunes or 1
+			for n = 1, pages do
+				local title, text = Shared.loreText(piece, n)
+				if not title or not text or text == "" then bad("%s page %d has no card", name, n) continue end
+				-- (Three lines at most, short enough for a landscape phone's card.)
+				local _, breaks = string.gsub(text, "\n", "")
+				if breaks > 2 or #text > 120 then bad("%s page %d is too long for the card (%d letters, %d lines)", name, n, #text, breaks + 1) end
+			end
+			if Shared.loreText(piece, pages + 1) or Shared.loreText(piece, 0) then bad("%s has a card past its last page", name) end
+		elseif Shared.loreText(piece, 1) then
+			bad("%s has no prompt but makes a card", name)
+		end
+	end
+	if readable < 3 then bad("only %d pieces can be read (the plan asks for at least 3)", readable) end
+	-- (Words in a floor are too small to read on a phone from where the camera sits: every one has a card too, and the
+	-- card says what the floor says.)
+	for _, piece in ipairs(Shared.LORE) do
+		if (piece.ring or piece.w) and not piece.prompt then bad("%s's words in the floor have no prompt to read them by", piece.id) end
+		local _, text = Shared.loreText(piece, 1)
+		if piece.ring and text ~= piece.ring then bad("%s's card doesn't show its ring's words", piece.id) end
+		if piece.w and piece.lines and text ~= table.concat(piece.lines, "\n") then bad("%s's card doesn't show its floor's words", piece.id) end
+	end
+	local ids = {}
+	for _, id in ipairs({ "sundial", "toolwall", "spring" }) do
+		local piece = Shared.LORE_BY_ID[id]
+		if not (piece and piece.prompt) then bad("%s can't be read by a prompt", id) else table.insert(ids, piece.prompt[2]) end
+	end
+	if table.concat(ids, ", ") ~= "Sundial, Chalk words, Seed drawers" then bad("the floor words' cards are titled %s", table.concat(ids, ", ")) end
+	if Shared.loreText(nil, 1) or Shared.loreText({}, 1) then bad("loreText made a card from nothing") end
+end)
+
+-- Whether a box (half sizes hx, hz, at x, z) comes within margin of any of the room's hedges in any of its layouts.
+local function hitsLayout(room, x, z, hx, hz, margin)
+	for li, layout in ipairs(Shared.LAYOUTS[room.base] or {}) do
+		for _, p in ipairs(layout) do
+			local h = (p[3] or 4) / 2
+			if math.abs(x - p[1]) < h + hx + margin and math.abs(z - p[2]) < h + hz + margin then return li end
+		end
+	end
+	return nil
+end
+
+test("the garden's words and prompts sit inside their rooms and clear of every layout's hedges", function(bad)
+	for _, piece in ipairs(Shared.LORE) do
+		local room = Shared.ROOM_BY_ID[piece.room or ""]
+		if not room or Stub.typeof(piece.at) ~= "Vector3" then continue end
+		local x, z = piece.at.X, piece.at.Z
+		if piece.ring then
+			-- (The ring of letters, 1.6 deep, against each hedge's nearest and farthest corners.)
+			for li, layout in ipairs(Shared.LAYOUTS[room.base] or {}) do
+				for _, p in ipairs(layout) do
+					local h = (p[3] or 4) / 2
+					local nx, nz = math.max(0, math.abs(p[1] - x) - h), math.max(0, math.abs(p[2] - z) - h)
+					local fx, fz = math.abs(p[1] - x) + h, math.abs(p[2] - z) + h
+					if math.sqrt(nx * nx + nz * nz) < piece.r + 1 and math.sqrt(fx * fx + fz * fz) > piece.r - 1 then
+						bad("%s's ring runs under a hedge in layout %d of %s", piece.id, li, room.id)
+					end
+				end
+			end
+			if math.abs(x) + piece.r + 1 > room.w / 2 or math.abs(z) + piece.r + 1 > room.d / 2 then bad("%s's ring leaves %s", piece.id, room.id) end
+		else
+			local hx, hz = (piece.w or 2) / 2, (piece.d or 2) / 2
+			local li = hitsLayout(room, x, z, hx, hz, 0.5)
+			if li then bad("%s is under a hedge in layout %d of %s", piece.id, li, room.id) end
+			if math.abs(x) + hx > room.w / 2 or math.abs(z) + hz > room.d / 2 then bad("%s is outside %s", piece.id, room.id) end
+		end
+	end
+end)
+
+test("the garden's two secrets are floor 3's kinds in floor 3's places, and every star (or flowerbed) is clear of the hedges", function(bad)
+	local function offset(id)
+		local r = Shared.ROOM_BY_ID[id]
+		return r and Vector3.new(r.x - Shared.FLOORS[r.floor].x, 0, r.z)
+	end
+	local mine = {}
+	for _, s in ipairs(Shared.SECRETS) do
+		local room = Shared.ROOM_BY_ID[s.room]
+		if room and room.floor == 5 then table.insert(mine, s) end
+		if room and s.kind == "stars" then
+			for k, star in ipairs(s.stars or {}) do
+				local li = hitsLayout(room, star.X, star.Z, 2.6, 2.6, 0)
+				if li then bad("secret %s: star %d is under a hedge in layout %d", s.id, k, li) end
+			end
+		end
+		if s.look and s.look ~= "brambles" and s.look ~= "beds" then bad("secret %s: unknown look %s", s.id, tostring(s.look)) end
+		if s.look == "brambles" and (s.kind ~= "crack" or type(s.hint) ~= "string") then bad("secret %s: brambles are a cracked wall with a hint", s.id) end
+		if s.look == "beds" and (s.kind ~= "stars" or type(s.lit) ~= "string") then bad("secret %s: flowerbeds are stars, with what blooming says", s.id) end
+	end
+	if #mine ~= 2 then bad("floor 5 has %d secrets, not 2", #mine) end
+	for _, s in ipairs(mine) do
+		local twin
+		for _, t in ipairs(Shared.SECRETS) do
+			local room = Shared.ROOM_BY_ID[t.room]
+			if room and room.floor == 3 and t.kind == s.kind then twin = t end
+		end
+		if not twin then bad("secret %s: floor 3 has no %s secret", s.id, s.kind) continue end
+		if s.side ~= twin.side then bad("secret %s is on side %s, floor 3's on %s", s.id, s.side, twin.side) end
+		if offset(s.room) ~= offset(twin.room) then bad("secret %s's room isn't where floor 3's is", s.id) end
+		if offset(s.to) ~= offset(twin.to) or Shared.ROOM_BY_ID[s.to].base ~= Shared.ROOM_BY_ID[twin.to].base then
+			bad("secret %s leads to %s, not floor 5's copy of %s", s.id, s.to, twin.to)
+		end
+		if s.kind == "stars" and not deepEqual(s.stars, twin.stars) then bad("secret %s's beds aren't floor 3's star spots", s.id) end
+	end
+end)
+
 test("tier unlocks and trophies keep their saved names", function(bad)
 	-- (Saves hold "beat_normal" and "beat_hard"; renaming a tier would take away what players have earned.)
 	local want = { "normal", "hard", "nightmare" }
@@ -410,7 +535,9 @@ test("every enemy has a death sound, every body a golden Bestiary entry, and eve
 		local family = Shared.DEATH_SOUNDS[kind]
 		if not family then bad("%s has no death sound", kind) elseif not families[family] then bad("%s dies with %s, a sound the screen doesn't have", kind, family) end
 		if not e.boss and not possessable[kind] then bad("%s can't be possessed", kind) end
-		if possessable[kind] and not collected[kind .. "_golden"] then bad("%s has no golden Bestiary entry", kind) end
+		-- (A mini boss is never golden, so a golden entry for it could never be filled.)
+		if possessable[kind] and not e.mini and not collected[kind .. "_golden"] then bad("%s has no golden Bestiary entry", kind) end
+		if e.mini and collected[kind .. "_golden"] then bad("%s is a mini boss, never golden, but has a golden Bestiary entry", kind) end
 	end
 	for kind in pairs(Shared.DEATH_SOUNDS) do
 		if not Shared.ENEMIES[kind] then bad("DEATH_SOUNDS: %s is no enemy", kind) end
@@ -499,6 +626,175 @@ test("the Heartwood's fight keeps the plan's numbers, and wakes real enemies", f
 	end
 end)
 
+test("the Hedge Court holds the Hedgewarden: a mini boss, not the floor's boss, possessable, with the plan's health", function(bad)
+	local room = Shared.ROOM_BY_ID.hedgecourt5
+	if not room then bad("there is no Hedge Court") return end
+	if room.kind ~= "fight" or room.mini ~= "warden" then bad("the Hedge Court is a %s room with mini %s", tostring(room.kind), tostring(room.mini)) end
+	local w = Shared.ENEMIES.warden
+	if not w then bad("there is no Hedgewarden") return end
+	if not w.mini then bad("the Hedgewarden isn't a mini boss") end
+	-- (Any boss's death ends the floor and raises the stairs, or wins the run: Runs.lua.)
+	if w.boss then bad("the Hedgewarden is a boss, so killing it would end the floor") end
+	if Shared.FLOORS[5].boss == "warden" then bad("the Hedgewarden is the floor's boss") end
+	if not table.find(Shared.POSSESSABLE, "warden") then bad("the Hedgewarden can't be possessed") end
+	if not (w.shield and w.shield > 0 and w.shield < 1) then bad("the Hedgewarden's front doesn't let some damage through") end
+	if not Shared.ATTACKS[w.attack].shield then bad("the Hedgewarden's body has no front shield") end
+	-- (The plan's 256 was tuned down to 208 with a wider front share, 2026-11-10: see "the Hedgewarden's fight takes".)
+	if not near(w.hp * Shared.FLOORS[5].hp, 208) then bad("the Hedgewarden has %s health on Normal alone, not the tuned 208", tostring(w.hp * Shared.FLOORS[5].hp)) end
+	if Shared.SOULS.warden ~= 30 then bad("the Hedgewarden pays %s souls, not 30", tostring(Shared.SOULS.warden)) end
+	-- No other room or wave holds it.
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.mini and r ~= room then bad("%s has a mini boss too", r.id) end
+	end
+	for f, floor in ipairs(Shared.FLOORS) do
+		for t, pool in ipairs(floor.waves or {}) do
+			for i, wave in ipairs(pool) do
+				for kind in pairs(wave) do
+					if Shared.ENEMIES[kind] and Shared.ENEMIES[kind].mini then bad("floor %d tier %d wave %d holds the mini boss %s", f, t, i, kind) end
+				end
+			end
+		end
+	end
+end)
+
+test("exactly one mini boss spawns on every tier, never golden; other counts follow the tier", function(bad)
+	local w, thistle = Shared.ENEMIES.warden, Shared.ENEMIES.thistle
+	for _, d in ipairs(Shared.DIFFICULTY) do
+		for _, roll in ipairs({ 0, 0.25, 0.5, 0.75, 0.999 }) do
+			local n = Shared.spawnCount(w, 1, d.count, roll)
+			if n ~= 1 then bad("%s, roll %g: %d Hedgewardens", d.id, roll, n) end
+			local m = Shared.spawnCount(thistle, 2, d.count, roll)
+			if m ~= math.floor(2 * d.count + roll) then bad("%s, roll %g: %d Thistles for 2", d.id, roll, m) end
+		end
+	end
+	if Shared.canBeGolden(w) then bad("the Hedgewarden can be golden") end
+	for kind, e in pairs(Shared.ENEMIES) do
+		if e.boss and Shared.canBeGolden(e) then bad("the boss %s can be golden", kind) end
+		if not e.boss and not e.mini and not Shared.canBeGolden(e) then bad("%s can never be golden", kind) end
+	end
+end)
+
+test("the Hedgewarden's duel keeps the plan's numbers, and its hedgerows fit the room with a gap each", function(bad)
+	local W = Shared.HEDGEWARDEN
+	if not W then bad("there is no Shared.HEDGEWARDEN") return end
+	local L = W.lunge
+	-- (The warning is what makes it fair on a phone; being stuck is the solo player's opening.)
+	if L.warn < 0.7 then bad("the lunge warns for %g s, under the plan's 0.7", L.warn) end
+	if L.stuck < 1.4 then bad("it's stuck for %g s after a lunge, under the plan's 1.4", L.stuck) end
+	if not near(L.speed * L.time, 18.9) then bad("a lunge goes %g studs, not about 19", L.speed * L.time) end
+	if L.length < L.speed * L.time then bad("the warning line is shorter than the lunge") end
+	local count = { lunge = 0, clip = 0, hedgerow = 0 }
+	for _, p in ipairs(W.order) do
+		if count[p] == nil then bad("its order has %s, a pattern it doesn't know", tostring(p)) else count[p] += 1 end
+	end
+	if count.lunge ~= 3 or count.clip ~= 1 or count.hedgerow ~= 1 then bad("its order isn't lunge, lunge, clip, lunge, hedgerow") end
+	local spiral = math.floor(W.clip.time / W.clip.every + 0.5) * 2
+	if spiral < 44 or spiral > 48 then bad("a clip fires %d bullets, not about 46", spiral) end
+	-- The Hedge Court's rows: inside the room, 8 studs apart, each about 17 thorns with one gap of 9 studs or more.
+	local room = Shared.ROOM_BY_ID.hedgecourt5
+	local lo, hi = room.z - room.d / 2 + 2, room.z + room.d / 2 - 2
+	for _, case in ipairs({ { room.z, 1 }, { room.z, -1 }, { lo, 1 }, { hi, -1 }, { lo, -1 }, { hi, 1 } }) do
+		local rows = Shared.hedgerowRows(case[1], case[2], lo, hi)
+		if #rows ~= W.hedgerow.rows then bad("%d rows, not %d", #rows, W.hedgerow.rows) end
+		for k, at in ipairs(rows) do
+			if at < lo - 1e-6 or at > hi + 1e-6 then bad("a row at %g is outside the room (%g to %g)", at, lo, hi) end
+			if k > 1 and not near(math.abs(at - rows[k - 1]), W.hedgerow.apart) then bad("rows %d and %d aren't %g apart", k - 1, k, W.hedgerow.apart) end
+		end
+	end
+	local x0, x1 = room.x - room.w / 2 + 2, room.x + room.w / 2 - 2
+	for _, gapAt in ipairs({ room.x - 20, room.x, room.x + 13.3 }) do
+		local spots = Shared.hedgerowSpots(x0, x1, gapAt)
+		if #spots < 15 or #spots > 19 then bad("a row has %d thorns, not about 17", #spots) end
+		local widest = 0
+		for k = 2, #spots do widest = math.max(widest, spots[k] - spots[k - 1]) end
+		if widest < W.hedgerow.gap then bad("a row's gap is %g studs, under %g", widest, W.hedgerow.gap) end
+	end
+end)
+
+test("the Hedgewarden's lunge warning covers all it hurts, as far as it can reach, and every attack has a tell", function(bad)
+	local W, w = Shared.HEDGEWARDEN, Shared.ENEMIES.warden
+	local L = W.lunge
+	-- A player is hurt when their middle comes within radius + CONTACT_REACH of its middle, either side of the line.
+	local hits = 2 * (w.radius + Shared.CONTACT_REACH)
+	local drawn = Shared.lungeWarnWidth(w.radius)
+	if drawn < hits - 1e-6 then bad("the line is %g studs wide, under the %g it hurts", drawn, hits) end
+	if drawn < w.radius * 2 + 2 * Shared.PLAYER_RADIUS then bad("the line (%g) is narrower than its body with a player each side", drawn) end
+	if near(drawn, w.radius * 2) then bad("the line is only as wide as its body again") end
+	-- Down the line, as far as its touch reaches at the end of the lunge (as fast risen: it's quicker, not longer).
+	local reach = L.speed * L.time + w.radius + Shared.CONTACT_REACH
+	if L.length < reach then bad("the line is %g long; the lunge hurts out to %g", L.length, reach) end
+	-- The tells: its fan hangs before it flies, the clip plants its feet first, the hedgerow hangs.
+	if not (L.snapHang and L.snapHang >= 0.25) then bad("the shears' fan after a lunge flies with no moment to see it (%s)", tostring(L.snapHang)) end
+	if not (W.clip.warn and W.clip.warn >= 0.3) then bad("the clip starts with no windup (%s)", tostring(W.clip.warn)) end
+	if W.hedgerow.hang < 0.5 then bad("the hedgerow's thorns hang only %g s", W.hedgerow.hang) end
+	-- Below rage, lunges come in a row of three; it never waits forever for a clear line.
+	if W.rageLunges ~= 3 then bad("below rage its lunges come %s in a row, not 3", tostring(W.rageLunges)) end
+	if not (W.hunt and W.hunt > 0 and W.hunt <= 4) then bad("it can wait %s s for a clear line to lunge", tostring(W.hunt)) end
+	if Shared.CONTACT_REACH < Shared.PLAYER_RADIUS then bad("a charge's touch reaches less than a player's own size") end
+end)
+
+test("the Hedgewarden's fight takes 60 to 90 s for a careful solo Pistol, and under 3 minutes hitting only its front", function(bad)
+	-- From its pattern cycle (Shared.HEDGEWARDEN) and the Pistol, on Normal alone, never missing. Careful: hits only while
+	-- it's open (stuck after a lunge, its back during a clip, the daze when it kneels), firing all through each opening.
+	-- Front only: shoots all the time but never while it's open, every shot at its front share.
+	local W, L, w = Shared.HEDGEWARDEN, Shared.HEDGEWARDEN.lunge, Shared.ENEMIES.warden
+	local pistol = Shared.ATTACKS.pistol
+	local full = pistol.damage / pistol.cooldown
+	local sustained = pistol.clip * pistol.damage / (pistol.clip * pistol.cooldown + pistol.reload)
+	local backShare = 1 - math.acos(0.35) / math.pi -- (GServer: a shot is blocked when it meets its front within this)
+	local function cycle(rage, pace)
+		local T, open = 0, 0
+		for _, p in ipairs(W.order) do
+			T += W.walk / pace
+			if p == "lunge" then
+				local n = rage and W.rageLunges or 1
+				T += n * (L.warn + L.time / pace) + (n - 1) * L.between / pace + L.stuck
+				open += L.stuck
+			elseif p == "clip" then
+				T += W.clip.warn + W.clip.time / pace
+				open += backShare * W.clip.time / pace
+			else
+				T += (W.hedgerow.hang + (W.hedgerow.rows - 1) * W.hedgerow.stagger) / pace
+			end
+		end
+		return T, open
+	end
+	local function fight(careful)
+		local function rate(rage, pace)
+			local T, open = cycle(rage, pace)
+			return careful and full * open / T or sustained * w.shield * (T - open) / T
+		end
+		local max = w.hp * Shared.FLOORS[5].hp
+		local weak = Shared.weakAt(w, false)
+		local kneel = 2.5 + max * (1 - W.rage) / rate(false, 1) + max * (W.rage - weak) / rate(true, 1)
+		local daze = Shared.DAZE_TIME * (careful and full or sustained * w.shield)
+		return kneel, kneel + Shared.DAZE_TIME + (max * weak - daze) / rate(true, W.risen)
+	end
+	local kneel, kill = fight(true)
+	if kill < 60 or kill > 90 then bad("a careful kill takes %.1f s (kneeling at %.1f s), not 60 to 90", kill, kneel) end
+	local fKneel, fKill = fight(false)
+	if fKill > 180 then bad("hitting only its front takes %.1f s to kill it (kneeling at %.1f s), over 3 minutes", fKill, fKneel) end
+	if fKill <= kill then bad("hitting only its front (%.1f s) is no slower than playing it carefully (%.1f s)", fKill, kill) end
+end)
+
+test("a Thistle turns weak, not dead, after one Bone Buster blast or a moment of the Gatling", function(bad)
+	-- (On Normal alone. Before, a blast left it just above its weak moment and the next killed it outright.)
+	local t = Shared.ENEMIES.thistle
+	local hp = t.hp * Shared.FLOORS[5].hp
+	local at = hp * Shared.weakAt(t, false)
+	local buster = Shared.ATTACKS.buster
+	local blast = buster.damage * #buster.angles
+	if not (hp - blast > 0 and hp - blast <= at) then bad("after a full blast it has %g of %g, weak at %g", hp - blast, hp, at) end
+	if hp - 2 * blast > 0 then bad("two blasts don't kill it: it's tougher than before") end
+	if (t.grace or 0) >= buster.cooldown then bad("its grace (%g s) outlasts a Bone Buster's reload between shots (%g s): it would take a third blast", t.grace or 0, buster.cooldown) end
+	local vulcan = Shared.ATTACKS.vulcan
+	local weakShots, deadShots = math.ceil((hp - at) / vulcan.damage), math.ceil(hp / vulcan.damage)
+	local window = math.max((deadShots - weakShots) * vulcan.cooldown, t.grace or 0)
+	if window < 0.4 then bad("a Gatling has it weak for only %g s", window) end
+	if Shared.weakAt(Shared.ENEMIES.bonehead, false) ~= Shared.WEAK_AT then bad("an ordinary enemy's weak share changed") end
+	if Shared.weakAt(Shared.ENEMIES.bonehead, true) ~= 0.6 then bad("the party twist no longer makes it 0.6") end
+end)
+
 -- Rules ------------------------------------------------------------------------------------------------------------
 test("a saved run survives the save and bad ones are refused", function(bad)
 	local attrs = { Cards = "a,b", HP = 4, MaxHP = 8, Blanks = 2, PistolDmg = 2, FireRate = 1, DmgMult = 1, Gun = "pistol", Belt = "pistol,repeater", GunMult = 1.2, Pierce = true }
@@ -547,8 +843,8 @@ test("a saved run survives the save and bad ones are refused", function(bad)
 end)
 
 test("cleanTips keeps known tip ids only, and an old save without any is an empty set", function(bad)
-	local set = Shared.cleanTips({ "roll", "nonsense", 5, "ward", "roll", "forge" })
-	if not set.roll or not set.ward or not set.forge then bad("a known tip was dropped") end
+	local set = Shared.cleanTips({ "roll", "nonsense", 5, "ward", "roll", "forge", "leap" })
+	if not set.roll or not set.ward or not set.forge or not set.leap then bad("a known tip was dropped") end
 	if set.nonsense or set[5] then bad("an unknown tip got through") end
 	if next(Shared.cleanTips(nil)) ~= nil then bad("an old save without tips should load as an empty set") end
 	if next(Shared.cleanTips("roll")) ~= nil then bad("a list that isn't one got through") end
@@ -558,6 +854,55 @@ test("cleanTips keeps known tip ids only, and an old save without any is an empt
 	if Shared.cleanTips(long).roll then bad("too long a list should be cut short") end
 	for id in pairs(Shared.TIPS) do
 		if type(id) ~= "string" then bad("tip id %s isn't a string", tostring(id)) end
+	end
+end)
+
+test("the Hall of Arms and the Soul Forge have room for every gun, a few more, and no two too close", function(bad)
+	local gap, half = Shared.GUN_GAP, Shared.GUN_GAP / 2
+	local function apart(list, where)
+		for i = 1, #list do
+			for j = i + 1, #list do
+				local d = ((list[i] - list[j]) * Vector3.new(1, 0, 1)).Magnitude
+				if d < gap - 1e-6 then bad("%s: stands %d and %d are only %.2f apart", where, i, j, d) end
+			end
+		end
+	end
+	local hall = {}
+	for _, slot in ipairs(Shared.hallSlots()) do
+		local p = slot[1]
+		table.insert(hall, p)
+		-- (Inside the walls, x -23..23 and z 223..264, by half a stud for the walls' thickness.)
+		if math.abs(p.X) + half > 22.5 or p.Z - half < 223.5 or p.Z + half > 263.5 then bad("the hall's stand at %s reaches a wall", tostring(p)) end
+		if math.abs(p.X) < 6 + half and p.Z - half < 224 then bad("the hall's stand at %s blocks the door", tostring(p)) end
+	end
+	if #hall < #Shared.gunList() + 2 then bad("the hall has %d stands for %d guns", #hall, #Shared.gunList()) end
+	apart(hall, "the hall")
+	local forge = {}
+	for _, north in ipairs({ true, false }) do
+		local side = Shared.forgeSlots(north)
+		if #side < math.ceil(#Shared.GUN_SHOP / 2) + 1 then bad("a side of the Forge has %d stands for %d guns", #side, math.ceil(#Shared.GUN_SHOP / 2)) end
+		for _, p in ipairs(side) do
+			table.insert(forge, p)
+			local o = p - Shared.FORGE
+			if o.X - half < -22 or o.X + half > 25 or math.abs(o.Z) + half > 23 then bad("the Forge's stand at %s reaches its railing", tostring(o)) end
+			if math.abs(o.Z) - half < 7.5 then bad("the Forge's stand at %s is in the aisle", tostring(o)) end
+			for _, post in ipairs({ Vector3.new(7.6, 0, -10.4), Vector3.new(7.6, 0, 10.4), Vector3.new(22.4, 0, -10.4), Vector3.new(22.4, 0, 10.4) }) do
+				if ((o - post) * Vector3.new(1, 0, 1)).Magnitude < half + 0.45 then bad("the Forge's stand at %s hits the canopy's post", tostring(o)) end
+			end
+		end
+	end
+	apart(forge, "the Forge")
+end)
+
+test("aName and bareName never say \"a The\", for any enemy", function(bad)
+	if Shared.aName("The Hedgewarden") ~= "the Hedgewarden" then bad("aName(The Hedgewarden) is %s", Shared.aName("The Hedgewarden")) end
+	if Shared.bareName("The Hedgewarden") ~= "Hedgewarden" then bad("bareName(The Hedgewarden) is %s", Shared.bareName("The Hedgewarden")) end
+	if Shared.aName("Bonehead") ~= "a Bonehead" then bad("aName(Bonehead) is %s", Shared.aName("Bonehead")) end
+	if Shared.aName("Orrery Golem") ~= "an Orrery Golem" then bad("aName(Orrery Golem) is %s", Shared.aName("Orrery Golem")) end
+	if Shared.bareName("Theorist") ~= "Theorist" then bad("a name that only starts with \"The\" lost it") end
+	for kind, def in pairs(Shared.ENEMIES) do
+		local said = "You possessed " .. Shared.aName(def.name) .. "! INSIDE " .. string.upper(Shared.aName(def.name)) .. ". You have the " .. Shared.bareName(def.name) .. "'s attack"
+		if string.find(said, "a The ", 1, true) or string.find(said, "A THE ", 1, true) or string.find(said, "the The ", 1, true) then bad("%s: %s", kind, said) end
 	end
 end)
 
@@ -651,7 +996,7 @@ test("remix gives the same run for the same seed", function(bad)
 	if not differs then bad("20 seeds all gave the same remix") end
 end)
 
-test("remix rolls a layout and two different waves for every fight room", function(bad)
+test("remix rolls a layout and two different waves for every fight room (a mini boss's room: it alone)", function(bad)
 	for seed = 1, 50 do
 		local r = Shared.remix(Random.new(seed))
 		for _, room in ipairs(Shared.ROOMS) do
@@ -659,7 +1004,10 @@ test("remix rolls a layout and two different waves for every fight room", functi
 				local layout = r.layouts[room.id]
 				if not (layout and Shared.LAYOUTS[room.base][layout]) then bad("seed %d: %s's layout %s doesn't exist", seed, room.id, tostring(layout)) end
 				local waves = r.waves[room.id]
-				if not waves or not waves[1] or not waves[2] then bad("seed %d: %s hasn't two waves", seed, room.id)
+				if room.mini then
+					if not deepEqual(waves, { { [room.mini] = 1 } }) then bad("seed %d: %s isn't one wave of one %s", seed, room.id, room.mini) end
+					if not r.cardRooms[room.id] then bad("seed %d: the mini boss's %s deals no card", seed, room.id) end
+				elseif not waves or not waves[1] or not waves[2] then bad("seed %d: %s hasn't two waves", seed, room.id)
 				elseif rawequal(waves[1], waves[2]) then bad("seed %d: %s got the same wave twice", seed, room.id) end
 			elseif r.layouts[room.id] or r.waves[room.id] then
 				bad("seed %d: %s isn't a fight room but got a layout or waves", seed, room.id)
@@ -669,7 +1017,7 @@ test("remix rolls a layout and two different waves for every fight room", functi
 	end
 end)
 
-test("remix deals cards in CARD_ROOMS fight rooms a floor", function(bad)
+test("remix deals cards in CARD_ROOMS fight rooms a floor, plus every mini boss's room", function(bad)
 	for seed = 1, 50 do
 		local r = Shared.remix(Random.new(seed))
 		local perFloor = {}
@@ -679,11 +1027,13 @@ test("remix deals cards in CARD_ROOMS fight rooms a floor", function(bad)
 			perFloor[room.floor] = (perFloor[room.floor] or 0) + 1
 		end
 		for f in ipairs(Shared.FLOORS) do
-			local fights = 0
+			local fights, minis = 0, 0
 			for _, room in ipairs(Shared.ROOMS) do
-				if room.kind == "fight" and room.floor == f then fights += 1 end
+				if room.kind == "fight" and room.floor == f then
+					if room.mini then minis += 1 else fights += 1 end
+				end
 			end
-			local want = math.min(Shared.CARD_ROOMS, fights)
+			local want = math.min(Shared.CARD_ROOMS, fights) + minis
 			if (perFloor[f] or 0) ~= want then bad("seed %d: floor %d has %d card rooms, not %d", seed, f, perFloor[f] or 0, want) end
 		end
 	end
@@ -819,6 +1169,8 @@ test("hasPossessed spots possessable kinds and their golden versions only", func
 	local cases = {
 		[""] = false, ["keeper"] = false, ["keeper_master,bell"] = false, ["bonehead"] = true, ["keeper,wick_golden"] = true,
 		["bulwark_golden"] = true, ["seer"] = true, ["boneheadx"] = false, ["thistle"] = true, ["heartwood"] = false, ["thornback"] = true, ["heartwood,mourner_golden"] = true,
+		-- (Killing the Hedgewarden gives its entry to everyone, so it proves nothing about possessing.)
+		["warden"] = false, ["keeper,warden,heartwood"] = false, ["warden,thistle"] = true,
 	}
 	for list, want in pairs(cases) do
 		if Shared.hasPossessed(list) ~= want then bad("hasPossessed(%q) isn't %s", list, tostring(want)) end
@@ -876,6 +1228,153 @@ test("gunList shows every gun once, pistol first, and gunSource and gunStats wor
 	for id, a in pairs(Shared.ATTACKS) do
 		if a.gun and not a.form and not seen[id] then bad("%s is missing from the list", id) end
 	end
+end)
+
+test("every higher floor's gun is sold at the Forge once found, and stays off the daily", function(bad)
+	local sold = {}
+	for _, item in ipairs(Shared.GUN_SHOP) do sold[item.id] = item.cost end
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.gun and a.floor and not a.form then
+			if not sold[id] then bad("%s is a floor %d gun but not at the Forge", id, a.floor) end
+			if a.found then bad("%s is a floor gun and found-only", id) end
+			if table.find(Shared.DAILY_GUNS, id) then bad("%s is a floor gun on the daily's list", id) end
+		end
+	end
+end)
+
+test("the garden's guns keep the plan's numbers and prices", function(bad)
+	local plan = {
+		whirligig = { cost = 100, cooldown = 0.9, speed = 40, damage = 2, radius = 0.7, clip = 3, reload = 1.5, life = 0.6 },
+		hummingbird = { cost = 105, cooldown = 0.14, speed = 100, damage = 3.2, radius = 0.4, clip = 12 },
+		changeling = { cost = 110, cooldown = 0.55, speed = 90, damage = 5, radius = 0.5, clip = 4, reload = 1.4 },
+		graft = { cost = 115, cooldown = 0.3, speed = 80, damage = 2.5, radius = 0.45, clip = 8, reload = 1.2 },
+	}
+	local sold = {}
+	for _, item in ipairs(Shared.GUN_SHOP) do sold[item.id] = item.cost end
+	for id, want in pairs(plan) do
+		local a = Shared.ATTACKS[id]
+		if not a then bad("%s is missing", id) continue end
+		if a.floor ~= 5 then bad("%s isn't on floor 5", id) end
+		if sold[id] ~= want.cost then bad("%s costs %s, not %d", id, tostring(sold[id]), want.cost) end
+		for key, v in pairs(want) do
+			if key ~= "cost" and a[key] ~= v then bad("%s.%s is %s, not %s", id, key, tostring(a[key]), tostring(v)) end
+		end
+		if not (a.desc and a.kick and a.shell and a.color) then bad("%s is missing its desc, kick, shell or colour", id) end
+		if #a.angles ~= 1 or a.angles[1] ~= 0 then bad("%s doesn't fire one straight shot", id) end
+		if not Shared.rangeGun(id) then bad("%s can't be tried on the Firing Range", id) end
+		if not Shared.canStartWith(id) then bad("%s can't be a starting gun once bought", id) end
+	end
+	local w, s, g = Shared.ATTACKS.whirligig.whirl, Shared.ATTACKS.changeling.swap, Shared.ATTACKS.hummingbird.graze
+	if not (w.radius == 10 and w.pull == 9 and w.stop == 1.5 and w.life == 2.5 and w.tick == 0.5 and w.damage == 1.5 and w.max == 2) then bad("the whirl isn't the plan's") end
+	if not (s.cooldown == 1.2 and s.invuln == 0.5 and s.daze == 0.8) then bad("the swap isn't the plan's") end
+	if not (g.radius == 3.2 and g.trickle == 1.2 and g.rangeTrickle == 0.25) then bad("the graze isn't the plan's") end
+	-- A swap's moment unhurt must not outlast the enemy's daze (or it could walk into you while you can't be hit back).
+	if s.invuln > s.daze then bad("the swap's invulnerability outlasts the daze") end
+	-- The Hummingbird never reloads: a clip, but no reload time, and only its trickle and grazes fill it.
+	if Shared.ATTACKS.hummingbird.reload then bad("the Hummingbird has a reload") end
+	if g.radius <= Shared.PLAYER_RADIUS + Shared.ENEMY_BULLET_RADIUS then bad("a graze ring no wider than a hit") end
+	local gv = Shared.ATTACKS.graft.graft
+	if not (gv.weakAt == 0.7 and gv.reach == 30 and gv.leap == true) then bad("the graft isn't the plan's") end
+	-- (Risk 2's guard: the plan's suggested 3 s, and it must be there at all or chained leaps keep you in bodies.)
+	if gv.gap ~= 3 then bad("the gap after a body taken through the graft is %s, not the plan's 3 s", tostring(gv.gap)) end
+	if gv.weakAt <= Shared.WEAK_AT or gv.weakAt >= 1 then bad("a graft doesn't make an enemy weak sooner") end
+end)
+
+test("only what can be possessed today can be grafted, never a boss nor the mini boss", function(bad)
+	for kind, def in pairs(Shared.ENEMIES) do
+		local can = Shared.graftable(kind)
+		if (def.boss or def.mini) and can then bad("%s can be grafted", kind) end
+		if not table.find(Shared.POSSESSABLE, kind) and can then bad("%s can be grafted but not possessed", kind) end
+		if table.find(Shared.POSSESSABLE, kind) and not def.boss and not def.mini and not can then bad("%s can be possessed but not grafted", kind) end
+	end
+	if not Shared.graftable("bonehead") or Shared.graftable("warden") or Shared.graftable("heartwood") or Shared.graftable("nonsense") then bad("the sample kinds came out wrong") end
+end)
+
+test("a graft makes an enemy weak sooner, but never a boss's or the mini boss's", function(bad)
+	local gv = Shared.ATTACKS.graft.graft
+	local E = Shared.ENEMIES
+	if Shared.weakAt(E.bonehead, false, gv.weakAt) ~= gv.weakAt then bad("a grafted bonehead isn't weak at %g", gv.weakAt) end
+	if Shared.weakAt(E.bonehead, true, gv.weakAt) ~= math.max(gv.weakAt, 0.6) then bad("the party twist and a graft don't take the larger") end
+	if Shared.weakAt(E.warden, false, gv.weakAt) ~= Shared.WEAK_AT then bad("a graft would make the Hedgewarden kneel early") end
+	if Shared.weakAt(E.heartwood, false, gv.weakAt) ~= Shared.WEAK_AT then bad("a graft changed a boss's weak share") end
+	if Shared.weakAt(E.thistle, false, nil) ~= E.thistle.weakAt then bad("no graft changed the Thistle's own weak share") end
+end)
+
+test("a graft's reach: the plan's 30 studs, Long Reach on top, and never less than an ordinary possession", function(bad)
+	local function fake(attrs)
+		return { GetAttribute = function(_, name) return attrs[name] end }
+	end
+	local gv = Shared.ATTACKS.graft.graft
+	if Shared.graftReach(fake({}), 2) ~= gv.reach then bad("a plain graft reaches %g, not %g", Shared.graftReach(fake({}), 2), gv.reach) end
+	if Shared.graftReach(fake({ Reach = 5 }), 2) ~= gv.reach + 5 then bad("Long Reach doesn't reach farther with a graft") end
+	if Shared.graftReach(fake({}), 40) < Shared.possessRange(fake({})) + 40 then bad("a graft on a huge enemy reaches less than an ordinary possession") end
+	if gv.reach <= Shared.POSSESS_RANGE + 3 then bad("a graft reaches hardly farther than an ordinary possession") end
+end)
+
+test("whirlStep drags toward the middle at the pull's speed, stops short, and leaves what's out of reach", function(bad)
+	local w = Shared.ATTACKS.whirligig.whirl
+	local c = Vector3.new(0, 3, 0)
+	local p = Shared.whirlStep(Vector3.new(8, 3, 0), c, w, 0.1)
+	if not near(p.X, 8 - w.pull * 0.1) or not near(p.Z, 0) then bad("one step from 8 went to (%g, %g)", p.X, p.Z) end
+	if p.Y ~= 3 then bad("it changed the height") end
+	p = Shared.whirlStep(Vector3.new(2, 3, 0), c, w, 1)
+	if not near(p.X, w.stop) then bad("a long step from 2 went to %g, not %g", p.X, w.stop) end
+	p = Shared.whirlStep(Vector3.new(1, 3, 0), c, w, 0.1)
+	if p.X ~= 1 then bad("something inside the stop moved") end
+	p = Shared.whirlStep(Vector3.new(0, 3, w.radius + 0.5), c, w, 0.1)
+	if p.Z ~= w.radius + 0.5 then bad("something out of reach moved") end
+	-- Over its whole life, from anywhere in reach, it never passes the middle.
+	local q = Vector3.new(-6, 3, 7)
+	for _ = 1, math.ceil(w.life * 60) do q = Shared.whirlStep(q, c, w, 1 / 60) end
+	if (q - c).Magnitude < w.stop - 1e-6 then bad("it was dragged past the stop, %g from the middle", (q - c).Magnitude) end
+end)
+
+test("spotClear keeps a swap inside the room and out of pillars and standing props", function(bad)
+	local room = { x = 100, z = 50, w = 40, d = 30, pillars = { { 10, 0, 4 } }, props = { { x = 90, z = 50, hx = 1, hz = 2, dead = false }, { x = 100, z = 60, hx = 1, hz = 1, dead = true } } }
+	local function clear(x, z, r) return Shared.spotClear(room, Vector3.new(x, 3, z), r) end
+	if not clear(100, 50, 1) then bad("the middle isn't clear") end
+	if clear(119.5, 50, 1) or clear(100, 64.5, 1) then bad("a spot against the wall is clear") end
+	if clear(150, 50, 1) then bad("a spot outside the room is clear") end
+	if clear(110, 50, 1) or clear(112.5, 50, 1) then bad("a spot in or touching the pillar is clear") end
+	if not clear(113.2, 50, 1) then bad("a spot just off the pillar isn't clear") end
+	if clear(90, 51, 1) then bad("a spot on a standing prop is clear") end
+	if not clear(100, 60, 1) then bad("a broken prop still blocks") end
+	if clear(117, 50, 2.5) and not clear(117, 50, 1) then bad("a bigger thing fits where a smaller one doesn't") end
+end)
+
+test("swapFits: a Changeling swap is a real trade of places, or none", function(bad)
+	local r, pr = Shared.ENEMIES.mourner.radius, 1
+	local function v(x, z) return Vector3.new(x, 3, z) end
+	-- An ordinary swap across the room: fine, and still fine when a wall pushes the enemy in a little.
+	if not Shared.swapFits(v(0, 0), v(0, 0), v(20, 0), r, pr) then bad("a plain swap doesn't fit") end
+	if not Shared.swapFits(v(0, 0), v(r + 0.9, 0), v(20, 0), r, pr) then bad("a swap pushed off a wall a little doesn't fit") end
+	-- Pushed far from where you stood (round a prop), or both of you ending on one spot: no swap.
+	if Shared.swapFits(v(0, 0), v(6, 0), v(20, 0), r, pr) then bad("a swap that puts the enemy 6 studs from your spot fits") end
+	if Shared.swapFits(v(0, 0), v(0, 0), v(1.5, 0), r, pr) then bad("a point-blank swap that leaves you on top of each other fits") end
+	if Shared.swapFits(v(0, 0), v(2, 0), v(3, 0), r, pr) then bad("a swap pushed onto the enemy's own spot fits") end
+end)
+
+test("a Graftvine leap needs a weak graft: a grafted Mourner at 90% isn't weak, at 70% it is", function(bad)
+	-- (Piper's leap test, 2026-11-10: the grafted Mourner was at 90%, so no leap was due.)
+	local m, gv = Shared.ENEMIES.mourner, Shared.ATTACKS.graft.graft
+	local at = Shared.weakAt(m, false, gv.weakAt)
+	if 0.9 <= at then bad("a grafted Mourner at 90%% is already weak (weak at %g)", at) end
+	if 0.7 > at then bad("a grafted Mourner at 70%% isn't weak yet (weak at %g)", at) end
+	if 0.5 <= Shared.weakAt(m, false, nil) then bad("an ungrafted Mourner at 50%% is weak") end
+	if not Shared.graftable("mourner") or not Shared.graftable("thistle") then bad("a Mourner or a Thistle can't be grafted") end
+end)
+
+test("a fight left with nobody inside starts over soon, but not before a moment's grace", function(bad)
+	-- (Long enough that a player pulled in at a fight's start is always counted first; short enough not to strand anyone.)
+	if not (Shared.EMPTY_FIGHT >= 2 and Shared.EMPTY_FIGHT <= 10) then bad("an empty fight waits %s s to start over", tostring(Shared.EMPTY_FIGHT)) end
+end)
+
+test("ammoFollow takes the shots still on their way off the server's count, within the clip", function(bad)
+	if Shared.ammoFollow(5, 10, 10, 12) ~= 5 then bad("nothing on its way, and the count isn't the server's") end
+	if Shared.ammoFollow(5, 10, 12, 12) ~= 3 then bad("two on their way didn't come off") end
+	if Shared.ammoFollow(1, 10, 14, 12) ~= 0 then bad("it went below empty") end
+	if Shared.ammoFollow(20, 10, 10, 12) ~= 12 then bad("it went past the clip") end
+	if Shared.ammoFollow(5, 12, 10, 12) ~= 5 then bad("a server ahead of the screen took shots off") end
 end)
 
 test("turnBullet turns a bullet in place and keeps its speed", function(bad)

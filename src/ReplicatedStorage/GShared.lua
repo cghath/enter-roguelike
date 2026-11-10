@@ -16,20 +16,40 @@ Shared.ROLL_COOLDOWN = 0.15
 Shared.WEAK_AT = 0.4 -- enemies at 40% health or less are weakened and can be possessed
 Shared.DAZE_TIME = 2.5 -- a newly weakened enemy is stunned this long
 Shared.NEWBIE_DAZE_TIME = 7 -- ...or this long while someone in the game has never possessed anything yet
-Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer", "cogling", "cuckoo", "soldier", "thistle", "thornback", "mourner" }
+Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "chorister", "gargoyle", "bellringer", "wisp", "golem", "seer", "cogling", "cuckoo", "soldier", "thistle", "thornback", "mourner", "warden" }
+-- The share of its health at or below which an enemy is weak (def.weakAt for one that turns weak sooner; the daily's
+-- party twist makes it 0.6 for all). graft: the share from a Graftvine graft on it, if it has one (only counted on an
+-- enemy that can be grafted, see Shared.graftable).
+function Shared.weakAt(def, party, graft)
+	return math.max(def.weakAt or Shared.WEAK_AT, party and 0.6 or 0, graft and not def.boss and not def.mini and graft or 0)
+end
 
--- True if this Bestiary list ("bonehead,wick_golden,...") shows the player has possessed something before.
+-- True if this Bestiary list ("bonehead,wick_golden,...") shows the player has possessed something before. (Not a mini
+-- boss's entry: killing one gives it too, as a boss's kill does.)
 function Shared.hasPossessed(collected)
 	for _, kind in ipairs(Shared.POSSESSABLE) do
-		if string.find("," .. (collected or "") .. ",", "," .. kind .. "[,_]") then return true end
+		local def = Shared.ENEMIES[kind]
+		if not (def and def.mini) and string.find("," .. (collected or "") .. ",", "," .. kind .. "[,_]") then return true end
 	end
 	return false
+end
+-- An enemy's name as words say it: bareName drops a name's own "The " (for "the Hedgewarden's attack"); aName puts
+-- "a" or "an" before it, or "the" for one that had its own ("You possessed the Hedgewarden!", never "a The ...").
+function Shared.bareName(name)
+	return (string.gsub(name, "^The ", ""))
+end
+function Shared.aName(name)
+	local bare = Shared.bareName(name)
+	if bare ~= name then return "the " .. bare end
+	return (string.find(name, "^[AEIOUaeiou]") and "an " or "a ") .. name
 end
 Shared.POSSESS_RANGE = 9
 Shared.EJECT_RADIUS = 12 -- leaving a body clears enemy bullets this close
 Shared.ENEMY_BULLET_LIFE = 7
 Shared.PLAYER_BULLET_LIFE = 1.4
 Shared.ENEMY_BULLET_RADIUS = 0.6
+Shared.CONTACT_REACH = 1.2 -- a charging enemy hurts a player whose middle comes within its radius plus this
+Shared.EMPTY_FIGHT = 4 -- seconds a fight can go on with nobody up inside its room before it starts over (see checkRooms)
 
 -- Attacks: your guns, plus the attack you get inside each kind of enemy.
 -- angles are degrees either side of where you aim; ring fires evenly all the way round;
@@ -105,6 +125,39 @@ Shared.ATTACKS = {
 	gear = { name = "Gear Grinder", gun = true, floor = 4, cooldown = 0.65, speed = 48, damage = 6, radius = 1, angles = { 0 }, pierce = true, wallSplit = "gear_shard", life = 3.2, clip = 5, reload = 1.4, kick = 0.9, shell = Color3.fromRGB(150, 120, 80),
 		color = Color3.fromRGB(225, 185, 100), desc = "Flings a spinning sawtooth gear that cuts through enemies and breaks into three bouncing gears when it hits a wall" },
 	gear_shard = { name = "Gear Grinder", gun = true, form = true, cooldown = 1, speed = 52, damage = 2.5, radius = 0.6, angles = { -35, 0, 35 }, pierce = true, bounce = 2, life = 1.5, color = Color3.fromRGB(225, 185, 100) },
+	-- The Dawnlit Garden's guns (floor = 5).
+	-- Whirligig (whirl): a seed that flies for its life (or until it hits something), then becomes a whirl there for
+	-- whirl.life seconds: every enemy within whirl.radius that can be moved (not a boss, the mini boss, nor one that never
+	-- moves or sits as stone) is dragged toward its middle at whirl.pull studs a second, stopping whirl.stop short, and
+	-- everything in it takes whirl.damage every whirl.tick seconds. At most whirl.max of yours at once (a new one ends
+	-- your oldest). See Shared.whirlStep, and special.addWhirl on the server.
+	whirligig = { name = "Whirligig", gun = true, floor = 5, cooldown = 0.9, speed = 40, damage = 2, radius = 0.7, angles = { 0 }, life = 0.6,
+		whirl = { radius = 10, pull = 9, stop = 1.5, life = 2.5, tick = 0.5, damage = 1.5, max = 2 }, clip = 3, reload = 1.5, kick = 0.7, shell = Color3.fromRGB(170, 130, 80),
+		color = Color3.fromRGB(190, 235, 140), desc = "Plants a whirl that drags enemies together (not bosses)" },
+	-- Changeling (swap): the first enemy a shot hits trades places with you (not a boss, the mini boss, nor one that
+	-- never moves or sits as stone; a shield that stops the shot stops the swap). You can't be hit for swap.invuln
+	-- seconds after, the enemy is dazed for swap.daze, and you swap at most once every swap.cooldown. See
+	-- special.swapWith on the server.
+	changeling = { name = "Changeling", gun = true, floor = 5, cooldown = 0.55, speed = 90, damage = 5, radius = 0.5, angles = { 0 },
+		swap = { cooldown = 1.2, invuln = 0.5, daze = 0.8 }, clip = 4, reload = 1.4, kick = 0.8, shell = Color3.fromRGB(200, 150, 235),
+		color = Color3.fromRGB(235, 150, 255), desc = "Hit an enemy to swap places with it (not bosses)" },
+	-- Hummingbird (graze): never reloads. Each enemy bullet that comes within graze.radius of you without hitting you
+	-- adds a shot, once a bullet (judged on the server, from its own bullet paths), and a shot trickles back every
+	-- graze.trickle seconds (graze.rangeTrickle on the Firing Range, where there are no enemy bullets). See
+	-- special.updateGraze on the server.
+	hummingbird = { name = "Hummingbird", gun = true, floor = 5, cooldown = 0.14, speed = 100, damage = 3.2, radius = 0.4, angles = { 0 },
+		graze = { radius = 3.2, trickle = 1.2, rangeTrickle = 0.25 }, clip = 12, kick = 0.3, shell = Color3.fromRGB(120, 200, 140),
+		color = Color3.fromRGB(110, 235, 160), desc = "Never reloads. Let enemy bullets brush past you to refill it" },
+	-- Graftvine (graft): the first enemy a shot hits is grafted, yours, one at a time (a new graft moves it; never a
+	-- boss, the mini boss, nor anything that can't be possessed; a shield that stops the shot, or stone it bounces off,
+	-- stops the graft). A grafted enemy turns weak at graft.weakAt of its health instead of Shared.WEAK_AT, for
+	-- everyone. Once it's weak you can possess it from graft.reach studs (in the same room), and with graft.leap, leaving
+	-- a body (or one wearing out) jumps you straight into it. gap: risk 2 of docs/FLOOR5-PLAN.md, so chained leaps can't
+	-- keep you in bodies: for gap seconds after you come out of a body you took that way (leaping, or from beyond an
+	-- ordinary reach), your graft can only be possessed up close. See special.graftCan on the server.
+	graft = { name = "Graftvine", gun = true, floor = 5, cooldown = 0.3, speed = 80, damage = 2.5, radius = 0.45, angles = { 0 },
+		graft = { weakAt = 0.7, reach = 30, leap = true, gap = 3 }, clip = 8, reload = 1.2, kick = 0.4, shell = Color3.fromRGB(120, 150, 70),
+		color = Color3.fromRGB(150, 230, 120), desc = "Graft an enemy: possess it early, from afar, and leap into it when you leave a body" },
 	-- A belfry mantel clock's two hands, flung out as it breaks (see Shared.PROPS): heavy, spinning, piercing.
 	clockhand = { name = "Clock hand", gun = true, form = true, cooldown = 1, speed = 50, damage = 6, radius = 0.8, angles = { 0 }, pierce = true, life = 0.9, color = Color3.fromRGB(70, 80, 140) },
 	stardust = { name = "Starcaller", gun = true, form = true, cooldown = 1, speed = 40, damage = 2, radius = 0.45, angles = { -70, -35, 0, 35, 70 }, home = 7, life = 0.9, color = Color3.fromRGB(190, 220, 255) },
@@ -133,6 +186,8 @@ Shared.ATTACKS = {
 	-- Thornback: a tough body with a front shield. Mourner: tears lobbed over cover (the Bomb Digger's, a little weaker).
 	thornback = { name = "Bramble shot", cooldown = 0.55, speed = 72, damage = 3.5, radius = 0.55, angles = { -12, 0, 12 }, shield = true, color = Color3.fromRGB(150, 175, 95) },
 	mourner = { name = "Tears", cooldown = 0.85, lob = true, range = 32, flight = 0.7, damage = 6, blast = 5.5, radius = 0.7, angles = { 0 }, color = Color3.fromRGB(175, 220, 255) },
+	-- The Hedgewarden: a short-reaching fan from its great shears, behind a front shield.
+	warden = { name = "Great shears", cooldown = 0.6, speed = 68, damage = 3, radius = 0.55, angles = { -24, -16, -8, 0, 8, 16, 24 }, life = 0.5, shield = true, color = Color3.fromRGB(190, 200, 170) },
 }
 
 -- The split attacks (a Rose Window's shards, a Starcaller's stardust, a Gear Grinder's broken gears): shots that come
@@ -206,6 +261,40 @@ Shared.CLASH = { radius = 7, mult = 1, cooldown = 1.5 }
 -- within radius for life seconds. (A puff a swing for longer than the gap between swings was a bullet-proof bubble.)
 Shared.PUDDLE = { radius = 3.4, life = 3, tick = 0.4, damage = 1.4, max = 10 }
 Shared.SMOKE = { radius = 4.5, life = 0.8, every = 3 }
+-- Whirligig: where a whirl (w: the gun's whirl table) drags something at pos over dt seconds, before it's kept in its
+-- room: toward the middle, never past w.stop short of it, and nothing once it's w.radius or more away.
+function Shared.whirlStep(pos, center, w, dt)
+	local to = Vector3.new(center.X - pos.X, 0, center.Z - pos.Z)
+	local d = to.Magnitude
+	if d >= w.radius or d <= w.stop then return pos end
+	return pos + to.Unit * math.min(w.pull * dt, d - w.stop)
+end
+-- Whether something r studs across (its radius) can stand at pos in room: inside the room with a stud to spare, clear
+-- of its pillars and of its props still standing. (A Changeling swap goes nowhere that isn't.)
+function Shared.spotClear(room, pos, r)
+	if math.abs(pos.X - room.x) > room.w / 2 - r - 1 or math.abs(pos.Z - room.z) > room.d / 2 - r - 1 then return false end
+	for _, p in ipairs(room.pillars or {}) do
+		local reach = (p[3] or 4) / 2 + r - 0.01
+		if math.abs(pos.X - room.x - p[1]) < reach and math.abs(pos.Z - room.z - p[2]) < reach then return false end
+	end
+	for _, q in ipairs(room.props or {}) do
+		if not q.dead and math.abs(pos.X - q.x) < q.hx + r - 0.01 and math.abs(pos.Z - q.z) < q.hz + r - 0.01 then return false end
+	end
+	return true
+end
+-- Changeling: whether a swap is a real trade of places, all or nothing. from: where the player stands; mine: where the
+-- enemy would go (from, pushed out of walls, pillars and props for its radius r); yours: where the player would go (the
+-- enemy's spot). The enemy must land about where the player was (pushed no more than r + 1), and the two must not end
+-- up on top of each other (at least r + playerR apart).
+function Shared.swapFits(from, mine, yours, r, playerR)
+	local function gap(a, b) return math.sqrt((a.X - b.X) ^ 2 + (a.Z - b.Z) ^ 2) end
+	return gap(mine, from) <= r + 1 and gap(mine, yours) >= r + playerR
+end
+-- Hummingbird: what a screen's clip should read when the server says it holds `count` after `heard` shots from that
+-- screen, which has sent `sent` (the shots still on their way will each take one).
+function Shared.ammoFollow(count, heard, sent, clip)
+	return math.clamp(count - math.max(0, sent - heard), 0, clip)
+end
 
 -- The gun a player is firing right now and its attack id: the Two-Faced Revolver's wailing face while TrickForm is set.
 -- (Bodies' attacks are separate; clips always go by the Gun attribute.)
@@ -293,13 +382,21 @@ Shared.ENEMIES = {
 	-- The Dawnlit Garden's enemies.
 	-- A white dandelion clock on spindly stalk legs: darts to a spot near you, trembles, then puffs a ring of seeds
 	-- that hang frozen a moment and drift outward. Each puff turns the ring, so the gaps move.
-	thistle = { floor = 5, name = "Thistle", hp = 11, radius = 1.3, speed = 10, bodyHP = 6, decay = 0.3, walk = 21, attack = "thistle", color = Color3.fromRGB(245, 245, 230) },
+	-- (So little health that a shotgun blast or a gatling went straight past its weak moment: it turns weak sooner,
+	-- weakAt, and for grace seconds after that no hit can finish it. See damageEnemy.)
+	thistle = { floor = 5, name = "Thistle", hp = 11, radius = 1.3, speed = 10, bodyHP = 6, decay = 0.3, walk = 21, attack = "thistle", weakAt = 0.6, grace = 0.5, color = Color3.fromRGB(245, 245, 230) },
 	-- A boar-sized ball of bramble: walks at you, charges (as a Grave Brute does) dropping pairs of thorns that hang
 	-- a moment and then fly out sideways, and ends the charge with three shots at you.
 	thornback = { floor = 5, name = "Thornback", hp = 26, radius = 2.2, speed = 6, bodyHP = 11, decay = 0.3, walk = 16, attack = "thornback", color = Color3.fromRGB(110, 95, 60) },
 	-- A veiled stone garden statue: keeps its distance (as a Bomb Digger does), kneels and lobs three tears that
 	-- burst into rings, and every third time turns to stone a moment (shots bounce off, as off a Gargoyle).
 	mourner = { floor = 5, name = "Mourner", hp = 16, radius = 1.7, speed = 5, bodyHP = 8, decay = 0.3, walk = 17, attack = "mourner", color = Color3.fromRGB(200, 205, 215) },
+	-- The garden's mini boss (mini: the one enemy of the Hedge Court, never golden, with the boss bar, but not the
+	-- floor's boss: beating it clears its room like any fight). A hulking knight of clipped hedge whose shield guards
+	-- its front; it lunges, and is open all round while stuck after one. See Shared.HEDGEWARDEN and Server/Enemies.
+	-- (hp and shield tuned 2026-11-10 from 160 and 0.2, so a careful solo Pistol kill takes 60 to 90 s and one that
+	-- only ever hits its front under 3 minutes: see the test "the Hedgewarden's fight takes...".)
+	warden = { floor = 5, name = "The Hedgewarden", mini = true, hp = 130, radius = 3.2, speed = 8, bodyHP = 18, decay = 0.3, walk = 15, attack = "warden", shield = 0.25, color = Color3.fromRGB(80, 130, 70) },
 	-- The garden's boss, the top of the spire: a vast white tree that never moves. Cycles curtains of bullets (roots
 	-- breaking along lines, petals that hang then ride the wind, seed pods), adds a petal spiral below half health,
 	-- and at a third its heart opens: it takes more damage, and fires a root in every rest. See Server/Enemies.
@@ -327,7 +424,7 @@ Shared.HEARTWOOD = {
 	bloom = { length = 3.2, every = 0.12, arms = 5, speed = 17, curl = 0.5, turn = 9 },
 	summons = {
 		{ at = 0.66, banner = "The Heartwood wakes its garden!", kinds = { "thistle", "mourner", "thistle" } },
-		{ at = 0.33, banner = "The heart opens!", kinds = { "thistle", "thornback", "thistle" } },
+		{ at = 0.33, banner = "The heart opens! Hit it now!", kinds = { "thistle", "thornback", "thistle" } },
 	},
 }
 -- How far out along a root its bullets start, for a root that can reach `reach` studs before a wall.
@@ -348,6 +445,70 @@ function Shared.rootAngles(aim, rage)
 		table.insert(list, aim + (i - (n - 1) / 2) * spread)
 	end
 	return list
+end
+
+-- The Hedgewarden's duel (docs/FLOOR5-PLAN.md, part 4), its numbers in one place. Times are seconds, speeds studs a
+-- second, angles degrees. It walks at you for `walk` (turning at most `turn` radians a second, so you can get round
+-- its guard), then does the next pattern of `order`, and walks again. Below rage (a share of its health) it walks at
+-- rageSpeed and each lunge is rageLunges in a row. Once it has knelt (weak) and got up, it moves, turns and fires
+-- `risen` times as fast; the lunge's warning and the time it's stuck stay the same, as they're the player's.
+-- It only lunges at you down a clear line: with a hedge or a prop between, it walks round it first (for at most `hunt`
+-- seconds of not seeing you, then it does its next pattern that isn't a lunge instead).
+-- lunge: a warning line (`length` long, as wide as what it hurts, Shared.lungeWarnWidth) shows for warn; then it
+--   dashes down it for `time` at `speed`, hurting whoever it touches, and its shears snap: `snap` bullets `snapGap`
+--   apart, aimed at you, that hang for snapHang (so they're seen) and then fly at snapSpeed. Then it's stuck for
+--   `stuck`, shears in the ground, its guard down (open from every side). In a row of lunges it pauses `between`
+--   before the next warning instead, and is stuck after the last. Anything in its way (a wall, a hedge, a prop) ends
+--   that lunge where it is; the row carries on unless it can't see you any more.
+-- clip: it plants its feet for `warn` (the windup), then one full turn on the spot in `time`, its guard turning with
+--   it; every `every`, a bullet from each blade tip (`tip` studs out, on opposite sides) at `speed`: a two-armed spiral.
+-- hedgerow: `rows` rows of thorns across the whole room, `apart` studs apart, on its side of you; a thorn every
+--   `every` studs but for one `gap`-stud gap a row (never within `clear` of where you stand). They hang for hang (the
+--   rows `stagger` apart), then roll across the room at you at `speed`.
+Shared.HEDGEWARDEN = {
+	order = { "lunge", "lunge", "clip", "lunge", "hedgerow" },
+	walk = 1.1, turn = 1.6, rage = 0.66, rageSpeed = 10, rageLunges = 3, risen = 1.25, hunt = 2.5,
+	lunge = { warn = 0.7, length = 30, time = 0.45, speed = 42, snap = 7, snapGap = 12, snapSpeed = 22, snapHang = 0.35, stuck = 1.4, between = 0.35 },
+	clip = { warn = 0.4, time = 1.6, every = 0.07, speed = 18, tip = 4.5 },
+	hedgerow = { rows = 3, apart = 8, every = 4, gap = 9, clear = 10, hang = 0.8, stagger = 0.6, speed = 10 },
+}
+-- How wide a lunge's warning line is drawn, for an enemy `radius` across: all of what its touch hurts (a player whose
+-- middle comes within radius + Shared.CONTACT_REACH of its middle, either side), so a player whose body is clear of the
+-- line is never hit.
+function Shared.lungeWarnWidth(radius)
+	return 2 * (radius + Shared.CONTACT_REACH)
+end
+-- Where a hedgerow's rows lie along the way they roll (sign: +1 or -1, toward you), between lo and hi: the first at
+-- `at` (where the Hedgewarden is), the rest behind it, all moved up together if that would put any past the wall.
+function Shared.hedgerowRows(at, sign, lo, hi)
+	local R = Shared.HEDGEWARDEN.hedgerow
+	local reach = (R.rows - 1) * R.apart
+	at = sign > 0 and math.clamp(at, lo + reach, hi) or math.clamp(at, lo, hi - reach)
+	local list = {}
+	for k = 0, R.rows - 1 do
+		table.insert(list, at - sign * k * R.apart)
+	end
+	return list
+end
+-- Where a row's thorns lie across the room (from lo to hi), leaving the gap round gapAt.
+function Shared.hedgerowSpots(lo, hi, gapAt)
+	local R = Shared.HEDGEWARDEN.hedgerow
+	local list = {}
+	for c = lo, hi, R.every do
+		if math.abs(c - gapAt) >= R.gap / 2 then table.insert(list, c) end
+	end
+	return list
+end
+
+-- How many of an enemy a wave spawns: n of it, times the tier's count, plus a random share of one (roll, 0 to 1).
+-- A mini boss is always exactly one, on every tier.
+function Shared.spawnCount(def, n, count, roll)
+	if def.mini then return 1 end
+	return math.floor(n * count + roll)
+end
+-- Whether an enemy can turn up golden: never a boss or a mini boss.
+function Shared.canBeGolden(def)
+	return not def.boss and not def.mini
 end
 
 -- The floor --------------------------------------------------------------------
@@ -511,9 +672,8 @@ Shared.FLOORS = {
 				fixed = { { 0, 0, 9 } } }, -- (the wishing fountain)
 			{ id = "mourning", name = "Mourners' Garden", x = -110, z = -220, w = 64, d = 64, kind = "fight", doors = { "S", "E" } },
 			{ id = "reliquary", name = "Gardener's Lodge", x = 110, z = -220, w = 40, d = 40, kind = "chest", doors = { "S", "W" } },
-			-- (The mini boss's room. TEMPORARY: an ordinary fight room until the Hedgewarden exists, build step 6 of
-			-- docs/FLOOR5-PLAN.md, which adds mini = "warden" here and the rules for it in Shared.remix.)
-			{ id = "hedgecourt", name = "The Hedge Court", x = 0, z = -335, w = 80, d = 76, kind = "fight", doors = { "S", "N" } },
+			-- (The mini boss's room: one wave, the Hedgewarden alone, and it always deals a card. See Shared.remix.)
+			{ id = "hedgecourt", name = "The Hedge Court", x = 0, z = -335, w = 80, d = 76, kind = "fight", mini = "warden", doors = { "S", "N" } },
 			{ id = "pergola", name = "The Long Pergola", x = 0, z = -450, w = 48, d = 88, kind = "fight", doors = { "S", "N" } },
 			{ id = "crypt", name = "The Crown", x = 0, z = -600, w = 104, d = 100, kind = "boss", doors = { "S" },
 				pillars = { { -32, -26 }, { 32, -26 }, { -32, 26 }, { 32, 26 } } },
@@ -564,6 +724,10 @@ end
 -- The cathedral: the Cloister's cracked wall (to the shrine) and the Scriptorium's candelabra (to the vault).
 -- The observatory: the Moon Garden's cracked glass (to the shrine) and the Orrery's constellation (to the vault).
 -- The belfry: the Chime Loft's great clock (to the vault), its time shown by the Pendulum Hall's stopped clock.
+-- The garden: the Mourners' Garden's brambled hedge (to the shrine) and the Topiary Walk's three wilted flowerbeds (to
+-- the vault), floor 3's two kinds in floor 3's places. look: how a kind is dressed there ("brambles": a hedge split by
+-- brambles; "beds": flowerbeds that bloom, and a hedge that parts); hint: what shooting a cracked wall says; lit: what
+-- everyone is told as each star (bed) lights, before "(n of 3)".
 Shared.SECRETS = {
 	{ id = "crack", kind = "crack", room = "cloister2", side = "E", to = "shrine2" },
 	{ id = "lever", kind = "lever", room = "scriptorium2", side = "W", to = "vault2", lever = Vector3.new(-24, 0, 21) },
@@ -571,6 +735,10 @@ Shared.SECRETS = {
 	{ id = "stars", kind = "stars", room = "orrery3", side = "W", to = "vault3", stars = { Vector3.new(-12, 0, -26), Vector3.new(26, 0, -12), Vector3.new(-26, 0, 12) } },
 	{ id = "clock", kind = "clock", room = "chime4", side = "W", to = "vault4", dial = Vector3.new(0, 0, 0), dialR = 9,
 		clue = { room = "pendulum4", at = Vector3.new(0, 0, 0), r = 6 } },
+	{ id = "thorns", kind = "crack", room = "mourning5", side = "W", to = "shrine5", look = "brambles",
+		hint = "Brambles have split this wall... a ward or a blast might clear it." },
+	{ id = "beds", kind = "stars", room = "topiary5", side = "W", to = "vault5", look = "beds", lit = "A flowerbed blooms",
+		stars = { Vector3.new(-12, 0, -26), Vector3.new(26, 0, -12), Vector3.new(-26, 0, 12) } },
 }
 -- The clock puzzle's hands: the hour hand points at a whole hour, the minute hand at a quarter (0, 15, 30, 45).
 Shared.CLOCK_QUARTERS = 4
@@ -580,6 +748,73 @@ Shared.SHRINE_COST = 2 -- half-hearts of max health
 Shared.ROOM_BY_ID = {}
 for _, r in ipairs(Shared.ROOMS) do
 	Shared.ROOM_BY_ID[r.id] = r
+end
+
+-- Things worth stopping for, on the Dawnlit Garden (docs/FLOOR5-PLAN.md, part 6): the words of each, and where it is
+-- (room: its id; at: from the room's middle). Words laid in a floor are drawn there by the floor's builder: lines in a
+-- patch w by d studs, or a ring of radius r. A piece with a prompt (its action and object words; range: how close, 7
+-- if not given) can be read: its words (a ring's too) show on a small card on the reader's own screen only (GClient's hud.readCard),
+-- once the room's fight is over. lines: one card; pages: the next one at each press; fortunes: one picked at random
+-- for each player, once a run (pressing again shows the same one), after intro. clear: how far round the piece the
+-- room's props keep away. The server only ever sends a piece's id and which page: every word is here.
+Shared.LORE = {
+	{ id = "laststep", room = "start5", at = Vector3.new(0, 0, -20.4), w = 13.6, d = 2.6, prompt = { "Read", "The last step" },
+		lines = { "WHAT CLIMBS THE SPIRE FEEDS THE SPIRE.", "WHAT REACHES THE TOP MAY YET GO HOME." } },
+	{ id = "sundial", room = "terrace5", at = Vector3.new(0, 0, 0), r = 8.2, clear = 10, range = 10, prompt = { "Read", "Sundial" },
+		ring = "I COUNT ONLY THE HOURS THAT BLOOM" },
+	{ id = "slate", room = "topiary5", at = Vector3.new(27, 0, 9), clear = 2.5, prompt = { "Read", "Gardener's slate" },
+		lines = { "Three beds he never let go dry.", "Stand in each, and the hedge will let you through." } },
+	{ id = "labels", room = "glasshouse5", at = Vector3.new(0, 0, 23), clear = 2.5, prompt = { "Read label", "Specimen case" },
+		pages = {
+			"No. 1,206: a Bonehead of the Crypt. Rattles when watered.",
+			"No. 2,840: a Chorister of the Hollow Cathedral. Still humming.",
+			"No. 3,311: a Star Wisp. Keep out of moonlight.",
+			"No. 4,019: a Windup Soldier. Wilts when its spring runs down.",
+			"No. 4,108: a climber. Name unknown. Reached the fourth floor.",
+			"(Blank. Kept for the next one up the stairs.)",
+		} },
+	{ id = "toolwall", room = "armory5", at = Vector3.new(0, 0, -12.5), w = 24, d = 5, prompt = { "Read", "Chalk words" },
+		lines = { "SHEARS: LENT TO THE WARDEN.", "NEVER RETURNED." } },
+	{ id = "fountain", room = "fountain5", at = Vector3.new(0, 0, 0), range = 8.5, prompt = { "Make a wish", "The fountain" },
+		intro = "You lean over the water. It whispers:",
+		fortunes = {
+			"\"When the petals hang still, the wind is about to turn.\"",
+			"\"Roots run under the ground before they break it. Watch the lines.\"",
+			"\"The tree cannot walk. Do not stand where it is looking.\"",
+			"\"What the garden wakes, you may wear.\"",
+			"\"The Warden guards its front. Nothing guards its back.\"",
+			"\"The heart opens last. Strike it then.\"",
+		} },
+	{ id = "journal", room = "reliquary5", at = Vector3.new(-6, 0, -18.4), prompt = { "Read", "Gardener's journal" },
+		pages = {
+			"Day 1. I planted it at the top, where the dead pass by. A tree to hold them a while. Only a while.",
+			"Day 900. It will not let them go. The bell, the stars, the clocks below: all set to keep climbers away from it.",
+			"Last page. I gave the Warden my shears. If you read this, it failed. Empty the heart. Let them go home.",
+		} },
+	{ id = "mosaic", room = "pergola5", at = Vector3.new(0, 0, -32), clear = 4, prompt = { "Look closer", "Unfinished mosaic" },
+		lines = { "The last tiles are missing.", "Scratched beside them: IT CANNOT BE CUT DOWN. IT CAN ONLY BE EMPTIED." } },
+	{ id = "spring", room = "vault5", at = Vector3.new(0, 0, 7), w = 20, d = 3.2, prompt = { "Read", "Seed drawers" }, lines = { "FOR NEXT SPRING" } },
+}
+Shared.LORE_BY_ID = {}
+for _, piece in ipairs(Shared.LORE) do
+	Shared.LORE_BY_ID[piece.id] = piece
+end
+-- What a piece's card says at page n (a page, or a fortune; 1 for the rest): its title and its words, or nil for a
+-- piece or page that doesn't exist (or one that can't be read).
+function Shared.loreText(piece, n)
+	if type(piece) ~= "table" or not piece.prompt or type(n) ~= "number" then return nil end
+	if piece.pages then
+		local page = piece.pages[n]
+		return page and (piece.prompt[2] .. "  ·  " .. n .. " of " .. #piece.pages), page
+	elseif piece.fortunes then
+		local line = piece.fortunes[n]
+		return line and piece.prompt[2], line and (piece.intro .. "\n" .. line)
+	elseif piece.lines and n == 1 then
+		return piece.prompt[2], table.concat(piece.lines, "\n")
+	elseif type(piece.ring) == "string" and n == 1 then
+		return piece.prompt[2], piece.ring
+	end
+	return nil
 end
 Shared.STAIRS_WAIT = 25 -- seconds the others get once someone is up the stairs, before they're pulled up too
 Shared.LANDING_HEAL = 4 -- half-hearts back on reaching a landing
@@ -832,18 +1067,25 @@ function Shared.remix(rng)
 			-- (A floor with waves of its own uses those; a Crypt copy draws from a tougher Crypt pool each floor up.)
 			local own = Shared.FLOORS[room.floor].waves
 			local pool = own and own[Shared.ROOM_TIER[room.base]] or Shared.WAVE_POOLS[math.min(#Shared.WAVE_POOLS, Shared.ROOM_TIER[room.base] + room.floor - 1)]
-			local a = rng:NextInteger(1, #pool)
-			local b = rng:NextInteger(1, #pool - 1)
-			if b >= a then b += 1 end
-			r.waves[room.id] = { pool[a], pool[b] }
+			if room.mini then
+				r.waves[room.id] = { { [room.mini] = 1 } } -- (a mini boss's room: one wave, it alone)
+			else
+				local a = rng:NextInteger(1, #pool)
+				local b = rng:NextInteger(1, #pool - 1)
+				if b >= a then b += 1 end
+				r.waves[room.id] = { pool[a], pool[b] }
+			end
 		end
 	end
-	-- Which fight rooms deal a card when cleared: Shared.CARD_ROOMS of each floor's (the rest just open).
+	-- Which fight rooms deal a card when cleared: Shared.CARD_ROOMS of each floor's (the rest just open), and every mini
+	-- boss's room as well.
 	r.cardRooms = {}
 	for f = 1, #Shared.FLOORS do
 		local list = {}
 		for _, room in ipairs(Shared.ROOMS) do
-			if room.kind == "fight" and room.floor == f then table.insert(list, room.id) end
+			if room.kind == "fight" and room.floor == f then
+				if room.mini then r.cardRooms[room.id] = true else table.insert(list, room.id) end
+			end
 		end
 		for _ = 1, math.min(Shared.CARD_ROOMS, #list) do
 			r.cardRooms[table.remove(list, rng:NextInteger(1, #list))] = true
@@ -890,7 +1132,7 @@ end
 -- Saved progress ----------------------------------------------------------------------------------
 -- Souls drop from enemies and are kept for good, except that a wipe (everyone down) loses half of the run's. Spend them at the Soul Forge in the
 -- Entrance to unlock guns; each run the Armory offers a random gun you've unlocked.
-Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60, cogling = 2, cuckoo = 3, soldier = 4, automaton = 80, thistle = 2, thornback = 4, mourner = 3, heartwood = 100 }
+Shared.SOULS = { bonehead = 1, wick = 1, brute = 3, digger = 2, banshee = 2, knight = 2, bulwark = 3, keeper = 25, chorister = 2, gargoyle = 3, bellringer = 3, bell = 40, wisp = 2, golem = 4, seer = 3, eclipse = 60, cogling = 2, cuckoo = 3, soldier = 4, automaton = 80, thistle = 2, thornback = 4, mourner = 3, heartwood = 100, warden = 30 }
 Shared.DEFAULT_GUNS = { "repeater" }
 Shared.GUN_SHOP = {
 	{ id = "nailer", cost = 30 },
@@ -915,6 +1157,11 @@ Shared.GUN_SHOP = {
 	-- The belfry's.
 	{ id = "secondhand", cost = 85 },
 	{ id = "gear", cost = 95 },
+	-- The garden's.
+	{ id = "whirligig", cost = 100 },
+	{ id = "hummingbird", cost = 105 },
+	{ id = "changeling", cost = 110 },
+	{ id = "graft", cost = 115 },
 }
 -- The gun bestiary (the GUNS book and the Hall of Arms in the lobby) --------------------------------------
 -- Every gun in the order they're shown: the pistol, the guns everyone has, the Forge's (cheapest first), then
@@ -974,8 +1221,8 @@ end
 
 -- Tutorial tips each player sees once for good (the profile keeps the ones they've seen, as tips; their screen
 -- tells the server through the TipSeen remote). Only these ids are kept. (forge: they've stood at the Soul Forge
--- while the lobby's gold line led there, so the returning player's guide is done.)
-Shared.TIPS = { roll = true, ward = true, forge = true }
+-- while the lobby's gold line led there, so the returning player's guide is done. leap: their first Graftvine leap.)
+Shared.TIPS = { roll = true, ward = true, forge = true, leap = true }
 -- The saved list of seen tips as a set: known ids only (an old save without one is an empty set).
 function Shared.cleanTips(list)
 	local set = {}
@@ -1010,7 +1257,7 @@ Shared.GOLDEN_SOULS = 5
 Shared.COLLECTION = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "keeper",
 	"bulwark", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse",
 	"cogling", "cuckoo", "soldier", "automaton", "cogling_golden", "cuckoo_golden", "soldier_golden",
-	"thistle", "thornback", "mourner", "heartwood", "thistle_golden", "thornback_golden", "mourner_golden",
+	"thistle", "thornback", "mourner", "heartwood", "warden", "thistle_golden", "thornback_golden", "mourner_golden",
 	"wisp_golden", "golem_golden", "seer_golden",
 	"bulwark_golden", "chorister_golden", "gargoyle_golden", "bellringer_golden",
 	"bonehead_golden", "wick_golden", "brute_golden", "digger_golden", "banshee_golden", "knight_golden", "keeper_master" }
@@ -1060,14 +1307,14 @@ Shared.CRATE_DROPS = { heart = 0.12, blank = 0.06, soul = 0.5 } -- chances, chec
 Shared.DEATH_SOUNDS = {
 	bonehead = "Bone", digger = "Bone", keeper = "Bone",
 	wick = "Fire",
-	brute = "Ghoul", thornback = "Ghoul",
+	brute = "Ghoul", thornback = "Ghoul", warden = "Ghoul",
 	banshee = "Ghost", chorister = "Ghost", bellringer = "Ghost", wisp = "Ghost", thistle = "Ghost",
 	knight = "Metal", bulwark = "Metal", cogling = "Metal", cuckoo = "Metal", soldier = "Metal",
 	gargoyle = "Stone", golem = "Stone", mourner = "Stone",
 	seer = "Magic", eclipse = "Magic",
 	bell = "Bell", automaton = "Bell", heartwood = "Bell",
 }
-Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse", "cogling", "cuckoo", "soldier", "automaton", "thistle", "thornback", "mourner", "heartwood" }
+Shared.BESTIARY_KINDS = { "bonehead", "wick", "brute", "digger", "banshee", "knight", "bulwark", "keeper", "chorister", "gargoyle", "bellringer", "bell", "wisp", "golem", "seer", "eclipse", "cogling", "cuckoo", "soldier", "automaton", "thistle", "thornback", "mourner", "warden", "heartwood" }
 
 -- What the chest can hold.
 Shared.CHEST_LOOT = {
@@ -1096,7 +1343,7 @@ Shared.CARDS = {
 	{ id = "pockets", rarity = "common", icon = "🎒", name = "Deep Pockets", text = "Your gun holds 50% more shots" },
 	-- Rare
 	{ id = "pierce", rarity = "rare", icon = "»", name = "Piercing Rounds", text = "Your gun's shots go through enemies", once = true },
-	{ id = "bounce", rarity = "rare", icon = "↯", name = "Ricochet", text = "Your gun's shots bounce off walls once more" },
+	{ id = "bounce", rarity = "rare", icon = "🏓", name = "Ricochet", text = "Your gun's shots bounce off walls once more" },
 	{ id = "siphon", rarity = "rare", icon = "💜", name = "Soul Siphon", text = "Leaving a body heals half a heart" },
 	{ id = "brutal", rarity = "rare", icon = "💪", name = "Brutal Hosts", text = "Possessed bodies' attacks do 50% more damage" },
 	-- Risky: strong, with a catch
@@ -1217,6 +1464,18 @@ end
 function Shared.possessRange(player)
 	return Shared.POSSESS_RANGE + (player:GetAttribute("Reach") or 0)
 end
+-- Graftvine: whether an enemy of this kind can be grafted (one that can be possessed at all, never a boss nor the mini
+-- boss, which must still kneel first).
+function Shared.graftable(kind)
+	local def = Shared.ENEMIES[kind]
+	return def ~= nil and not def.boss and not def.mini and table.find(Shared.POSSESSABLE, kind) ~= nil
+end
+-- How far (to its middle) a player can possess the enemy they've grafted from, radius across, once it's weak: the
+-- graft's reach, plus Long Reach as for any possession, and never less than an ordinary possession reaches. (It must
+-- also be in their room: see the server's special.graftCan.)
+function Shared.graftReach(player, radius)
+	return math.max(Shared.ATTACKS.graft.graft.reach + (player:GetAttribute("Reach") or 0), Shared.possessRange(player) + radius)
+end
 
 -- A Ricochet bounce: the bullet carries on from the wall it hit (hit is a RaycastResult), mirrored off it.
 -- b.born keeps its age, so a bouncing bullet still lives only PLAYER_BULLET_LIFE in all.
@@ -1268,6 +1527,45 @@ Shared.LOBBY_JUMP = 45 -- jumping is allowed in the lobby only
 Shared.PORTAL_RADIUS = 6.5
 -- The Soul Forge's brazier, in the courtyard's north-east corner (its stands are set round it, see Cosmetics.lua).
 Shared.FORGE = Vector3.new(88, 0, 140)
+-- Where the lobby's guns stand (Server/Cosmetics builds them), here so a test can check that none overlap. Each gun
+-- turns on the spot over its stand, about 5 studs long at most (Length 2.5, shown at twice its held size), so
+-- stands are at least GUN_GAP apart and their middles GUN_GAP / 2 inside any wall.
+Shared.GUN_GAP = 5.5
+-- The Hall of Arms (Halls.lua: walls at x -23..23 and z 223..264, its door in the north wall at x -6..6): { spot, the
+-- way its plaque faces }, in the order guns take them. Down both side walls; an island of two back-to-back rows up
+-- the middle; across the back wall from its middle out; then the front corners. 31 for 27 guns.
+function Shared.hallSlots()
+	local gap, slots = Shared.GUN_GAP, {}
+	for k = 0, 6 do
+		local z = 226.5 + k * gap
+		table.insert(slots, { Vector3.new(-18.5, 0, z), Vector3.new(1, 0, 0) })
+		table.insert(slots, { Vector3.new(18.5, 0, z), Vector3.new(-1, 0, 0) })
+	end
+	for k = 0, 4 do
+		local z = 230 + k * gap
+		table.insert(slots, { Vector3.new(-3, 0, z), Vector3.new(-1, 0, 0) })
+		table.insert(slots, { Vector3.new(3, 0, z), Vector3.new(1, 0, 0) })
+	end
+	for _, x in ipairs({ 0, -gap, gap, -2 * gap, 2 * gap }) do
+		table.insert(slots, { Vector3.new(x, 0, 260.5), Vector3.new(0, 0, -1) })
+	end
+	for _, x in ipairs({ -12, 12 }) do
+		table.insert(slots, { Vector3.new(x, 0, 226.5), Vector3.new(0, 0, 1) })
+	end
+	return slots
+end
+-- The Soul Forge's stands on one side of its aisle (north: the north side), west to east, in the order guns take
+-- them: two rows a side, staggered, so each stand shows between the two in front. Its yard (Courtyard.lua) runs x -22..25
+-- and z -23..23 from Shared.FORGE, the gate in the middle of the west side, and the canopy over the hearth at the east
+-- end of the aisle stands on posts at x 7.6 and 22.4, z -10.4 and 10.4. 14 a side, for 23 guns.
+function Shared.forgeSlots(north)
+	local s, slots = north and -1 or 1, {}
+	for k = 0, 6 do
+		table.insert(slots, Shared.FORGE + Vector3.new(-18 + k * 6, 0, s * 13.5))
+		table.insert(slots, Shared.FORGE + Vector3.new(-15 + k * 6, 0, s * 19.5))
+	end
+	return slots
+end
 -- The Firing Range, in the courtyard's east side by the Soul Forge: stand on it and you aim and shoot as
 -- in a run, at straw dummies, with any gun you own and any shot style (owned or not, to try it). It's all on your
 -- own screen: nobody else sees those shots, and the server only swaps the gun in your hand. guns: the ones that

@@ -656,6 +656,37 @@ function party.backInside()
 	end
 end
 
+-- A fight going on with nobody up inside its room (a player moved out of it by the server, or slipping out as its doors
+-- shut) would leave its doors shut for good, and the Hedge Court's is the only way on. After Shared.EMPTY_FIGHT seconds
+-- of that it starts over: its enemies go (no souls, no kill), its doors open, and the next player to walk in starts it
+-- again from its first wave. (A fight always has someone inside in ordinary play: everyone is pulled in when it starts.)
+local function upInside(room)
+	for _, p in ipairs(alivePlayers()) do
+		local root = rootOf(p)
+		if root and Shared.roomAt(root.Position) == room then return true end
+	end
+	for _, ph in ipairs(phantoms) do
+		if not ph.down and Shared.roomAt(ph.pos) == room then return true end
+	end
+	return false
+end
+local function restartFight(room)
+	for _, e in ipairs(enemies) do
+		if not e.dead and e.room == room then
+			e.dead = true
+			e.model:Destroy()
+			if e.def.boss or e.def.mini then
+				gameState:SetAttribute("BossName", "")
+				gameState:SetAttribute("BossMini", nil)
+			end
+		end
+	end
+	local rs = rooms[room.id]
+	rs.status, rs.wave, rs.emptySince = "idle", 0, nil
+	G.setDoors(room, false)
+	fx("doors", false)
+end
+
 local function checkRooms()
 	if not G.runActive or G.runOver then return end
 	if #runners() == 0 and G.runMode ~= "phantom" then
@@ -666,6 +697,16 @@ local function checkRooms()
 	tower.update()
 	for _, room in ipairs(Shared.ROOMS) do
 		local rs = rooms[room.id]
+		-- (Not while its enemies are on their way in: their spawn would then find the room idle, or started again.)
+		if rs.status == "fighting" and not rs.spawning then
+			if upInside(room) then
+				rs.emptySince = nil
+			elseif not rs.emptySince then
+				rs.emptySince = os.clock()
+			elseif os.clock() - rs.emptySince >= Shared.EMPTY_FIGHT then
+				restartFight(room)
+			end
+		end
 		if rs.status == "idle" and room.floor == tower.floor and not tower.stairs then
 			for _, p in ipairs(alivePlayers()) do
 				local root = rootOf(p)

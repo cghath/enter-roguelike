@@ -378,6 +378,20 @@ local LOOKS = {
 		{ "Ball", Vector3.new(0.35, 0.35, 0.35), Vector3.new(-0.35, 0.8, -1.05), Color3.fromRGB(175, 220, 255), "Neon", "Tears" },
 		{ "Ball", Vector3.new(0.35, 0.35, 0.35), Vector3.new(0.35, 0.8, -1.05), Color3.fromRGB(175, 220, 255), "Neon", "Tears" },
 	},
+	-- The Hedgewarden: a hulk of clipped hedge, its front plain from above: a rusted helm forward on top, a glowing
+	-- lantern on its chest and long shears sticking out ahead; its back is bare hedge.
+	warden = {
+		{ "Block", Vector3.new(6, 5.6, 4.4), Vector3.new(0, 0.2, 0.2), Color3.fromRGB(80, 130, 70), "Grass", "Body" },
+		{ "Ball", Vector3.new(3.4, 2.6, 3), Vector3.new(0, 2.6, 0.9), Color3.fromRGB(70, 118, 62), "Grass", "Body" },
+		{ "Block", Vector3.new(2.6, 2.2, 2.4), Vector3.new(0, 3.1, -1.1), Color3.fromRGB(140, 92, 60), "CorrodedMetal", "Head" },
+		{ "Block", Vector3.new(1.8, 0.3, 0.2), Vector3.new(0, 3.1, -2.35), Color3.fromRGB(30, 26, 24), "Metal", "Head" },
+		{ "Ball", Vector3.new(1.4, 1.4, 1.4), Vector3.new(0, 0.6, -2.2), Color3.fromRGB(255, 200, 110), "Neon", "Lantern" },
+		{ "Block", Vector3.new(0.35, 0.3, 7), Vector3.new(-0.5, 0.4, -5.6), Color3.fromRGB(200, 205, 210), "Metal", "Arm" },
+		{ "Block", Vector3.new(0.35, 0.3, 7), Vector3.new(0.5, 0.4, -5.6), Color3.fromRGB(200, 205, 210), "Metal", "Arm" },
+		{ "Block", Vector3.new(2.2, 0.5, 0.6), Vector3.new(0, 0.4, -2.3), Color3.fromRGB(90, 62, 40), "Wood", "Arm" },
+		{ "Block", Vector3.new(1.4, 1.8, 1.4), Vector3.new(-1.5, -2.6, 0), Color3.fromRGB(60, 98, 54), "Grass", "LeftLeg" },
+		{ "Block", Vector3.new(1.4, 1.8, 1.4), Vector3.new(1.5, -2.6, 0), Color3.fromRGB(60, 98, 54), "Grass", "RightLeg" },
+	},
 	-- The Heartwood: a white trunk with faint violet eyes in its bark, a ring of blossom round it (kept within its
 	-- own radius, so it never hides a player), and at the top of the trunk a violet heart shut in by four bark
 	-- shutters. When the heart opens they swing out (see openHeart in Server/Enemies) and the heart shows to the sky.
@@ -408,6 +422,7 @@ local LOOKS = {
 local GLOW_PIECES = {
 	heartwood = { Heart = { Color3.fromRGB(200, 120, 255), 14 }, Eyes = { Color3.fromRGB(165, 125, 215) } }, -- (the eyes faint)
 	mourner = { Tears = { Color3.fromRGB(175, 220, 255), 6 } },
+	warden = { Lantern = { Color3.fromRGB(255, 200, 110), 10 } }, -- (the caged soul-lantern in its chest)
 }
 
 -- Finished models (AI-generated meshes) live in ServerStorage.EnemyModels, one per kind, each with an
@@ -557,7 +572,8 @@ local function setWalk(player)
 	humanoid.WalkSpeed = player:GetAttribute("Down") and 10 or base * (player:GetAttribute("SpeedMult") or 1)
 end
 
-function G.eject(player)
+-- noLeap: going down (no Graftvine leap, see special.leftBody).
+function G.eject(player, noLeap)
 	local root = rootOf(player)
 	player:SetAttribute("Body", "")
 	player:SetAttribute("BodyHP", 0)
@@ -585,11 +601,12 @@ function G.eject(player)
 		fx("eject", root.Position, Shared.EJECT_RADIUS)
 		info[player].invulnUntil = os.clock() + 1
 	end
+	special.leftBody(player, noLeap) -- (a Graftvine's leap into your graft)
 end
 
 -- Players ---------------------------------------------------------------------------
 local function goDown(player)
-	if player:GetAttribute("Body") ~= "" then G.eject(player) end
+	if player:GetAttribute("Body") ~= "" then G.eject(player, true) end
 	player:SetAttribute("Down", true)
 	setLook(player, "ghost")
 	local _, humanoid = rootOf(player)
@@ -661,7 +678,8 @@ local function resetPlayer(player, spot)
 	player:SetAttribute("Gun", player:GetAttribute("DevGun") or G.runMode == "daily" and G.daily and G.daily.gun or prof and prof.start or "pistol")
 	player:SetAttribute("Belt", player:GetAttribute("Gun")) -- (just that one on the belt, see Belt)
 	-- A full clip to start (see Clips).
-	if info[player] then info[player].ammoGun, info[player].reloadEnd, info[player].stash = nil, nil, nil end
+	if info[player] then info[player].ammoGun, info[player].reloadEnd, info[player].stash, info[player].graftBody = nil, nil, nil, nil end
+	player:SetAttribute("GraftReady", nil) -- (a Graftvine's gap, see special.leftBody)
 	player:SetAttribute("ReloadEnd", nil)
 	player:SetAttribute("TrickForm", nil)
 	player:SetAttribute("RadLevel", nil)
@@ -773,8 +791,12 @@ local function nextWave(room)
 	for kind in pairs(wave) do table.insert(kinds, kind) end
 	table.sort(kinds)
 	for _, kind in ipairs(kinds) do
-		for _ = 1, math.floor(wave[kind] * Shared.DIFFICULTY[tower.tier].count + math.random()) do
-			table.insert(list, { kind = kind, pos = spawnSpot(room) })
+		local def = Shared.ENEMIES[kind]
+		for _ = 1, Shared.spawnCount(def, wave[kind], Shared.DIFFICULTY[tower.tier].count, math.random()) do
+			-- (A mini boss stands where a boss would, kept clear of props: see Props.)
+			table.insert(list, { kind = kind, pos = def.mini and Vector3.new(room.x, Y, room.z - 14) or spawnSpot(room) })
+			-- ...and is introduced like one.
+			if def.mini then fx("boss", def.name, kind) end
 		end
 	end
 	local spots = {}
@@ -784,7 +806,15 @@ local function nextWave(room)
 	task.delay(0.9, function()
 		if myRun ~= G.runId or rs.status ~= "fighting" then return end
 		for _, s in ipairs(list) do
-			spawnEnemy(s.kind, room, s.pos)
+			local e = spawnEnemy(s.kind, room, s.pos)
+			if e.def.mini then
+				-- The boss bar, while it lives (see damageEnemy and killEnemy), and a moment before its first move.
+				e.modeT = 1.6
+				gameState:SetAttribute("BossMini", true)
+				gameState:SetAttribute("BossName", e.def.name)
+				gameState:SetAttribute("BossMax", math.ceil(e.max))
+				gameState:SetAttribute("BossHP", math.ceil(e.hp))
+			end
 		end
 		rs.spawning = false
 	end)
@@ -842,7 +872,7 @@ local function startFight(room, trigger)
 end
 
 G.remote, G.rooms, G.onboardingStep, G.runStep, G.stats, G.setWalk = remote, rooms, onboardingStep, runStep, stats, setWalk
-G.revive, G.setDoors, G.moveDoor = revive, setDoors, moveDoor
+G.revive, G.setDoors, G.moveDoor, G.spawnSpot = revive, setDoors, moveDoor, spawnSpot
 require(Parts.Cards) -- upgrade cards
 
 require(Parts.Tower) -- the tower: floors, landings and their stairs
@@ -864,6 +894,7 @@ local checkRooms, updatePortals = G.checkRooms, G.updatePortals
 -- that come too early (with a little slack for lag). Bodies' attacks never reload.
 local clips = { remote = remote("Reload") }
 function clips.startReload(player, i, attack)
+	if attack.graze then return end -- (a Hummingbird never reloads: only grazes and its trickle fill it, see Guns)
 	if attack.active then
 		-- Heartbeat Revolver (Shared.RAD): after max beats in a row the count starts over.
 		if (player:GetAttribute("RadLevel") or 0) >= Shared.RAD.max then player:SetAttribute("RadLevel", nil) end
@@ -933,7 +964,7 @@ end)
 -- Remotes ----------------------------------------------------------------------------------
 G.ShootRemote, G.HitRemote, G.RollRemote, G.BlankRemote, G.PossessRemote, G.GoneRemote = ShootRemote, HitRemote, RollRemote, BlankRemote, PossessRemote, GoneRemote
 G.outgoingShots, G.forgiveRecent, G.info, G.rayParams, G.toAudience, G.wearBody = outgoingShots, forgiveRecent, info, rayParams, toAudience, wearBody
-G.clips = clips
+G.clips, G.bulletBlocked = clips, bulletBlocked
 require(Parts.Guns) -- the special guns
 require(Parts.Belt) -- the gun belt and the Gun Racks
 
@@ -957,7 +988,8 @@ local function setupCharacter(player, character)
 	end
 	rememberLook(character)
 	holdGun(player)
-	-- A new character starts in its own body.
+	-- A new character starts in its own body. (Out of one it was in: as leaving it, for a Graftvine's gap, but no leap.)
+	if (player:GetAttribute("Body") or "") ~= "" then special.leftBody(player, true) end
 	player:SetAttribute("Body", "")
 	player:SetAttribute("BodyHP", 0)
 	setWalk(player)
@@ -1067,6 +1099,9 @@ RunService.Heartbeat:Connect(function(dt)
 	updatePhantoms(dt, now)
 	special.updateCrows(now)
 	special.updateFields(now)
+	special.updateWhirls(now, dt)
+	special.updateGraze(now, dt)
+	special.updateGrafts()
 
 	-- The players' bullets: stop at walls, hurt the first enemy they touch.
 	for i = #playerBullets, 1, -1 do
@@ -1120,9 +1155,9 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		for _, e in ipairs(enemies) do
 			if not e.dead and not b.hits[e] and segDist(e.pos, from, to) < e.radius + b.radius then
-				-- A Shield Knight's shield stops shots that hit its front (unless it's dazed); only part of the damage
-				-- gets through.
-				if e.def.shield and now >= e.dazedUntil and Vector3.new(b.vx, 0, b.vz).Unit:Dot(e.face) < -0.35 then
+				-- A Shield Knight's shield stops shots that hit its front (unless it's dazed, or it's the Hedgewarden with
+				-- its guard down); only part of the damage gets through.
+				if e.def.shield and now >= e.dazedUntil and not e.guardDown and Vector3.new(b.vx, 0, b.vz).Unit:Dot(e.face) < -0.35 then
 					if now - (e.lastBlockFx or 0) > 0.12 then
 						e.lastBlockFx = now
 						fx("block", e.pos + e.face * e.radius)
@@ -1130,6 +1165,10 @@ RunService.Heartbeat:Connect(function(dt)
 					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield) end
 					dead = true
 					break
+				end
+				if b.graft then
+					special.graft(b, e) -- (a Graftvine shot grafts the first enemy it hits: before the hit, which may weaken it)
+					b.graft = nil
 				end
 				e.shotBy = typeof(b.owner) == "Instance" and b.owner or nil -- (whose shot style plays if it dies, see killEnemy)
 				damageEnemy(e, b.damage)
@@ -1139,9 +1178,14 @@ RunService.Heartbeat:Connect(function(dt)
 					b.chain = nil -- (a Storm Coil bolt arcs on from the first enemy it hits, once)
 					special.arc(b, e)
 				end
+				if b.swap then
+					special.swapWith(b, e) -- (a Changeling shot trades places with the first enemy it hits, if it can)
+					b.swap = nil
+				end
 				if b.pierce then
 					b.hits[e] = true -- keeps going, but hits each enemy only once
 				else
+					if b.whirl then b.plantAt = e.pos end -- (a Whirligig seed that hits an enemy whirls round it)
 					dead = true
 					break
 				end
@@ -1151,6 +1195,11 @@ RunService.Heartbeat:Connect(function(dt)
 		b.lx, b.lz = to.X, to.Z
 		if dead then
 			if b.puddle then special.addPuddle(b.owner, to) end -- (holy water leaves a puddle where it lands)
+			if b.whirl then
+				-- (A Whirligig seed becomes a whirl where it stops: a little back from a wall it hit.)
+				local back = (to - from).Magnitude > 0.01 and (to - from).Unit * 0.6 or Vector3.zero
+				special.addWhirl(b.owner, b.whirl, b.plantAt or to - back)
+			end
 			if b.kind == "crow" and typeof(b.owner) == "Instance" and not next(b.hits) then special.missCrow(b.owner, to) end
 			table.remove(playerBullets, i)
 		end

@@ -21,6 +21,8 @@ function special.reset(player)
 	for _, name in ipairs({ "Crows", "Lantern", "LanternOpen" }) do
 		player:SetAttribute(name, nil)
 	end
+	-- (And a Graftvine's graft, see below. Not its gap, GraftReady, which a gun swap mustn't end: resetPlayer does.)
+	special.endGraft(player)
 end
 
 -- Crow Caller: a shot adds a crow to the flock (a full flock's oldest crow is refreshed instead).
@@ -259,9 +261,10 @@ function special.arc(b, e)
 	end
 	fx("arc", points)
 end
--- The first time a Storm Coil's lightning touches an enemy, it's stunned (dazed) for a moment. Not bosses.
+-- The first time a Storm Coil's lightning touches an enemy, it's stunned (dazed) for a moment. Not bosses, nor the mini
+-- boss (a daze would drop its guard).
 function special.shock(e, attack)
-	if e.shocked or e.dead or e.def.boss then return end
+	if e.shocked or e.dead or e.def.boss or e.def.mini then return end
 	e.shocked = true
 	e.dazedUntil = math.max(e.dazedUntil, os.clock() + attack.stun)
 	fx("stun", e.model, attack.stun)
@@ -321,6 +324,290 @@ function special.updateFields(now)
 	end
 end
 
+-- Whirligig (Shared.ATTACKS.whirligig): where a seed lands it becomes a whirl, if that's inside a room with a fight
+-- on. A whirl drags the enemies of its room that can be moved toward its middle (step by step, each step kept in the
+-- room and out of its pillars and props, as an enemy's own walking is) and cuts everything in it, until its time is
+-- up, its room's fight is over, or its owner goes down or leaves the run. Screens draw it (fx "whirl", "whirlend").
+special.whirls, special.whirlId = {}, 0
+-- Whether a whirl may move this enemy: not a boss, the mini boss, one that never moves (the Heartwood) or one sitting as
+-- stone (a Gargoyle's or a Mourner's).
+function special.movable(e)
+	return not e.dead and not e.def.boss and not e.def.mini and e.def.speed > 0 and not e.stone
+end
+function special.addWhirl(owner, w, pos)
+	if typeof(owner) ~= "Instance" or not owner.Parent or not owner:GetAttribute("InRun") or owner:GetAttribute("Down") or G.runOver then return end
+	local room = Shared.roomAt(pos)
+	local rs = room and G.rooms[room.id]
+	if not rs or rs.status ~= "fighting" then return end
+	-- (A new one past the most a player can have ends their oldest.)
+	local mine = {}
+	for _, old in ipairs(special.whirls) do
+		if old.owner == owner then table.insert(mine, old) end
+	end
+	for k = 1, #mine - w.max + 1 do special.endWhirl(mine[k]) end
+	special.whirlId += 1
+	local now = os.clock()
+	-- (Its cuts carry the shooter's Hot Rounds and Cracked Skull, as a puddle's do; not Berserker's +2 a cut.)
+	local mult = (tonumber(owner:GetAttribute("DmgMult")) or 1) * (tonumber(owner:GetAttribute("GunMult")) or 1)
+	table.insert(special.whirls, { id = special.whirlId, owner = owner, w = w, room = room, pos = Vector3.new(pos.X, Y, pos.Z), untilT = now + w.life, nextTick = now + w.tick, damage = w.damage * mult })
+	fx("whirl", special.whirlId, Vector3.new(pos.X, 0, pos.Z), w.radius, w.life, (owner :: any).UserId)
+end
+function special.endWhirl(wh)
+	local k = table.find(special.whirls, wh)
+	if k then table.remove(special.whirls, k) end
+	fx("whirlend", wh.id)
+end
+-- Every frame: whirls drag and cut.
+function special.updateWhirls(now, dt)
+	for k = #special.whirls, 1, -1 do
+		local wh = special.whirls[k]
+		local o, w = wh.owner, wh.w
+		local rs = G.rooms[wh.room.id]
+		if now > wh.untilT then
+			table.remove(special.whirls, k) -- (screens end it by their own clock)
+		elseif G.runOver or not o.Parent or not o:GetAttribute("InRun") or o:GetAttribute("Down") or not rs or rs.status ~= "fighting" then
+			special.endWhirl(wh)
+		else
+			local cut = now >= wh.nextTick
+			if cut then wh.nextTick += w.tick end
+			for _, e in ipairs(enemies) do
+				if not e.dead and e.room == wh.room then
+					if cut and ((e.pos - wh.pos) * flat).Magnitude < w.radius + e.radius * 0.5 then damageEnemy(e, wh.damage) end
+					-- (Not one just swapped by a Changeling, until its daze ends: it would be dragged straight back onto you.)
+					if special.movable(e) and now >= (e.swapReady or 0) then
+						local to = Shared.whirlStep(e.pos, wh.pos, w, dt)
+						if to ~= e.pos then e.pos = clampToRoom(e, to) end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Changeling (Shared.ATTACKS.changeling): its shot b hit enemy e (and hurt it). If the swap is allowed, the shooter
+-- and the enemy trade places: both spots are checked first (inside the room, clear of pillars, props, anything solid
+-- and anything that never moves), and if either isn't clear the shot only hurts. The shooter must be in that room, in
+-- their own body, up and in the run; each player swaps at most once every swap.cooldown, and an enemy just swapped
+-- can't be again until it comes out of its daze (so two players swapping with one enemy at once: the first does).
+-- Screens are told (fx "swap") for the flash, and the shooter's for the moment they can't be hit.
+local swapOverlap = OverlapParams.new()
+swapOverlap.FilterType = Enum.RaycastFilterType.Include
+swapOverlap.FilterDescendantsInstances = rayParams.FilterDescendantsInstances
+local PLAYER_SPOT = 1 -- (how much room a player needs, as a radius)
+-- Whether anything solid (walls, pillars, props, shut doors: what stops bullets) stands within r of pos, between knee
+-- and head height. (A spot pushed right up against a pillar only touches it, so the box is a little smaller.)
+function special.solidAt(pos, r)
+	return #workspace:GetPartBoundsInBox(CFrame.new(pos.X, 3, pos.Z), Vector3.new(r * 2 - 0.2, 4, r * 2 - 0.2), swapOverlap) > 0
+end
+-- Whether something r across can be put at pos in room by the server (a Changeling swap, a Graftvine leap or a possession
+-- from afar): inside the room, clear of its pillars and standing props, of anything solid, and of any enemy that never
+-- moves (the Heartwood), other than `except` (the enemy being swapped or possessed).
+function special.spotFree(room, pos, r, except)
+	if not Shared.spotClear(room, pos, r) or special.solidAt(pos, r) then return false end
+	for _, o in ipairs(enemies) do
+		if o ~= except and not o.dead and o.def.speed <= 0 and ((o.pos - pos) * flat).Magnitude < o.radius + r then return false end
+	end
+	return true
+end
+function special.swapWith(b, e)
+	local player, S = b.owner, b.swap
+	if typeof(player) ~= "Instance" or not player.Parent or e.dead or not special.movable(e) then return end
+	local i, root = info[player], rootOf(player)
+	local now = os.clock()
+	if not i or not root or G.runOver or not player:GetAttribute("InRun") or player:GetAttribute("Down") or (player:GetAttribute("Body") or "") ~= "" then return end
+	if now < (i.swapReady or 0) or now < (e.swapReady or 0) then return end
+	local room = e.room
+	if Shared.roomAt(root.Position) ~= room then return end
+	local from = Vector3.new(root.Position.X, Y, root.Position.Z)
+	local mine = clampToRoom(e, from) -- (where the enemy goes: where you were, or as near as it fits)
+	local yours = Vector3.new(e.pos.X, Y, e.pos.Z)
+	-- (All or nothing: both spots are checked before either of you moves, and a swap that would leave you both on one
+	-- spot, or put the enemy far from where you stood, doesn't happen at all: the shot only hurts.)
+	if not Shared.swapFits(from, mine, yours, e.radius, PLAYER_SPOT) then return end
+	if not special.spotFree(room, mine, e.radius, e) or not special.spotFree(room, yours, PLAYER_SPOT, e) then return end
+	i.swapReady, e.swapReady = now + S.cooldown, now + S.daze
+	i.invulnUntil = math.max(i.invulnUntil, now + S.invuln)
+	e.pos = mine
+	e.dazedUntil = math.max(e.dazedUntil, now + S.daze)
+	root.CFrame = CFrame.new(yours.X, root.Position.Y, yours.Z) * root.CFrame.Rotation
+	root.AssemblyLinearVelocity = Vector3.zero
+	fx("swap", from, yours, (player :: any).UserId, S.invuln, e.model)
+end
+
+-- Hummingbird (Shared.ATTACKS.hummingbird): never reloads. Each frame, for each player up, in their own body and
+-- holding one: an enemy bullet that comes within graze.radius of them (on the server's own copy of its path) is
+-- marked; once it's out of that ring again, and a moment later still hasn't been reported as hitting them nor had a
+-- wall in its way (where their screen stopped it), it's a graze, a shot back in the clip (once a bullet, for each
+-- player). A shot also trickles back every graze.trickle seconds (quicker with Quick Hands). Their screen is told
+-- the clip after each (fx "graze"). Nothing the screen sends adds a shot.
+special.grazing = {} -- { b, player, at }: bullets out of someone's ring again, waiting to count
+-- Tells a Hummingbird's screen what's in its clip, and how many shot messages from it that count has heard (so the
+-- screen can take off the ones still on their way, Shared.ammoFollow). n: grazes just now (0 for a trickle).
+function special.tellGraze(player, i, gunId, n)
+	i.grazeToldAt = os.clock()
+	FxRemote:FireClient(player, "graze", gunId, i.ammo, i.shots or 0, n)
+end
+function special.updateGraze(now, dt)
+	local serverNow = workspace:GetServerTimeNow()
+	local gained = {}
+	for _, p in ipairs(G.alivePlayers()) do
+		local i, root = info[p], rootOf(p)
+		local gunId = p:GetAttribute("Gun") or "pistol"
+		local attack = Shared.ATTACKS[gunId]
+		local g = attack and attack.graze
+		if not (i and root and g) or (p:GetAttribute("Body") or "") ~= "" or i.ammoGun ~= gunId then
+			if i then i.trickleAt = nil end
+		else
+			local clip = Shared.clipOf(attack, p)
+			if i.ammo < clip then
+				i.trickleAt = i.trickleAt or now + g.trickle * (p:GetAttribute("ReloadMult") or 1)
+				if now >= i.trickleAt then
+					i.trickleAt = now + g.trickle * (p:GetAttribute("ReloadMult") or 1)
+					i.ammo += 1
+					gained[p] = gained[p] or 0
+				end
+			else
+				i.trickleAt = nil
+			end
+			local pos = root.Position
+			-- (While they can't be hit, other than by rolling, a bullet that went through them is no graze: it's spent.)
+			local shielded = now < i.invulnUntil and now >= i.rollUntil
+			local hitR = Shared.PLAYER_RADIUS + Shared.ENEMY_BULLET_RADIUS
+			for _, b in pairs(enemyBullets) do
+				local age = serverNow - b.t0
+				local state = b.graze and b.graze[p]
+				if age > 0 and state ~= true then
+					local at = bulletAt(b, age)
+					if not state then
+						if math.abs(at.X - pos.X) < g.radius + 2 and math.abs(at.Z - pos.Z) < g.radius + 2 then
+							local gap = special.pathGap(b, age, dt, pos)
+							if gap < g.radius then
+								b.graze = b.graze or {}
+								b.graze[p] = (shielded and gap < hitR) or "in"
+							end
+						end
+					elseif shielded and special.pathGap(b, age, dt, pos) < hitR then
+						b.graze[p] = true
+					elseif ((at - pos) * flat).Magnitude > g.radius then
+						b.graze[p] = true
+						table.insert(special.grazing, { b = b, player = p, at = now + 0.3, age = age })
+					end
+				end
+			end
+		end
+	end
+	-- (A moment's wait, for a hit their screen saw to be reported.)
+	for k = #special.grazing, 1, -1 do
+		local m = special.grazing[k]
+		if now >= m.at then
+			table.remove(special.grazing, k)
+			local p = m.player
+			local i = info[p]
+			local gunId = p:GetAttribute("Gun") or "pistol"
+			local attack = Shared.ATTACKS[gunId]
+			if i and attack and attack.graze and i.ammoGun == gunId and m.b.hitBy ~= p and not p:GetAttribute("Down") and (p:GetAttribute("Body") or "") == ""
+				and not G.bulletBlocked(m.b, m.age) then
+				i.ammo = math.min(Shared.clipOf(attack, p), i.ammo + 1)
+				gained[p] = (gained[p] or 0) + 1
+			end
+		end
+	end
+	for p, n in pairs(gained) do
+		local i = info[p]
+		if i then special.tellGraze(p, i, p:GetAttribute("Gun"), n) end
+	end
+end
+
+-- Graftvine (Shared.ATTACKS.graft): the first enemy its shot hits is grafted, the shooter's one graft (a new one
+-- replaces it). The graft is kept here (special.grafts), on the enemy (e.grafts, which makes it weak sooner for
+-- everyone, see damageEnemy) and, for players' screens, as an ObjectValue "Graft" under the player pointing at the
+-- enemy's model (they draw the vine to it and the wreath under it). A graft ends when its enemy dies or is possessed
+-- (by anyone), when the shooter grafts another, goes down, leaves the run or the game, and when the run ends or is
+-- reset; special.updateGrafts checks every frame, so nothing is left behind. Two players can graft the same enemy:
+-- each has their own, and whoever possesses it first ends the other's.
+special.grafts = {} -- player -> the enemy they've grafted
+-- Shot b (a Graftvine's) is about to hurt enemy e, which a shield didn't stop. (Not stone, which it bounces off.)
+function special.graft(b, e)
+	local player = b.owner
+	if typeof(player) ~= "Instance" or not player.Parent or e.dead or e.stone or not Shared.graftable(e.kind) then return end
+	if G.runOver or not player:GetAttribute("InRun") or player:GetAttribute("Down") or special.grafts[player] == e then return end
+	-- (A shot still flying after its shooter switched guns grafts nothing: a graft is only ever held with the Graftvine.)
+	if player:GetAttribute("Gun") ~= "graft" then return end
+	special.endGraft(player)
+	special.grafts[player] = e
+	e.grafts = e.grafts or {}
+	e.grafts[player] = true
+	local mark = Instance.new("ObjectValue")
+	mark.Name = "Graft"
+	mark.Value = e.model
+	mark.Parent = player
+end
+function special.endGraft(player)
+	local e = special.grafts[player]
+	special.grafts[player] = nil
+	if e and e.grafts then e.grafts[player] = nil end
+	for _, mark in ipairs(player:GetChildren()) do
+		if mark.Name == "Graft" and mark:IsA("ObjectValue") then mark:Destroy() end
+	end
+end
+-- Every frame: grafts whose enemy or shooter is gone end.
+function special.updateGrafts()
+	for p, e in pairs(special.grafts) do
+		if e.dead or not p.Parent or G.runOver or not p:GetAttribute("InRun") or p:GetAttribute("Down") then special.endGraft(p) end
+	end
+end
+-- Whether a player (root: their HumanoidRootPart) can possess enemy e through their graft, beyond an ordinary
+-- possession's reach: it's their graft, weak, in the room they're standing in, within Shared.graftReach, and they
+-- aren't in the gap after coming out of a body taken that way (GraftReady, in server time, so screens can show it).
+function special.graftCan(player, e, root)
+	if special.grafts[player] ~= e or e.dead or not e.weak or Shared.roomAt(root.Position) ~= e.room then return false end
+	if workspace:GetServerTimeNow() < (tonumber(player:GetAttribute("GraftReady")) or 0) then return false end
+	return ((e.pos - root.Position) * flat).Magnitude < Shared.graftReach(player, e.radius)
+end
+-- Possessing weakened enemy e (the one checks are done by the caller). how: nil for an ordinary possession; "far"
+-- through the graft from beyond an ordinary reach, or "leap" on leaving a body: then the player is moved onto the
+-- enemy's spot (the caller checks it with special.spotFree, as a swap's are), and the gap starts when they
+-- come out of this body (special.leftBody).
+function special.possess(player, best, root, how)
+	local def = best.def
+	local from = root.Position
+	G.killEnemy(best, true)
+	if how then
+		root.CFrame = CFrame.new(best.pos.X, root.Position.Y, best.pos.Z) * root.CFrame.Rotation
+		root.AssemblyLinearVelocity = Vector3.zero
+		fx("graftleap", from, Vector3.new(best.pos.X, Y, best.pos.Z), player.UserId, how)
+		info[player].graftBody = true
+	end
+	fx("possess", best.pos, player.UserId, def.name)
+	player:SetAttribute("Body", best.kind)
+	local bodyHP = def.bodyHP * (player:GetAttribute("BodyMult") or 1) -- Sturdy Hosts cards
+	player:SetAttribute("BodyHP", bodyHP)
+	player:SetAttribute("BodyMax", bodyHP)
+	wearBody(player, best.kind)
+	if best.golden and player.Character:FindFirstChild("BodyLook") then addGoldGlow(player.Character.BodyLook) end
+	-- Possessing one adds it to your Bestiary.
+	markSeen(player, best.kind, def.name)
+	if best.golden then markSeen(player, best.kind .. "_golden", "Golden " .. def.name) end
+	awardBadge(player, "possess")
+	onboardingStep(player, 3)
+	setWalk(player)
+	info[player].invulnUntil = how and math.max(info[player].invulnUntil, os.clock() + 0.6) or os.clock() + 0.6
+end
+-- A player just came out of a body (G.eject). If they'd taken it through their graft, the gap starts. Then, unless
+-- they're going down (noLeap), the leap: straight into their graft if it can be possessed through it from here.
+function special.leftBody(player, noLeap)
+	local i, root = info[player], rootOf(player)
+	if not i then return end
+	if i.graftBody then
+		i.graftBody = nil
+		player:SetAttribute("GraftReady", workspace:GetServerTimeNow() + Shared.ATTACKS.graft.graft.gap)
+	end
+	local e = special.grafts[player]
+	if noLeap or not e or not root or not Shared.ATTACKS.graft.graft.leap then return end
+	if G.runOver or not player:GetAttribute("InRun") or player:GetAttribute("Down") or (player:GetAttribute("Body") or "") ~= "" then return end
+	if special.graftCan(player, e, root) and special.spotFree(e.room, e.pos, PLAYER_SPOT, e) then special.possess(player, e, root, "leap") end
+end
+
 -- Co-op: two players' bullets that meet this frame (each moved in a straight line from fx0, fz0 to lx, lz) pop
 -- in a soul burst. (Test switch EnterTestClash: your own bullets from different trigger pulls count too.)
 function special.burst(pos, damage)
@@ -374,10 +661,13 @@ end
 
 -- charge: how charged a Soul Charger shot was (0 to 1).
 ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
+	local i = info[player]
+	-- (Every shot message is counted, turned down or not, so a Hummingbird's screen can follow its clip: see
+	-- special.tellGraze.)
+	if i then i.shots = (i.shots or 0) + 1 end
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return end
 	-- (Real numbers only: an infinity or not-a-number would make bullets that every screen then has to draw.)
 	if not (origin.Magnitude < 1e6 and dir.Magnitude < 1e6) then return end
-	local i = info[player]
 	local root = rootOf(player)
 	if not i or not root or not player:GetAttribute("InRun") or player:GetAttribute("Down") then return end
 	local body = player:GetAttribute("Body")
@@ -392,7 +682,11 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 	local cooldown = attack.cooldown * (attack.gun and player:GetAttribute("FireRate") or 1)
 	local now = os.clock()
 	if now - i.lastShot < cooldown * 0.75 then return end
-	if attack.gun and not clips.use(player, i, Shared.ATTACKS[gunId] or attack, gunId) then return end
+	if attack.gun and not clips.use(player, i, Shared.ATTACKS[gunId] or attack, gunId) then
+		-- (An empty Hummingbird: its screen thought it had a shot, so it's told what's really left.)
+		if attack.graze and now - (i.grazeToldAt or 0) > 0.25 then special.tellGraze(player, i, gunId, 0) end
+		return
+	end
 	local sinceLast = now - i.lastShot
 	i.lastShot = now
 	dir = dir * flat
@@ -438,7 +732,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 				local a = math.rad(base + off)
 				local b = { x = from.X, z = from.Z, vx = math.sin(a) * attack.speed, vz = -math.cos(a) * attack.speed, t0 = t0, damage = damage, radius = radius, pierce = pierce, bounce = bounce,
 					home = attack.home, boomerang = attack.boomerang, curl = attack.curl, life = attack.life, owner = player, kind = attackId, hits = {},
-					split = attack.split, wallSplit = attack.wallSplit, recall = attack.recall, puddle = attack.puddle, chain = attack.chain }
+					split = attack.split, wallSplit = attack.wallSplit, recall = attack.recall, puddle = attack.puddle, chain = attack.chain, whirl = attack.whirl, swap = attack.swap, graft = attack.graft }
 				table.insert(playerBullets, b)
 				table.insert(list, { b.x, b.z, b.vx, b.vz, t0, attackId, radius, pierce, bounce, player.UserId })
 			end
@@ -466,6 +760,7 @@ HitRemote.OnServerEvent:Connect(function(player, id)
 	if not b or not root then return end
 	local pos = bulletAt(b, workspace:GetServerTimeNow() - b.t0)
 	if ((pos - root.Position) * flat).Magnitude > 12 then return end -- a loose check: dodging is judged on the player's screen
+	b.hitBy = player -- (so it's no Hummingbird graze for them, see special.updateGraze)
 	enemyBullets[id] = nil
 	toAudience(GoneRemote, id)
 	G.hurtPlayer(player, 1)
@@ -494,10 +789,11 @@ BlankRemote.OnServerEvent:Connect(function(player)
 	player:SetAttribute("Blanks", blanks - 1)
 	table.clear(enemyBullets)
 	tower.blastSecrets(root.Position, 26) -- (a ward breaks a cracked wall close by)
-	-- Pushes nearby enemies back.
+	-- Pushes nearby enemies back (not one that can't move, the Heartwood, nor the Hedgewarden while its shears are stuck
+	-- in the ground: that's the moment to hit it, not to knock it away).
 	for _, e in ipairs(enemies) do
 		local away = (e.pos - root.Position) * flat
-		if not e.dead and away.Magnitude < 16 and away.Magnitude > 0.1 then
+		if not e.dead and e.def.speed > 0 and not e.guardDown and away.Magnitude < 16 and away.Magnitude > 0.1 then
 			e.pos = clampToRoom(e, e.pos + away.Unit * 6)
 		end
 	end
@@ -512,33 +808,21 @@ PossessRemote.OnServerEvent:Connect(function(player)
 		G.eject(player)
 		return
 	end
-	local best, bestD
+	-- The nearest weak enemy in reach (a Graftvine graft's reach is longer: special.graftCan; and from afar you're moved
+	-- onto its spot, so that must be one you can stand on, as for a swap).
+	local best, bestD, far
 	for _, e in ipairs(enemies) do
 		local d = ((e.pos - root.Position) * flat).Magnitude
-		if not e.dead and e.weak and d < Shared.possessRange(player) + e.radius and (not bestD or d < bestD) then
-			best, bestD = e, d
+		if not e.dead and e.weak and (not bestD or d < bestD) then
+			local near = d < Shared.possessRange(player) + e.radius
+			if near or (special.graftCan(player, e, root) and special.spotFree(e.room, e.pos, PLAYER_SPOT, e)) then best, bestD, far = e, d, not near end
 		end
 	end
-	if not best then
+	if not best or not info[player] then
 		FxRemote:FireClient(player, "nopossess")
 		return
 	end
-	local def = best.def
-	G.killEnemy(best, true)
-	fx("possess", best.pos, player.UserId, def.name)
-	player:SetAttribute("Body", best.kind)
-	local bodyHP = def.bodyHP * (player:GetAttribute("BodyMult") or 1) -- Sturdy Hosts cards
-	player:SetAttribute("BodyHP", bodyHP)
-	player:SetAttribute("BodyMax", bodyHP)
-	wearBody(player, best.kind)
-	if best.golden and player.Character:FindFirstChild("BodyLook") then addGoldGlow(player.Character.BodyLook) end
-	-- Possessing one adds it to your Bestiary.
-	markSeen(player, best.kind, def.name)
-	if best.golden then markSeen(player, best.kind .. "_golden", "Golden " .. def.name) end
-	awardBadge(player, "possess")
-	onboardingStep(player, 3)
-	setWalk(player)
-	info[player].invulnUntil = os.clock() + 0.6
+	special.possess(player, best, root, far and "far" or nil)
 end)
 
 return true

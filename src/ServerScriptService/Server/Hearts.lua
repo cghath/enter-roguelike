@@ -228,7 +228,50 @@ local GUN_LOOKS = {
 		{ "Core", "Ball", Vector3.one * 0.8, Vector3.new(0, 0.7, 0.6), Color3.fromRGB(120, 255, 220), "Neon" },
 		{ "Grip", "Block", Vector3.new(0.5, 1.2, 0.6), Vector3.new(0, -0.9, 0.9), Color3.fromRGB(25, 30, 32), "Metal" },
 	},
+	-- The garden's, until their Blender models are imported. Whirligig: a seed-pod launcher of pale wood and brass with a
+	-- little rotor on a mast (its two blades are both named Rotor: players' screens spin every piece called that).
+	whirligig = {
+		{ "Body", "Block", Vector3.new(0.7, 0.7, 2.4), Vector3.new(0, 0, 0.1), Color3.fromRGB(196, 160, 110), "Wood" },
+		{ "Barrel", "Block", Vector3.new(0.45, 0.45, 1.1), Vector3.new(0, 0.05, -1.7), Color3.fromRGB(190, 150, 80), "Metal" },
+		{ "Seed", "Ball", Vector3.one * 0.55, Vector3.new(0, 0.05, -2.3), Color3.fromRGB(190, 235, 140), "Neon" },
+		{ "Mast", "Block", Vector3.new(0.15, 0.9, 0.15), Vector3.new(0, 0.8, -0.1), Color3.fromRGB(190, 150, 80), "Metal" },
+		{ "Rotor", "Block", Vector3.new(2.2, 0.08, 0.32), Vector3.new(0, 1.25, -0.1), Color3.fromRGB(225, 240, 190), "SmoothPlastic" },
+		{ "Rotor", "Block", Vector3.new(0.32, 0.08, 2.2), Vector3.new(0, 1.25, -0.1), Color3.fromRGB(225, 240, 190), "SmoothPlastic" },
+		{ "Grip", "Block", Vector3.new(0.45, 1.1, 0.55), Vector3.new(0, -0.8, 0.8), Color3.fromRGB(110, 80, 50), "Wood" },
+	},
+	-- Changeling: a two-faced mask on a dark frame, one face pale and one violet.
+	changeling = {
+		{ "Body", "Block", Vector3.new(0.6, 0.6, 2.4), Vector3.new(0, 0, 0.1), Color3.fromRGB(52, 40, 66), "Metal" },
+		{ "Barrel", "Block", Vector3.new(0.35, 0.35, 1.2), Vector3.new(0, 0.05, -1.75), Color3.fromRGB(90, 76, 110), "Metal" },
+		{ "FaceL", "Ball", Vector3.one * 0.8, Vector3.new(-0.3, 0.55, -0.6), Color3.fromRGB(240, 232, 245), "SmoothPlastic" },
+		{ "FaceR", "Ball", Vector3.one * 0.8, Vector3.new(0.3, 0.55, -0.6), Color3.fromRGB(235, 150, 255), "Neon" },
+		{ "Tip", "Ball", Vector3.one * 0.45, Vector3.new(0, 0.05, -2.4), Color3.fromRGB(235, 150, 255), "Neon" },
+		{ "Grip", "Block", Vector3.new(0.45, 1.1, 0.55), Vector3.new(0, -0.8, 0.85), Color3.fromRGB(40, 30, 50), "Fabric" },
+	},
+	-- Hummingbird: a little green bird with a long needle beak for a barrel, its wings out to the sides.
+	hummingbird = {
+		{ "Body", "Block", Vector3.new(0.7, 0.7, 1.5), Vector3.new(0, 0, 0.1), Color3.fromRGB(70, 170, 110), "SmoothPlastic" },
+		{ "Head", "Ball", Vector3.one * 0.75, Vector3.new(0, 0.1, -0.6), Color3.fromRGB(80, 185, 120), "SmoothPlastic" },
+		{ "Throat", "Ball", Vector3.one * 0.45, Vector3.new(0, -0.15, -0.7), Color3.fromRGB(220, 50, 90), "Neon" },
+		{ "Tail", "Block", Vector3.new(0.5, 0.08, 0.7), Vector3.new(0, 0.1, 1.15), Color3.fromRGB(50, 120, 80), "SmoothPlastic" },
+		{ "Beak", "Block", Vector3.new(0.1, 0.1, 1.6), Vector3.new(0, 0.05, -1.45), Color3.fromRGB(50, 46, 40), "Metal" },
+		{ "WingL", "Block", Vector3.new(1, 0.06, 0.5), Vector3.new(-0.75, 0.25, 0.2), Color3.fromRGB(110, 235, 160), "Neon" },
+		{ "WingR", "Block", Vector3.new(1, 0.06, 0.5), Vector3.new(0.75, 0.25, 0.2), Color3.fromRGB(110, 235, 160), "Neon" },
+		{ "Grip", "Block", Vector3.new(0.4, 1, 0.5), Vector3.new(0, -0.75, 0.75), Color3.fromRGB(60, 50, 40), "Wood" },
+	},
+	-- Graftvine: a grafting knife on a gnarled wooden stock, a green vine wound along it to a violet bud at the tip.
+	graft = {
+		{ "Body", "Block", Vector3.new(0.55, 0.6, 2.2), Vector3.new(0, 0, 0.2), Color3.fromRGB(105, 75, 45), "Wood" },
+		{ "Blade", "Block", Vector3.new(0.12, 0.3, 1.3), Vector3.new(0, 0.05, -1.5), Color3.fromRGB(200, 205, 210), "Metal" },
+		{ "Vine", "Block", Vector3.new(0.18, 0.18, 2.6), Vector3.new(0.3, 0.3, -0.4), Color3.fromRGB(110, 190, 80), "SmoothPlastic" },
+		{ "Leaf", "Block", Vector3.new(0.5, 0.06, 0.3), Vector3.new(0.55, 0.4, 0.3), Color3.fromRGB(150, 230, 120), "Neon" },
+		{ "Bud", "Ball", Vector3.one * 0.45, Vector3.new(0.3, 0.3, -1.8), Color3.fromRGB(210, 150, 255), "Neon" },
+		{ "Grip", "Block", Vector3.new(0.45, 1.1, 0.55), Vector3.new(0, -0.8, 0.85), Color3.fromRGB(70, 50, 30), "Wood" },
+	},
 }
+-- Where a gun's separately turning piece (an imported mesh named "<gun>_rotor" beside the gun's, see gunMesh) sits on
+-- the gun, as a share of the gun's size from its middle, when the gun's mesh has no Rotor attribute to say so.
+local ROTOR_AT = { whirligig = Vector3.new(-0.012, 0.489, -0.028) }
 
 -- The guns' real looks: AI-made meshes in ReplicatedStorage.GunModels, one MeshPart per gun id, barrel along -Z.
 -- Each has attributes Length (its longest side in studs when held), Grip (where the hand goes, as a share of its
@@ -249,6 +292,19 @@ local function gunMesh(gunId, scale)
 	local r = src:GetAttribute("Rot") or Vector3.zero
 	return p, CFrame.Angles(math.rad(r.X), math.rad(r.Y), math.rad(r.Z))
 end
+-- A gun mesh's separately turning piece, if it has one (GunModels "<gun>_rotor", or "gun_<gun>_rotor" as exported):
+-- named Rotor (players' screens spin every piece called that, about its own up axis), scaled as the gun's mesh was,
+-- and where it sits in that mesh's own axes (its Rotor attribute, or ROTOR_AT). nil for a gun without one.
+local function gunRotor(gunId, mesh)
+	local src = gunModels:FindFirstChild(gunId .. "_rotor") or gunModels:FindFirstChild("gun_" .. gunId .. "_rotor")
+	local gun = gunModels:FindFirstChild(gunId)
+	if not (src and src:IsA("BasePart") and gun and gun:IsA("BasePart")) then return nil, nil end
+	local p = src:Clone()
+	p.Name = "Rotor"
+	p.Size = src.Size * (mesh.Size.X / gun.Size.X)
+	p.CanCollide, p.CanQuery, p.CanTouch = false, false, false
+	return p, CFrame.new((gun:GetAttribute("Rotor") or ROTOR_AT[gunId] or Vector3.zero) * mesh.Size)
+end
 
 -- Builds a floating gun model named "GunPickup" at cf (players' screens spin and bob it), scale times its held size
 -- (2 if not given).
@@ -262,6 +318,12 @@ local function gunLook(gunId, cf, scale)
 		mesh.Anchored = true
 		mesh.Parent = gun
 		gun.PrimaryPart = mesh
+		local rotor, at = gunRotor(gunId, mesh)
+		if rotor and at then
+			rotor.Anchored = true
+			rotor.CFrame = mesh.CFrame * at
+			rotor.Parent = gun
+		end
 		gun:SetAttribute("Base", cf.Position)
 		return gun
 	end
@@ -310,6 +372,18 @@ local function holdGun(player)
 		weld:SetAttribute("BaseC0", weld.C0) -- (players' screens bend the weld for kicks and twirls, then put it back to this)
 		weld.Parent = mesh
 		mesh.Parent = model
+		local rotor, at = gunRotor(id, mesh)
+		if rotor and at then
+			rotor.Anchored = false
+			rotor.Massless = true
+			local spin = Instance.new("Weld")
+			spin.Part0 = hand
+			spin.Part1 = rotor
+			spin.C0 = weld.C0 * at
+			spin:SetAttribute("BaseC0", spin.C0)
+			spin.Parent = rotor
+			rotor.Parent = model
+		end
 	end
 	local look = GUN_LOOKS[id] or GUN_LOOKS.pistol
 	local s = HELD_SCALE[id] or 0.55

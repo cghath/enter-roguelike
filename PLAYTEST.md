@@ -81,3 +81,76 @@ what happened instead. A screenshot or a short clip helps a lot.
 - [ ] **Cursor on settings.** In a run, open ⚙. *You should see:* the mouse cursor, and no crosshair over the panel.
 - [ ] **Gun sounds.** Fire a few different guns in the Firing Range. Note any that sound wrong, too loud or too
   alike.
+
+---
+
+## New-player fixes (branch `new-player-tips`), added 2026-11-10
+
+These were seen working in Studio. What's left needs a real phone or a second player.
+
+### On a real phone
+
+- [ ] **Tips don't cover the hearts.** In your second fight room a tip appears ("Tap ROLL to dodge..."). On a small
+  landscape phone, does it sit on top of the hearts or the boss name?
+- [ ] **ROLL and WARD glow.** After each tip, the button should have a pulsing gold ring until you press it.
+- [ ] **Equip in the Hall of Arms.** The plaque says "Walk up, hold Equip". Does a short hold equip the gun?
+- [ ] **Would you have understood ROLL and WARD** from the tips alone?
+
+### With a second player
+
+- [ ] **Each of you gets your own tips.** One player's tip never appears on the other's screen.
+- [ ] **"YOU'RE DOWN" still shows** when one of you goes down and the other is still up.
+
+---
+
+## Floor 5, The Dawnlit Garden (branch `floor-5-dawnlit-garden`), added 2026-11-10
+
+Floor 5 was played in Studio by one tester at about 10 frames a second, with plain shapes standing in for the models.
+Everything below is what that couldn't cover. Use the DEV button's FLOOR 5 in Studio, or play up to it.
+
+### First, by yourself on PC (about 20 minutes)
+
+- [ ] **Is it fun?** Nobody on the team can judge this. Play floor 5 from the landing to the Heartwood.
+- [ ] **The Hedgewarden (mini boss).** Is the wide violet line enough warning to dodge its lunge? Were you ever hit
+  while standing clear of the line? How long did the fight take, and how many hits? (The design aims for 60 to 90
+  seconds.)
+- [ ] **Hide from the Hedgewarden** behind the low hedge in its room. It should walk round or attack another way,
+  not stand there.
+- [ ] **End the Hedgewarden fight by possessing it** when it kneels. The room should clear and the doors open.
+- [ ] **The Heartwood (final boss).** Is it readable? Too easy, too hard?
+- [ ] **Each new gun, in a run:** Whirligig (drags enemies together), Changeling (swap places), Hummingbird (refills
+  from near misses), Graftvine (possess from afar, and leap when you leave a body). Does each feel different from
+  every gun you already have? Any that isn't worth keeping?
+- [ ] **Graftvine leap.** Graft an enemy, shoot it until it glows purple (at about 70% health), possess a different
+  enemy up close, then press E to leave: you should jump straight into the grafted one.
+- [ ] **Each new gun in the Firing Range.** Not tested at all: the Studio save doesn't own them. Buy them at the
+  Forge or find them on floor 5 first.
+- [ ] **The nine things to read.** Walk up after each room is clear. Are they worth stopping for? Too many, too few?
+- [ ] **Both secrets:** the three flowerbeds in the Topiary Walk, and the brambled wall in the Mourners' Garden.
+- [ ] **The Hall of Arms and the Soul Forge** with four more guns: anything overlapping or stuck in a wall?
+- [ ] **Frame rate on floor 5** compared with floor 4. Studio was capped at 10 a second during testing, so nobody
+  knows yet.
+
+### On a real phone
+
+- [ ] On the journal, with page 1 showing, can you see and tap "Read" again for page 2?
+- [ ] Can you read the sundial ring, the potting-shed chalk and "FOR NEXT SPRING" from where the camera sits? (Each
+  also has a Read prompt now.)
+- [ ] Can you step out of the Hedgewarden's lunge line in time, especially the three in a row?
+- [ ] Is the read card's text comfortable to read, and do you hit its X first time?
+- [ ] Can you see the Graftvine's vine and wreath, and did you notice POSSESS lighting up from far away?
+- [ ] When you pressed LEAVE near your weak graft and leapt into it, did you understand what happened?
+- [ ] With the Hummingbird, did you understand how it refills without a RELOAD button?
+- [ ] Tapping a "Read" prompt on the right half of the screen (the aim area): does it register, and does it also
+  start shooting?
+- [ ] **The Heartwood's last phase** has the most bullets in the game on screen. Does it stutter? Which phone?
+
+### With a second player
+
+- [ ] **The Hedgewarden with two:** who does it chase? Can one of you stand behind it while it faces the other?
+- [ ] **One of you leaves the game mid-fight** in the Hedge Court. The other should be able to finish.
+- [ ] **Both use the Changeling on the same enemy.** Only one of you should swap; nobody ends up stuck.
+- [ ] **Both graft the same enemy** with the Graftvine. Each has their own vine; whoever possesses it first gets it.
+- [ ] **Each of you reads on your own screen.** One player's read card never shows for the other.
+- [ ] **A real run from floor 1 to the Heartwood on run servers** (the published or staging game, not Studio): the
+  stairs from floor 4 up to floor 5, saving on floor 5's landing, leaving, and Continue from floor 5.

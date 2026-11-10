@@ -15,7 +15,11 @@ Who: the team member who'd do it (see `TEAM.md`). "You" means the user.
 
 ---
 
-## The big job in progress: a new level, four new guns and a gun review
+## The big job: a new level, four new guns and a gun review
+
+**Where it stands (end of 2026-11-10): built, reviewed, played in Studio by one tester, and committed on the branch
+`floor-5-dawnlit-garden`. Not merged, not pushed, not published. It is waiting on the user: import the models, play
+it, decide. The full account is in `docs/REPORT-2026-11-10.md`, and what only people can test is in `PLAYTEST.md`.**
 
 Asked for by the user on 2026-11-10, to be led by the Manager while the user is away. Standing instructions for it:
 commit finished work to a new branch (the user isn't reviewing each step); never merge to main, push or publish.

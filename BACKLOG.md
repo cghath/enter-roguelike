@@ -1,0 +1,126 @@
+# Spire of Souls: backlog
+
+What to work on next, ranked by what matters most to players. The Manager keeps this up to date: new items go in
+when they're found, and finished ones move to "Done recently" at the bottom. Started 2026-11-10 from what was
+already known to be open; the older audit notes in `docs/` weren't re-checked line by line.
+
+How it's ranked:
+
+1. **Could cost a player their progress or break a session.**
+2. **New players and phones.** Most Roblox players are both.
+3. **Feel and polish.** Things a regular would notice.
+4. **Housekeeping.** Players never see it, but it keeps the project healthy.
+
+Who: the team member who'd do it (see `TEAM.md`). "You" means the user.
+
+---
+
+## The big job in progress: a new level, four new guns and a gun review
+
+Asked for by the user on 2026-11-10, to be led by the Manager while the user is away. Standing instructions for it:
+commit finished work to a new branch (the user isn't reviewing each step); never merge to main, push or publish.
+
+Decided by the user: it is **floor 5**, above the Clockwork Belfry, with a new final boss. Dana proposes the theme.
+It is planned **and built** on a branch, Blender models included (the user imports them on return). The user also
+wants **things worth stopping for**: sights in the level that make a player pause and look before moving on, and
+possibly things to interact with, such as a painting or a message on a wall.
+
+**What "done" means for this job**
+
+1. Dana's plan is written in `docs/`: the level's theme, rooms, enemies and boss, and the four guns, each with one
+   line on what makes it unlike every gun already in the game. It also lists the level's "stop and look" pieces:
+   at least one in most rooms, and at least three the player can interact with (a painting, a message on a wall,
+   or better ideas), each with what it shows or says.
+2. The gun review is written in `docs/`: every existing gun marked keep, improve or cut, with a one-line reason and,
+   for "improve", what would fix it. Nothing is cut or changed in the game by this list.
+3. The level can be played from its first room to beating its boss in Studio, with its own enemies. Simple shapes
+   stand in wherever a Blender model is needed. The "stop and look" pieces from the plan are in the level, and the
+   interactive ones work by key, touch and controller.
+4. All four guns work in a run and in the Firing Range, by mouse, touch and controller.
+5. Quinn has reviewed the code; each finding is fixed or listed as open with a reason.
+6. Piper has played the level and fired each gun in Studio and reported what was seen.
+7. Nico has checked the new screens, messages and buttons as a phone player.
+8. Clay's models are built and exported, with the full import path for each. (Importing needs the user.)
+9. `python tools/check.py` passes, and everything is committed on its own branch.
+10. A report for the user says what's done, what isn't, and what needs them: imports, a two-player and phone test
+    (added to `PLAYTEST.md`), and publishing.
+
+Not done until the user has: imported the models, played it, and published.
+
+**Ground rules for the job** (the Manager's defaults, told to the user on 2026-11-10; the user can change any)
+
+- **Size (changed by the user, 2026-11-10):** floor 5 is slightly bigger than floor 4, a room or two more, and it
+  has a **mini boss** partway through as well as the final boss. Three or four enemies of its own, a landing with
+  the merchant and a card pick. It's harder than the Belfry. Dana's plan says where the mini boss sits, what makes
+  its fight different from the final boss, and what beating it gives the player.
+- **A gun counts as unique** only if Dana can say in one sentence what the player does with it that no existing
+  gun asks of them, checked against the gun table in `GShared.lua`. A stat change (faster, stronger, more shots)
+  doesn't count. Whether it's exciting is the user's call when they play it.
+- **The new guns** are found on floor 5 first and then sold at the Forge, like every other floor's guns.
+- **Nothing a player has already earned is taken away.** Existing saves must load unchanged. Anyone who already
+  unlocked Hard or Nightmare keeps it; from now on the unlock comes from beating the floor 5 boss.
+- **At the very end (asked by the user, 2026-11-10): put the PC to sleep.** Sleep, not shutdown: the user chose it
+  so Studio stays open and no Studio-only work is lost. Only after everything is committed and the report is
+  written to `docs/REPORT-2026-11-10.md`. Stop any playtest first. The report still says how to rebuild the floor 5
+  map (which builders to run) and lists every model waiting to be imported, in case Studio closes anyway.
+- **When to stop:** each piece gets one build pass and one fix pass. Anything still wrong after that is written
+  down as open, not chased. If Quinn finds something that could cost players their progress, that piece stops
+  until the user is back.
+
+---
+
+## 1. Could cost progress or break a session
+
+| # | What | Why it matters | Who | Status |
+|---|---|---|---|---|
+| 1 | Publish the 2026-11-09 fixes to the live game | The Continue, Watch and Leave run fixes aren't live until published | You | Waiting on you (skip if already done) |
+| 2 | Two-player test of saved runs and Watch | Fixes for losing a save were only tested alone in Studio | You + a friend, from `PLAYTEST.md` | Not started |
+| 3 | Start using a staging copy of the game | Changes go straight to the live game today, so a bad publish reaches every player | You (one-time setup, steps in `README.md`), then Reed reminds | Not started |
+| 4 | Retry the table dodge that threw a player over the wall | A guard was added but the launch was never reproduced, so it may still happen | You, from `PLAYTEST.md`; Piper if it can be reproduced in Studio | Not confirmed |
+
+## 2. New players and phones
+
+| # | What | Why it matters | Who | Status |
+|---|---|---|---|---|
+| 5a | Teach ROLL and WARD in the first fight | Phone players get no controls line at all, and nobody on any device is told that a roll passes through bullets or that a ward wipes them out. These keep a newcomer alive | Mason, then Nico and Piper | Found by Nico 2026-11-10 |
+| 5b | Stop the possession tip being overwritten | The game's one tip about possession shows once, and the "Hit!" message or a room name replaces it within a moment | Mason | Found by Nico 2026-11-10. In Piper's baseline run the tip stayed up its full 4.8 s (the first hit came 3.5 s later), so it can happen but didn't that time |
+| 5c | Say what souls are for, and point newcomers at the Soul Forge | A new player earns souls and is never told to spend them; the welcome also says "start your first run" again after their first run | Mason | Found by Nico 2026-11-10 |
+| 5d | Reword or hide "Hit! Not unscathed in this room" for learners | A word newcomers don't know, shown in red in every room, and it's what buries the tip in 5b | Mason | Found by Nico 2026-11-10 |
+| 5e | Three wording fixes | "You come back when your team clears the room" shows to a solo player; the difficulty message names a boss a newcomer hasn't met; the Hall of Arms says "F to equip" on phones and controllers | Mason | Found by Nico 2026-11-10 |
+| 5g | A solo player who goes down sees no message for several seconds | In Piper's baseline run nothing appeared between going down and "RUN OVER" (roughly 6 to 14 s apart; the exact moment wasn't recorded). Also the welcome banner partly covers the START HERE sign | Mason to check, Piper to re-time | Seen by Piper 2026-11-10 |
+| 5f | Controller and phone gaps | A controller can't open the big map; the Bestiary can't be opened during a run on a phone or controller | Mason | Found by Nico 2026-11-10 |
+| 6 | Phone and controller check of the new Leave run button and settings panel | Built and tested on PC only | Nico (reading), then you on a real phone | Not started |
+| 7 | Frame rate on a phone in the busiest rooms | Bullet-hell rooms are the heaviest thing the game draws; never measured on a phone | You (real phone), then Mason if it's slow | Not started |
+
+## 3. Feel and polish
+
+| # | What | Why it matters | Who | Status |
+|---|---|---|---|---|
+| 8 | Judge the new gun sounds | Each gun got its own sound; you haven't said yet whether they feel right | You | Waiting on you |
+| 9 | Soul Forge sign board is still orange, and the Firing Range plaque is dark | They don't match the new sculpted signs on the other buildings | Clay, then Mason | Not started |
+| 10 | More cosmetics bought with souls | Noted in the 2026-11-03 audit as wanted content, not a fix | Dana (plan first) | Idea |
+
+## 4. Housekeeping
+
+| # | What | Why it matters | Who | Status |
+|---|---|---|---|---|
+| 11 | Find what asset 203785492 is | A "wrong type" warning prints three times on every start; harmless so far, but unidentified | Piper | Not started |
+| 12 | The last player to leave a run server is sent home twice | Found in the 2026-11-09 audit; no effect a player can see | Mason, when next in that code | Low |
+| 13 | Commit the team files | `TEAM.md`, `BACKLOG.md`, `PLAYTEST.md` and `.claude/agents/` aren't in git yet | Reed, on your yes | Waiting on you |
+| 15 | Decide on the gun review | `docs/GUN-REVIEW-2026-11-10.md`: Dana recommends improving five guns (Coffin Nailer, Bone Buster, Grave Lance, Rose Window, Second Hand) and cutting none; 18 of 23 are fine. Nothing has been changed | You decide, then Mason | Waiting on you |
+| 16 | Crow Caller: a shot that misses gives more damage than one that hits | Found by Dana while reviewing guns; not checked by anyone else yet | Quinn to confirm, then Mason | Not confirmed |
+| 17 | Hot Rounds and Berserker cards don't boost crow or holy-water puddle damage | Found by Dana; only Cracked Skull does. May be deliberate | Dana to say if it's a bug | Not confirmed |
+| 18 | README is out of date | Says three floors; leaves out floor 4 and Storm Coil | Reed | Not started |
+| 14 | Look at where players quit, once there are players | The game already records a run funnel; nobody reads it | Nobody yet (a data role, added when there's data) | Later |
+
+---
+
+## Done recently
+
+- 2026-11-10: Nico's first-five-minutes review as a new phone player (was item 5). Joining, the portal, possession
+  and the card pick are in good shape; the problems found are items 5a to 5f above. All from reading the code.
+
+- 2026-11-09: seven audit fixes (one Continue at a time, Watch after leaving, settings cursor, Leave run message,
+  Firing Range blades, ricochets and charged shots for viewers, range shot limit). On GitHub; live once published.
+- 2026-11-09: saved runs (leave and continue from the floor you reached, same card offer, stall purchases kept).
+- 2026-11-09: sculpted building signs, the Blender raven, shared Firing Range shots, Leave run.

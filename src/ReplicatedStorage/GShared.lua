@@ -23,6 +23,14 @@ Shared.POSSESSABLE = { "bonehead", "wick", "brute", "digger", "banshee", "knight
 function Shared.weakAt(def, party, graft)
 	return math.max(def.weakAt or Shared.WEAK_AT, party and 0.6 or 0, graft and not def.boss and not def.mini and graft or 0)
 end
+-- Where an enemy of this kind has the notch on its health bar (and the mini boss on the HUD's): the share of its
+-- health at which it turns weak, Shared.weakAt with the same party and graft, or nil for one that can't be possessed
+-- (a boss), which has none.
+function Shared.weakNotch(kind, party, graft)
+	local def = Shared.ENEMIES[kind]
+	if not def or def.boss or not table.find(Shared.POSSESSABLE, kind) then return nil end
+	return Shared.weakAt(def, party, graft)
+end
 
 -- True if this Bestiary list ("bonehead,wick_golden,...") shows the player has possessed something before. (Not a mini
 -- boss's entry: killing one gives it too, as a boss's kill does.)

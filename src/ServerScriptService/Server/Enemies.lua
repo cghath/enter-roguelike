@@ -16,6 +16,22 @@ local function updateBar(e)
 		bar.Enabled = e.hp < e.max
 	end
 end
+-- What moves an enemy's weak point (Shared.weakAt): the Party twist, and a Graftvine graft on it (anyone's, see
+-- Shared.ATTACKS.graft). damageEnemy turns it weak by these, and its bar's notch is put by the same (updateNotch).
+local function weakTerms(e)
+	return twistIs("party"), e.grafts and next(e.grafts) and Shared.ATTACKS.graft.graft.weakAt
+end
+-- Puts the notch on its bar where it turns weak (Shared.weakNotch; none on a boss), and the mini boss's on the HUD's
+-- bar (BossWeakAt), whenever that point moves: a graft taken or ended. Set only when it changes.
+local function updateNotch(e)
+	local at = Shared.weakNotch(e.kind, weakTerms(e))
+	if not at or e.notchAt == at then return end
+	e.notchAt = at
+	local bar = e.model:FindFirstChild("Bar", true)
+	local notch = bar and bar:FindFirstChild("Notch")
+	if notch then notch.Position = UDim2.new(at, 0, 0.5, 0) end
+	if e.def.mini then gameState:SetAttribute("BossWeakAt", at) end
+end
 
 -- A golden shine for rare enemies (and for players wearing one).
 local function addGoldGlow(model)
@@ -70,6 +86,22 @@ local function spawnEnemy(kind, room, pos, golden)
 			round.CornerRadius = UDim.new(0.5, 0)
 			round.Parent = f
 		end
+		-- A notch where it turns weak (put there by updateNotch): a thin pale tick edged dark, a little taller than the
+		-- bar, so it reads over the fill and the empty part alike. None on an enemy that can't be possessed.
+		if Shared.weakNotch(kind) then
+			local notch = Instance.new("Frame")
+			notch.Name = "Notch"
+			notch.AnchorPoint = Vector2.new(0.5, 0.5)
+			notch.Size = UDim2.new(0.02, 1, 1.5, 0)
+			notch.BackgroundColor3 = Color3.fromRGB(240, 236, 228)
+			notch.BorderSizePixel = 0
+			notch.ZIndex = 2
+			notch.Parent = gui
+			local notchEdge = Instance.new("UIStroke")
+			notchEdge.Color = Color3.fromRGB(8, 6, 12)
+			notchEdge.Thickness = 1
+			notchEdge.Parent = notch
+		end
 		-- Shown once it's weak enough to possess.
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "Tag"
@@ -97,6 +129,7 @@ local function spawnEnemy(kind, room, pos, golden)
 		hp = def.hp * scale * Shared.FLOORS[room.floor].hp * Shared.DIFFICULTY[tower.tier].hp, timer = 1 + math.random() * 1.2, mode = "walk", modeT = 0,
 		strafe = math.random() < 0.5 and 1 or -1, face = Vector3.new(0, 0, 1), dazedUntil = 0,
 		worth = Shared.spiritWorth(crew, def.boss or def.mini, twistIs("party")), -- (for the spirit meter, see damageEnemy)
+		notchAt = nil :: number?, -- (where its bar's notch is, see updateNotch)
 	}
 	e.max = e.hp
 	e.animated = model:FindFirstChild("Anim", true) ~= nil -- a rigged model: move only its Core
@@ -113,6 +146,7 @@ local function spawnEnemy(kind, room, pos, golden)
 		model:SetAttribute("Golden", true)
 		addGoldGlow(model)
 	end
+	updateNotch(e)
 	table.insert(enemies, e)
 	return e
 end
@@ -265,9 +299,8 @@ local function damageEnemy(e, amount, by, blocked)
 		G.killEnemy(e, false)
 		return
 	end
-	-- (Grafted by anyone's Graftvine: weak sooner, see Shared.ATTACKS.graft.)
-	local graft = e.grafts and next(e.grafts) and Shared.ATTACKS.graft.graft.weakAt
-	if not e.def.boss and not e.weak and e.hp <= e.max * Shared.weakAt(e.def, twistIs("party"), graft) then
+	-- (Grafted by anyone's Graftvine: weak sooner, see Shared.ATTACKS.graft. Its bar's notch shows the same point.)
+	if not e.def.boss and not e.weak and e.hp <= e.max * Shared.weakAt(e.def, weakTerms(e)) then
 		e.weak = true
 		e.graceUntil = os.clock() + (e.def.grace or 0)
 		if e.def.mini then fx("banner", e.def.name .. " kneels! Possess it!", Color3.fromRGB(210, 150, 255), 2) end
@@ -483,6 +516,7 @@ end
 local function updateEnemy(e, dt, now)
 	local fire = dt * Shared.DIFFICULTY[tower.tier].fire
 	local target, dist = nearestPlayer(e)
+	if not e.def.boss then updateNotch(e) end -- (a graft taken or ended moves it)
 	if e.def.shield then
 		-- (Whether its front shield is up right now, as GServer's hit loop judges it, so every screen agrees: Guarded.
 		-- Set only when it changes.)

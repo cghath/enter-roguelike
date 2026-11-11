@@ -710,6 +710,35 @@ test("the hit-sound limiter lets a burst through, then about rate a second", fun
 	if n < 18 or n > 23 then bad("%d of 60 tries in a second got through, not about 22", n) end
 end)
 
+test("the health bar's notch sits where each enemy turns weak, moved by the Party twist and a graft; bosses have none", function(bad)
+	local E, graft = Shared.ENEMIES, Shared.ATTACKS.graft.graft.weakAt
+	for kind, def in pairs(E) do
+		local at = Shared.weakNotch(kind, false, nil)
+		if def.boss then
+			if at ~= nil then bad("the boss %s has a notch at %s", kind, tostring(at)) end
+		elseif at == nil then
+			bad("%s can turn weak but has no notch", kind)
+		else
+			-- (The very number damageEnemy turns it weak by, whatever moves it.)
+			for _, party in ipairs({ false, true }) do
+				for _, g in ipairs({ false, graft }) do
+					local want = Shared.weakAt(def, party, g)
+					if Shared.weakNotch(kind, party, g) ~= want then bad("%s's notch isn't at its weak point %s (party %s, graft %s)", kind, tostring(want), tostring(party), tostring(g)) end
+				end
+			end
+		end
+	end
+	local function near(a, b) return a ~= nil and math.abs(a - b) < 1e-9 end
+	if not near(Shared.weakNotch("bonehead", false, nil), Shared.WEAK_AT) then bad("a Bonehead's notch isn't at %s", tostring(Shared.WEAK_AT)) end
+	if not near(Shared.weakNotch("thistle", false, nil), 0.6) then bad("a Thistle's notch isn't at 0.6") end
+	if not near(Shared.weakNotch("bonehead", true, nil), 0.6) then bad("the Party twist doesn't move a Bonehead's notch to 0.6") end
+	if not near(Shared.weakNotch("bonehead", false, graft), graft) then bad("a graft doesn't move a Bonehead's notch to %s", tostring(graft)) end
+	if not near(Shared.weakNotch("thistle", true, graft), math.max(0.6, graft)) then bad("a grafted Thistle in the Party twist isn't notched at the later point") end
+	if not near(Shared.weakNotch("warden", false, graft), Shared.WEAK_AT) then bad("a graft moves the Hedgewarden's notch (it can't be grafted)") end
+	if not near(Shared.weakNotch("warden", true, nil), 0.6) then bad("the Party twist doesn't move the Hedgewarden's notch") end
+	if Shared.weakNotch("nothing", false, nil) ~= nil then bad("a kind that doesn't exist has a notch") end
+end)
+
 test("exactly one mini boss spawns on every tier, never golden; other counts follow the tier", function(bad)
 	local w, thistle = Shared.ENEMIES.warden, Shared.ENEMIES.thistle
 	for _, d in ipairs(Shared.DIFFICULTY) do

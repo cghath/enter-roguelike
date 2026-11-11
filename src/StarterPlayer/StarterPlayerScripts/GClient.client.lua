@@ -168,6 +168,8 @@ local SOUNDS = {
 	clank = { id = 9116669163, volume = 0.55, speed = 0.75, cut = 0.16, fade = 0.1 },
 	ting = { id = 9116669163, volume = 0.5, speed = 1.7, cut = 0.14, fade = 0.1 },
 	crack = { id = 9118588165, volume = 0.55, speed = 1.6, cut = 0.14, fade = 0.1 },
+	-- The hit that makes an enemy possessable (weakMoment): the same rock breaking, lower and louder, under "weak".
+	snap = { id = 9118588165, volume = 0.75, speed = 1.15, cut = 0.22, fade = 0.12 },
 	-- One beat of the low-health heartbeat (played twice, "lub-dub"): "Acoustic Whomps 6", a boomy thump.
 	thump = { id = 9113042060, volume = 0.55 },
 	-- Guns with a shot sound of their own (GUN_SOUNDS; all Pro Sound Effects). fade: seconds to fade out after cut.
@@ -245,7 +247,8 @@ local function playSound(name, speed)
 	end
 end
 -- Hit sounds share one limit (Shared.newLimiter): about 18 a second over everything, 4 at once, so four fast guns on
--- one enemy don't stack into noise. (The blocked-hit sounds use it; the plain hit sound doesn't yet.)
+-- one enemy don't stack into noise. (Every hit sound uses it, plain and blocked; not the turning-weak crack, which
+-- must always play.)
 local hitSounds = Shared.newLimiter(18, 4)
 local function hitSound(name, speed)
 	if Shared.limiterTake(hitSounds, os.clock()) then playSound(name, speed) end
@@ -369,6 +372,9 @@ hud.bossTrack = make("Frame", { Position = UDim2.new(0, 0, 0, 28), Size = UDim2.
 round(hud.bossTrack, 6)
 hud.bossFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = GHOST, BorderSizePixel = 0 }, hud.bossTrack)
 round(hud.bossFill, 6)
+-- (The mini boss's has a notch where it kneels, as its own bar does: BossWeakAt. A boss's has none.)
+hud.bossNotch = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.4, 0, 0.5, 0), Size = UDim2.new(0, 3, 1, 6), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Visible = false }, hud.bossTrack)
+make("UIStroke", { Color = DARK, Thickness = 1 }, hud.bossNotch)
 
 -- Big centre banner, and a smaller toast above it.
 hud.banner = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.3, 0), Size = UDim2.new(0.94, 0, 0, 80), Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0.1, TextStrokeColor3 = DARK, Text = "", Visible = false, ZIndex = 3 })
@@ -539,7 +545,7 @@ UserInputService.MouseIconEnabled = false
 local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
 local range = { on = false, hp = {}, down = {}, queue = nil :: any, company = nil :: any, remote = nil :: any, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any,
 	plant = nil :: any, whirlCut = nil :: any, whirls = {}, whirlN = 0, swapReady = 0, NOTES = nil :: any, note = nil :: any, graft = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
-local special = { recallBlades = nil :: any, drawWhirl = nil :: any, endWhirl = nil :: any, swapFx = nil :: any, onGraze = nil :: any, grazeRing = nil :: any, leapFx = nil :: any, canGraft = nil :: any, noPossessWords = nil :: any } -- crows, the lantern and soul bursts (see Special guns below)
+local special = { recallBlades = nil :: any, drawWhirl = nil :: any, endWhirl = nil :: any, swapFx = nil :: any, onGraze = nil :: any, grazeRing = nil :: any, leapFx = nil :: any, canGraft = nil :: any, canPay = nil :: any, noPossessWords = nil :: any } -- crows, the lantern and soul bursts (see Special guns below)
 
 -- Bullets ------------------------------------------------------------------------------------
 -- Every bullet is drawn here. Positions come from when it was fired (server time), so everyone sees them in
@@ -2363,8 +2369,50 @@ local function flashModel(model, color, seconds, fill)
 		if h.Parent and h:GetAttribute("Token") == token then h.Enabled = false end
 	end)
 end
+-- The flash on something a hit got through to (the "ehit" effect, a Firing Range dummy): white for 0.12 s at every
+-- quality level; under Calmer effects a softer tint, at most about three a second on each. A weak enemy gets no white
+-- at all: its own purple glow brightens for the same moment instead, so it stays plainly purple however fast it's
+-- shot. (So the Flash glow is never switched on over the Weak one, and the two can't fight: see weakMoment.)
+local function hitFlash(model)
+	if typeof(model) ~= "Instance" or not model.Parent then return end
+	if prefs.calm then
+		local now = os.clock()
+		if now - (model:GetAttribute("CalmFlashAt") or 0) < 0.33 then return end
+		model:SetAttribute("CalmFlashAt", now) -- (on this screen only)
+	end
+	local glow = model:FindFirstChild("Weak")
+	if glow and glow:IsA("Highlight") then
+		local base = glow:GetAttribute("BaseFill")
+		if type(base) ~= "number" then
+			base = glow.FillTransparency
+			glow:SetAttribute("BaseFill", base)
+		end
+		glow.FillTransparency = base * (prefs.calm and 0.7 or 0.4)
+		local token = (glow:GetAttribute("Token") or 0) + 1
+		glow:SetAttribute("Token", token)
+		task.delay(0.12, function()
+			if glow.Parent and glow:GetAttribute("Token") == token then glow.FillTransparency = base end
+		end)
+		return
+	end
+	flashModel(model, WHITE, 0.12, prefs.calm and 0.6 or nil)
+end
 
 local anim = {} -- model -> its animation state (see Animation below)
+
+-- A shot that got through landing on an enemy, as this screen's own bullets see it: its picture tips and slides a
+-- little the way the shot was going (dir), and settles within about a tenth of a second (see animate; less on a big
+-- enemy or a boss). Only the picture moves, never where the server has it. mine: your own shot, a clear lean; a
+-- teammate's leans half as much, and Calmer effects halves it again. A block stand-in has no picture to move.
+local function leanFrom(model, dir, mine)
+	local s = anim[model]
+	local d = dir * flat
+	if not s or d.Magnitude < 0.001 then return end
+	local amp = (mine and 1 or 0.5) * (prefs.calm and 0.5 or 1)
+	s.leanAmp = math.max(amp, s.leanAmp * s.lean) -- (a teammate's shot doesn't cut short your own lean)
+	s.leanDir = d.Unit
+	s.lean = 1
+end
 
 -- A shot an enemy's shield or stone stopped (the "block" effect). at: on the shield's face (the enemy's middle for
 -- stone); kind (Shared.blockKind): "reduced", part got through (a grey-blue tint in place of the white hit flash, a
@@ -2380,7 +2428,8 @@ local function blockedHit(at, kind, model)
 		hitSound("crack")
 	elseif kind == "reduced" then
 		if mid then
-			flashModel(model, Color3.fromRGB(140, 160, 190), 0.12, prefs.calm and 0.65 or 0.35)
+			-- (Not over a weak one's purple glow: see hitFlash.)
+			if not model:FindFirstChild("Weak") then flashModel(model, Color3.fromRGB(140, 160, 190), 0.12, prefs.calm and 0.65 or 0.35) end
 			if anim[model] and not prefs.calm then anim[model].shudder = 1 end
 		end
 		hitFx.glance(at, normal, Color3.fromRGB(150, 156, 168), 2, false)
@@ -2388,6 +2437,32 @@ local function blockedHit(at, kind, model)
 	else
 		hitFx.glance(at, normal, Color3.fromRGB(215, 220, 230), 2, true)
 		hitSound("ting")
+	end
+end
+
+-- The hit that makes an enemy possessable (the "weak" effect, as its purple glow comes on), at every quality level:
+-- its pose holds a tenth of a second under a big flinch, and a big lean the way the shot went if your screen just saw
+-- it land (the stagger, see animate); a ring spreads on the floor under it, gone within 0.4 s; and a crack sounds
+-- under the "weak" sound, always (not through the hit-sound limit). The ring is the possession purple, or grey on your
+-- screen while you can't pay for this one (special.canPay), so purple still means "take it"; anyone watching sees
+-- purple, and the kneeling mini boss can always be paid for. The mini boss's moment is larger and deeper.
+local function weakMoment(model)
+	local ok = typeof(model) == "Instance" and model:IsA("Model") and model.Parent ~= nil
+	local def = ok and Shared.ENEMIES[model:GetAttribute("Kind") or ""]
+	local mini = def and def.mini == true
+	playSound("snap", mini and 0.95 or nil)
+	if not ok then return end
+	local flash = model:FindFirstChild("Flash")
+	if flash then flash.Enabled = false end -- (the purple glow takes over at once, see hitFlash)
+	local radius = model:GetAttribute("Radius") or 2
+	local can = mini or player:GetAttribute("InRun") ~= true or special.canPay(model)
+	ring(model:GetPivot().Position, mini and radius + 1.5 or math.max(2, radius + 0.6), can and PURPLE or Color3.fromRGB(150, 145, 160), 0.4)
+	local s = anim[model]
+	if s then
+		local now = os.clock()
+		s.holdUntil, s.holdAt = now + 0.1, now
+		s.stagger = mini and 1.3 or 1
+		if s.lean > 0 then s.leanAmp, s.lean = math.max(s.leanAmp, 2), 1 end
 	end
 end
 
@@ -2540,7 +2615,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("zap", 1.05 + math.random() * 0.3)
 	elseif kind == "stun" then
 		-- An enemy stunned by a Storm Coil: a blue flash, then little sparks crackling over it for b seconds.
-		flashModel(a, Color3.fromRGB(150, 220, 255), 0.2)
+		if typeof(a) == "Instance" and not a:FindFirstChild("Weak") then flashModel(a, Color3.fromRGB(150, 220, 255), 0.2) end -- (not over a weak one's purple glow)
 		task.spawn(function()
 			local t0 = os.clock()
 			while os.clock() - t0 < b and a.Parent do
@@ -2594,9 +2669,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			task.delay(0.9, function() p:Destroy() end)
 		end
 	elseif kind == "ehit" then
-		flashModel(a, WHITE, 0.07)
+		hitFlash(a)
 		if anim[a] then anim[a].squash = 1 end
-		playSound("ehit")
+		hitSound("ehit")
 	elseif kind == "edie" then
 		-- (d: the enemy's kind, for a death that sounds like what it's made of; props and anything else get the old one.)
 		burst(a, b, c and 24 or 8, c and 1.2 or 0.6)
@@ -2615,6 +2690,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if style and style.burst then cosmetic.kill(style, a) end
 	elseif kind == "weak" then
 		playSound("weak")
+		weakMoment(a)
 	elseif kind == "windup" then
 		flashModel(a, RED, 0.6)
 		if anim[a] then anim[a].windupUntil = os.clock() + 0.6 end
@@ -2970,7 +3046,8 @@ end
 local function stateFor(model)
 	local s = anim[model]
 	if s then return s end
-	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, shudder = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
+	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, shudder = 0,
+		lean = 0, leanAmp = 0, leanDir = Vector3.xAxis, stagger = 0, holdUntil = 0, holdAt = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
 	for _, w in ipairs(model:GetDescendants()) do
 		if w:IsA("Weld") and w.Name == "Anim" and w.Part1 then
 			table.insert(s.parts, { weld = w, c0 = w.C0, part = w.Part1, size = w.Part1.Size })
@@ -2990,6 +3067,8 @@ local function animate(model, kind, dt, now, opts)
 	local core = model:FindFirstChild("Core")
 	if not core then return end
 	local s = stateFor(model)
+	-- (Just turned weak: its pose holds still a moment, its clock stopped, see weakMoment.)
+	if now < s.holdUntil then now, dt = s.holdAt, 0 end
 	-- A Gargoyle or a Mourner sitting as stone: grey (block stand-ins too, which move no further here), and perfectly
 	-- still.
 	local stone = model:GetAttribute("Stone") == true
@@ -3016,9 +3095,21 @@ local function animate(model, kind, dt, now, opts)
 	s.kick = math.max(0, s.kick - dt * 6)
 	s.squash = math.max(0, s.squash - dt * 6)
 	s.shudder = math.max(0, s.shudder - dt * 5)
-	if stone then move, s.kick, s.squash, s.shudder = 0, 0, 0, 0 end
+	s.lean = math.max(0, s.lean - dt * 9)
+	s.stagger = math.max(0, s.stagger - dt * 6)
+	if stone then move, s.kick, s.squash, s.shudder, s.lean, s.stagger = 0, 0, 0, 0, 0, 0 end
 	-- (A shield taking a hit that partly got through: a quick shake, a fifth of a second, see blockedHit.)
 	local shudder = math.sin(now * 80) * s.shudder
+	-- (A shot landing, see leanFrom: slid up to a quarter of a stud and tipped up to 10 degrees the way it went, for a
+	-- small enemy; less for a big one or a boss. Settles in about a tenth of a second.)
+	local lean = CFrame.identity
+	if s.lean > 0 then
+		local k = s.lean * s.leanAmp * math.clamp(2 / (model:GetAttribute("Radius") or 2), 0.25, 1)
+		local d = core.CFrame:VectorToObjectSpace(s.leanDir)
+		local axis = Vector3.new(0, 1, 0):Cross(d)
+		lean = CFrame.new(d * 0.25 * k)
+		if axis.Magnitude > 0.01 then lean *= CFrame.fromAxisAngle(axis.Unit, math.rad(10) * k) end
+	end
 
 	local idle = stone and 0 or math.sin(now * 2.2 + s.seed)
 	if s.limbs[1] then
@@ -3167,8 +3258,11 @@ local function animate(model, kind, dt, now, opts)
 		end
 		roll += shudder * math.rad(6)
 		yaw += shudder * math.rad(4)
+		-- (The stagger as it turns weak: rocked back and sunk a little, see weakMoment.)
+		pitch += s.stagger * math.rad(18)
+		y -= s.stagger * 0.2
 		for _, p in ipairs(s.parts) do
-			p.weld.C0 = CFrame.new(0, y, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
+			p.weld.C0 = lean * CFrame.new(0, y, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
 		end
 		for _, l in ipairs(s.limbs) do
 			local a = arms[l.role] or legs[l.role]
@@ -3266,10 +3360,13 @@ local function animate(model, kind, dt, now, opts)
 	end
 	roll += shudder * math.rad(6)
 	yaw += shudder * math.rad(4)
+	-- (The stagger as it turns weak: a big squash, rocked back, see weakMoment.)
+	sq += s.stagger * 0.3
+	pitch += s.stagger * math.rad(10)
 	local scale =Vector3.new(1 + sq, 1 - sq, 1 + sq) * grow
 	for _, p in ipairs(s.parts) do
 		local drop = p.size.Y * (1 - scale.Y) / 2 -- keeps the feet on the floor while squashed or shrunk
-		p.weld.C0 = CFrame.new(0, y - drop, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
+		p.weld.C0 = lean * CFrame.new(0, y - drop, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
 		p.part.Size = p.size * scale
 	end
 end
@@ -5962,8 +6059,8 @@ function range.hit(m, b)
 	if attack and attack.graft then range.graft = m end -- (a Graftvine: the dummy wears your graft's mark)
 	local hp = (range.hp[m] or Shared.RANGE.hp) - damage
 	range.hp[m] = hp
-	flashModel(m, WHITE, 0.07)
-	playSound("ehit")
+	hitFlash(m)
+	hitSound("ehit")
 	if hp > 0 then return end
 	range.down[m], range.hp[m] = true, nil
 	if range.graft == m then range.graft = nil end
@@ -7505,8 +7602,9 @@ RunService.RenderStepped:Connect(function(dt)
 						-- blocked look, not the gun's hit. (Judged by the shot's heading as the server does, b.vx, b.vz.)
 						local shielded = t.shield and Shared.hitsShield(b.vx, b.vz, t.look.X, t.look.Z)
 						local blocked = shielded or t.stone
+						-- (One that got through leans the enemy's picture the way the shot went: leanFrom.)
 						if not b.pierce or shielded then
-							if blocked then bulletLook.blocked(b, to, shielded and t.look * flat or nil) else bulletLook.impact(b, to) end
+							if blocked then bulletLook.blocked(b, to, shielded and t.look * flat or nil) else bulletLook.impact(b, to) leanFrom(t.model, step, b.owner == player) end
 							if t.dummy then range.hit(t.dummy, b) end
 							removeBullet(b)
 							break
@@ -7514,7 +7612,7 @@ RunService.RenderStepped:Connect(function(dt)
 						b.struck = b.struck or {}
 						if not b.struck[t.model] then
 							b.struck[t.model] = true
-							if blocked then bulletLook.blocked(b, to, nil) else bulletLook.impact(b, to) end
+							if blocked then bulletLook.blocked(b, to, nil) else bulletLook.impact(b, to) leanFrom(t.model, step, b.owner == player) end
 							if t.dummy then range.hit(t.dummy, b) end
 						end
 					end
@@ -7713,6 +7811,9 @@ RunService.RenderStepped:Connect(function(dt)
 		hud.bossName.Text = bossName
 		hud.bossFill.Size = UDim2.new(math.clamp((gameState:GetAttribute("BossHP") or 0) / (gameState:GetAttribute("BossMax") or 1), 0, 1), 0, 1, 0)
 	end
+	local notchAt = gameState:GetAttribute("BossWeakAt")
+	hud.bossNotch.Visible = bossName ~= "" and gameState:GetAttribute("BossMini") == true and type(notchAt) == "number"
+	if hud.bossNotch.Visible then hud.bossNotch.Position = UDim2.new(notchAt, 0, 0.5, 0) end
 
 	-- Hearts bob gently; the Armory's gun spins, and so do guns dropped from a full belt.
 	local loot = workspace:FindFirstChild("Loot")

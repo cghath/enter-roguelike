@@ -15,7 +15,13 @@ Who: the team member who'd do it (see `TEAM.md`). "You" means the user.
 
 ---
 
-## The big job in progress: a new level, four new guns and a gun review
+## The big job: a new level, four new guns and a gun review
+
+**Where it stands (end of 2026-11-10): built, reviewed, played in Studio by one tester, and committed on the branch
+`floor-5-dawnlit-garden`. Not merged, not pushed, not published. The models were imported and filed in Studio on
+2026-11-10 (see the end of `docs/FLOOR5-ART-NOTES.md`), and so were the five mosaic pictures. It is waiting on
+the user: play it, decide. The full account is in `docs/REPORT-2026-11-10.md`, and what only people can test is in
+`PLAYTEST.md`.**
 
 Asked for by the user on 2026-11-10, to be led by the Manager while the user is away. Standing instructions for it:
 commit finished work to a new branch (the user isn't reviewing each step); never merge to main, push or publish.
@@ -98,12 +104,26 @@ Not done until the user has: imported the models, played it, and published.
 |---|---|---|---|---|
 | 8 | Judge the new gun sounds | Each gun got its own sound; you haven't said yet whether they feel right | You | Waiting on you |
 | 9 | Soul Forge sign board is still orange, and the Firing Range plaque is dark | They don't match the new sculpted signs on the other buildings | Clay, then Mason | Not started |
+| 28 | Hit feel: what happens when a shot lands on an enemy | Asked by the user 2026-11-11. Ideas, costs and phone notes are in `docs/HIT-FEEL-IDEAS-2026-11-11.md`; section 5 has the combined first pass of five. Two real problems found on the way: blocked and stone hits look like clean hits, and on a low-quality phone most hits draw almost nothing | You pick, then Mason, Nico and Piper | Decided 2026-11-11: no damage numbers, a notch on the existing bar, bold sounds. The first three (blocked hits, visible hits, the turning-weak moment with the notch) are built on branch `hit-feel`, reviewed by Quinn and Nico, not seen on screen by anyone: your checks are in `PLAYTEST.md`. Still to do after you've played them: hit sounds by material (needs about eight sounds picked), a better kill, chips, the per-enemy lines |
+| 32 | Older purple hit rings blur what purple means | The Grave Lance's and Changeling's hit rings are purple on every hit, more visible than the new turning-weak ring; purple should mean "take it" (Nico, 2026-11-11) | Mason, a recolour | Not started |
+| 33 | One hit-sound limit is shared by the whole run | A teammate's very fast gun can use up most of it, so your own hit sounds drop out (Quinn, 2026-11-11). Give your own shots their own small limit if it's noticeable | You notice it or not, then Mason | Not confirmed |
+| 29 | Possession feels too easy: a possession meter? | Raised by the user 2026-11-11. Today any ordinary enemy under 40% health can be possessed at once, with no cost or wait, and going in and out gives free safety (0.6 s unhurtable going in; coming out clears nearby bullets, hurts nearby enemies and gives 1 s unhurtable). The user chose a meter plus one trim (2026-11-11). Built on branch `soul-meter`: plan in `docs/SOUL-METER-PLAN-2026-11-11.md`, questions for you in `PLAYTEST.md`. Not merged, pushed or published | You play it and say keep, tune or drop | Built, waiting on you |
+| 30 | Triple Barrel was too strong to get in one pick | Asked by the user 2026-11-11. Now Double Barrel first, and Triple Barrel only once you hold it. On branch `soul-meter` | You judge it in play | Built, waiting on you |
+| 31 | Tough bodies could cost two spirit | Dana's answer to "there's never a choice about which enemy to take": the meter makes you choose when, not which. Not built; decide after playing the meter | You, then Dana and Mason | Idea |
+| 19 | The Hedgewarden fight is too long | 161 s to kill with the Pistol shooting only while it's stuck (kneel at 103 s); the design aims for 60 to 90 s. Lower its health again or lengthen the 1.4 s it stays stuck | You judge it first, then Dana and Mason | Open after the fix pass |
+| 20 | "You possessed the Hedgewarden!" never shows | The room-cleared messages take its place | Mason | Open |
+| 21 | Hall of Souls statues for the five floor 5 creatures | Plan step 9, not built; the game notes it once in the output | Clay, then Mason | Not started |
+| 22 | Floor 5 music and gun sounds | The floor and its boss reuse old tracks; the four guns reuse old sounds at new pitches | You (pick tracks), then Mason | Not started |
+| 23 | Small floor 5 leftovers | Grave Lance's model reaches into the Hall of Arms wall; Forge name labels pile up from above; the journal's last page still says "Read again for the next page"; the plan's numbers are out of date | Mason, Dana | Open |
+| 25 | Use the twelve Blender room pieces on floor 5 | Hedge blocks, balustrade, pergola arch and the rest are imported (`ServerStorage.GardenKit`, `Kit_...`) but the map builder still draws walls and hedges as plain parts | Mason (`Garden.lua`), then the Manager re-runs the builder | Not started |
+| 27 | The Heartwood's blossom ring may hide players near the trunk | The real canopy is about 23 studs across, well past the boss's 7-stud radius; the stand-in was kept inside it | You judge it in play, then Mason or Clay | Not checked |
 | 10 | More cosmetics bought with souls | Noted in the 2026-11-03 audit as wanted content, not a fix | Dana (plan first) | Idea |
 
 ## 4. Housekeeping
 
 | # | What | Why it matters | Who | Status |
 |---|---|---|---|---|
+| 24 | Find what asset 73359105122587 is | A warning, "No asset content representation found", three times in one playtest. The same warning showed for many freshly imported floor 5 textures on 2026-11-10 while they still drew correctly, so this is probably a new upload Roblox was still preparing | Piper, only if it keeps appearing | Probably harmless |
 | 11 | Find what asset 203785492 is | A "wrong type" warning prints three times on every start; harmless so far, but unidentified | Piper | Not started |
 | 12 | The last player to leave a run server is sent home twice | Found in the 2026-11-09 audit; no effect a player can see | Mason, when next in that code | Low |
 | 13 | Commit the team files | `TEAM.md`, `BACKLOG.md`, `PLAYTEST.md` and `.claude/agents/` aren't in git yet | Reed, on your yes | Waiting on you |

@@ -500,13 +500,13 @@ local function makeProp(kind, room, x, z, axis)
 end
 
 -- A random spot for a prop of half size hx, hz: clear of the doorways, pillars, other props and the
--- Keeper's landing spot.
+-- Keeper's landing spot (and a mini boss's).
 local function freeSpot(room, rng, hx, hz)
 	for _ = 1, 30 do
 		local dx = (rng:NextNumber() - 0.5) * (room.w - 12)
 		local dz = (rng:NextNumber() - 0.5) * (room.d - 12)
 		local ok = not (math.abs(dx) < 9 and math.abs(dz) > room.d / 2 - 14) and not (math.abs(dz) < 9 and math.abs(dx) > room.w / 2 - 14)
-		if room.kind == "boss" and math.abs(dx) < 12 and math.abs(dz + 14) < 10 then ok = false end
+		if (room.kind == "boss" or room.mini) and math.abs(dx) < 12 and math.abs(dz + 14) < 10 then ok = false end
 		-- (Clear of a clock set in the floor: the belfry's puzzle and its clue.)
 		for _, s in ipairs(Shared.SECRETS) do
 			if s.kind == "clock" then
@@ -514,6 +514,10 @@ local function freeSpot(room, rng, hx, hz)
 				local r = s.room == room.id and s.dialR + 6 or s.clue.r + 2
 				if dial and math.abs(dx - dial.X) < r + hx and math.abs(dz - dial.Z) < r + hz then ok = false end
 			end
+		end
+		-- (Clear of the words in a floor and the things to read: Shared.LORE's clear.)
+		for _, piece in ipairs(Shared.LORE) do
+			if piece.clear and piece.room == room.id and math.abs(dx - piece.at.X) < piece.clear + hx and math.abs(dz - piece.at.Z) < piece.clear + hz then ok = false end
 		end
 		for _, p in ipairs(room.pillars or {}) do
 			if math.abs(dx - p[1]) < (p[3] or 4) / 2 + hx + 3 and math.abs(dz - p[2]) < (p[3] or 4) / 2 + hz + 3 then ok = false end

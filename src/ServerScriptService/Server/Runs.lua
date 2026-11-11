@@ -42,11 +42,19 @@ function G.killEnemy(e, possessed)
 	-- (A body someone took over pays its souls too: possessing is the game, not a way to lose out.)
 	dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
 	if not possessed then
-		fx("edie", e.pos, e.def.color, e.def.boss, e.kind, e.shotBy and e.shotBy.UserId) -- (a shot that finished it: its shooter's kill effect)
-		if not e.def.boss and math.random() < 0.06 then dropHeart(e.pos) end
+		fx("edie", e.pos, e.def.color, e.def.boss or e.def.mini, e.kind, e.shotBy and e.shotBy.UserId) -- (a shot that finished it: its shooter's kill effect)
+		if not e.def.boss and not e.def.mini and math.random() < 0.06 then dropHeart(e.pos) end
 		retire(e.model)
 	else
 		e.model:Destroy()
+	end
+	if e.def.mini then
+		-- A mini boss, killed or possessed: a heart where it fell, its bar gone, and in everyone's Bestiary. (Its room
+		-- clears as any fight room does, once it's gone: see checkRooms.)
+		dropHeart(e.pos)
+		gameState:SetAttribute("BossName", "")
+		gameState:SetAttribute("BossMini", nil)
+		for _, p in ipairs(runners()) do markSeen(p, e.kind, e.def.name) end
 	end
 	if e.def.boss and not G.runOver then
 		-- The floor is beaten (unless the team already wiped: a late shot doesn't win it back).
@@ -58,6 +66,7 @@ function G.killEnemy(e, possessed)
 			end
 		end
 		table.clear(enemyBullets)
+		table.clear(outgoing) -- (any fired this same frame, not sent yet, would arrive after the screens cleared theirs)
 		fx("clearbullets")
 		gameState:SetAttribute("BossName", "")
 		rooms[e.room.id].status = "cleared"
@@ -72,7 +81,7 @@ function G.killEnemy(e, possessed)
 			if p:GetAttribute("Down") then revive(p) end
 		end
 		if top then
-			fx("victory", G.runMode ~= "phantom")
+			fx("victory", G.runMode ~= "phantom", e.kind) -- (the boss beaten, for its own last words)
 		else
 			fx("floorclear", Shared.FLOORS[floor].name, Shared.FLOORS[floor + 1].name)
 			tower.raiseStairs(e.room, e.pos)
@@ -148,9 +157,10 @@ function G.resetRun()
 	lootFolder:ClearAllChildren()
 	dyingFolder:ClearAllChildren()
 	gameState:SetAttribute("BossName", "")
+	gameState:SetAttribute("BossMini", nil)
 	for _, room in ipairs(Shared.ROOMS) do
 		local fights = room.kind == "fight" or room.kind == "boss"
-		rooms[room.id] = { status = fights and "idle" or "cleared", wave = 0, spawning = false }
+		rooms[room.id] = { status = fights and "idle" or "cleared", wave = 0, spawning = false, emptySince = nil :: number? } -- (emptySince: see checkRooms)
 		setDoors(room, false)
 	end
 	gameState:SetAttribute("Cleared", "")
@@ -170,6 +180,7 @@ function G.resetRun()
 	end
 	tower.reset()
 	tower.buildSecrets()
+	tower.buildLore()
 	-- The Armory on each floor offers a random gun from everything the players have unlocked, other than what they
 	-- started with.
 	local pool = {}

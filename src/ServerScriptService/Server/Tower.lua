@@ -12,7 +12,7 @@ local cards, profiles, special, syncProfile = G.cards, G.profiles, G.special, G.
 -- seconds before they're pulled up too. With everyone there, the landing heals them, deals a card (its door
 -- opens once everyone has picked) and opens the ghost merchant's stall (Shared.MERCHANT, paid in souls).
 function tower.reset()
-	special.puddles, special.smokes = {}, {}
+	special.puddles, special.smokes, special.whirls, special.grazing = {}, {}, {}, {}
 	tower.floor = 1
 	tower.stairs, tower.deadline = nil, nil
 	tower.climbed, tower.bought = {}, {}
@@ -117,6 +117,7 @@ end
 -- Watches the stairs: who has reached the gate, and stragglers once time's up. Everyone up: the landing.
 function tower.update()
 	tower.checkStars()
+	tower.updateLore()
 	local s = tower.stairs
 	if not s or os.clock() < s.readyAt then return end
 	local group = runners()
@@ -151,6 +152,7 @@ function tower.landing()
 		if p:GetAttribute("Down") then revive(p) end
 		G.party.checkpoint(p, f, tower.tier) -- (what they arrive with, before the landing's heal and card: see Party)
 		p:SetAttribute("HP", math.min(p:GetAttribute("MaxHP"), p:GetAttribute("HP") + Shared.LANDING_HEAL))
+		G.floorSpirit(p) -- (topped up to SPIRIT.floorPips, never lowered; a continued saved run starts its floor here too)
 	end
 	fx("landing", f, Shared.FLOORS[f].name, Shared.LANDING_HEAL / 2)
 	tower.clearBelow(f)

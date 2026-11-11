@@ -147,6 +147,7 @@ local SOUNDS = {
 	victory = { id = 130378474223829, volume = 0.9, speed = 0.75 },
 	weak = { id = 138409154614452, volume = 0.6, speed = 1.6 },
 	soul = { id = 130378474223829, volume = 0.3, speed = 2.4 },
+	nospirit = { id = 94978851787238, volume = 0.35, speed = 0.45 }, -- too little spirit to possess: the ward's sound, dull and low
 	reload = { id = 117963160131194, volume = 0.6 }, -- (1 second long; sped up or slowed to fit each gun's reload)
 	caw = { id = 9118066964, volume = 0.5 }, -- a crow joins your flock (Pro Sound Effects raven)
 	crowdive = { id = 9118066003, volume = 0.45 }, -- ...and dives, played sharper
@@ -162,6 +163,13 @@ local SOUNDS = {
 	dieMetal = { id = 9116669163, volume = 0.45, speed = 1.1 }, -- "Metal Impact 6": a hard clang
 	dieStone = { id = 9118588165, volume = 0.55 }, -- "Rock Drop 10": a rock dropping and breaking
 	dieMagic = { id = 9120288772, volume = 0.4, speed = 1.5 }, -- the tuning fork, high: a bright chime
+	-- A shot stopped by a shield or stone (the "block" effect): death sounds, pitched and cut short. A shield that let
+	-- part through clanks low and dull; one that let nothing through rings a bright ting; stone cracks sharp.
+	clank = { id = 9116669163, volume = 0.55, speed = 0.75, cut = 0.16, fade = 0.1 },
+	ting = { id = 9116669163, volume = 0.5, speed = 1.7, cut = 0.14, fade = 0.1 },
+	crack = { id = 9118588165, volume = 0.55, speed = 1.6, cut = 0.14, fade = 0.1 },
+	-- The hit that makes an enemy possessable (weakMoment): the same rock breaking, lower and louder, under "weak".
+	snap = { id = 9118588165, volume = 0.75, speed = 1.15, cut = 0.22, fade = 0.12 },
 	-- One beat of the low-health heartbeat (played twice, "lub-dub"): "Acoustic Whomps 6", a boomy thump.
 	thump = { id = 9113042060, volume = 0.55 },
 	-- Guns with a shot sound of their own (GUN_SOUNDS; all Pro Sound Effects). fade: seconds to fade out after cut.
@@ -238,6 +246,13 @@ local function playSound(name, speed)
 		end)
 	end
 end
+-- Hit sounds share one limit (Shared.newLimiter): about 18 a second over everything, 4 at once, so four fast guns on
+-- one enemy don't stack into noise. (Every hit sound uses it, plain and blocked; not the turning-weak crack, which
+-- must always play.)
+local hitSounds = Shared.newLimiter(18, 4)
+local function hitSound(name, speed)
+	if Shared.limiterTake(hitSounds, os.clock()) then playSound(name, speed) end
+end
 
 -- A gun's shot sound (GUN_SOUNDS): every gun has its own; anything else that fires (a possessed body) uses the shared
 -- "shoot". every: at most one every this many seconds (the Bone Gatling's rattle already has several shots in it);
@@ -250,6 +265,7 @@ local GUN_SOUNDS = {
 	secondhand = { "tick", speed = 1.9 }, gear = { "grind" }, revenant = { "bladeThrow" },
 	starcaller = { "chime", speed = 1.3 }, rose = { "glassShot" }, seeker = { "wisp", speed = 1.8 }, boomerang = { "throw" },
 	lantern = { "flame", speed = 1.6 }, blunderbell = { "ding", speed = 0.42 }, mortar = { "tube" }, crow = {},
+	whirligig = { "throw", speed = 1.7 }, changeling = { "wail", speed = 1.7 }, hummingbird = { "bladeThrow", speed = 2.3 }, graft = { "wisp", speed = 1.2 },
 }
 local function shotSound(id, big)
 	local g = GUN_SOUNDS[id]
@@ -293,7 +309,8 @@ local function round(inst, r)
 end
 
 -- The HUD lives in one table to keep the number of local names down.
-local hud = { hearts = {} }
+-- (The read card's, made with Things to read further down, but used by the effects before then.)
+local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any }
 
 -- Hearts and blanks, top left.
 hud.heartRow = make("Frame", { Position = UDim2.new(0, 20, 0, 60), Size = UDim2.new(0, 400, 0, 36), BackgroundTransparency = 1 }, gui)
@@ -329,6 +346,24 @@ hud.bodyFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = 
 round(hud.bodyFill, 6)
 hud.bodyHint = text(hud.body, { Position = UDim2.new(0, 12, 0, 50), Size = UDim2.new(1, -24, 0, 16), Text = "[E] leave the body early", TextColor3 = Color3.fromRGB(180, 170, 200) })
 
+-- Your spirit (Shared.SPIRIT), bottom centre just above the body panel: a diamond a pip, filling purple from the bottom
+-- up (see hud.spiritUpdate). Each pip: its dark diamond with a light outline (edge), the fill (clipped to how full it
+-- is), a white flash for when it's spent, and a scale for its pop. The row sits on a dark plate, so it reads on a
+-- bright floor or the red carpet: 24 px diamonds, 4 apart, on a 92 by 32 plate, 6 px above the PC body panel. (On
+-- phones it's moved 40 px left, clear of the aim stick's ring and its label: see hud.spiritUpdate.)
+hud.spirit = { pips = {}, last = nil :: number?, lastBody = "", since = 0, shakeUntil = 0, dropAt = -10, held = false,
+	frame = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -124), Size = UDim2.new(0, Shared.SPIRIT.maxPips * 28 + 8, 0, 32), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, Visible = false }, gui) }
+round(hud.spirit.frame, 10)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, hud.spirit.frame)
+for i = 1, Shared.SPIRIT.maxPips do
+	local back = text(hud.spirit.frame, { Size = UDim2.new(0, 24, 0, 24), Text = "◆", TextColor3 = Color3.fromRGB(40, 30, 55), LayoutOrder = i })
+	local edge = make("UIStroke", { Color = Color3.fromRGB(235, 225, 255), Thickness = 2 }, back)
+	local clip = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, ClipsDescendants = true }, back)
+	local fill = text(clip, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(0, 24, 0, 24), Text = "◆", TextColor3 = PURPLE })
+	local flash = text(back, { Size = UDim2.new(1, 0, 1, 0), Text = "◆", TextColor3 = WHITE, TextTransparency = 1, ZIndex = 2 })
+	hud.spirit.pips[i] = { back = back, edge = edge, clip = clip, fill = fill, flash = flash, scale = make("UIScale", {}, back) }
+end
+
 -- The boss's health, top centre.
 hud.boss = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.new(0.45, 0, 0, 50), BackgroundTransparency = 1, Visible = false }, gui)
 make("UISizeConstraint", { MaxSize = Vector2.new(520, 50) }, hud.boss) -- (narrower on a phone, clear of the hearts)
@@ -337,6 +372,9 @@ hud.bossTrack = make("Frame", { Position = UDim2.new(0, 0, 0, 28), Size = UDim2.
 round(hud.bossTrack, 6)
 hud.bossFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = GHOST, BorderSizePixel = 0 }, hud.bossTrack)
 round(hud.bossFill, 6)
+-- (The mini boss's has a notch where it kneels, as its own bar does: BossWeakAt. A boss's has none.)
+hud.bossNotch = make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.4, 0, 0.5, 0), Size = UDim2.new(0, 3, 1, 6), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Visible = false }, hud.bossTrack)
+make("UIStroke", { Color = DARK, Thickness = 1 }, hud.bossNotch)
 
 -- Big centre banner, and a smaller toast above it.
 hud.banner = text(gui, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.3, 0), Size = UDim2.new(0.94, 0, 0, 80), Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0.1, TextStrokeColor3 = DARK, Text = "", Visible = false, ZIndex = 3 })
@@ -505,8 +543,9 @@ make("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0
 UserInputService.MouseIconEnabled = false
 
 local ammo, gunFx = {}, {} -- your gun's clip, and everyone's gun animations (see Clips and Gun animations below)
-local range = { on = false, hp = {}, down = {}, queue = nil :: any, company = nil :: any, remote = nil :: any, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
-local special = { recallBlades = nil :: any } -- crows, the lantern and soul bursts (see Special guns below)
+local range = { on = false, hp = {}, down = {}, queue = nil :: any, company = nil :: any, remote = nil :: any, try = nil :: any, picked = nil :: any, pops = {}, popSlot = 0, stats = nil :: any,
+	plant = nil :: any, whirlCut = nil :: any, whirls = {}, whirlN = 0, swapReady = 0, NOTES = nil :: any, note = nil :: any, graft = nil :: any } -- the lobby's Firing Range (see The Firing Range below)
+local special = { recallBlades = nil :: any, drawWhirl = nil :: any, endWhirl = nil :: any, swapFx = nil :: any, onGraze = nil :: any, grazeRing = nil :: any, leapFx = nil :: any, canGraft = nil :: any, canPay = nil :: any, noPossessWords = nil :: any } -- crows, the lantern and soul bursts (see Special guns below)
 
 -- Bullets ------------------------------------------------------------------------------------
 -- Every bullet is drawn here. Positions come from when it was fired (server time), so everyone sees them in
@@ -763,6 +802,61 @@ do
 			{ "ball", V(0.45, 0.45, 0.45), C(70, 66, 76), 0, nil, Enum.Material.Metal },
 			{ "ball", V(0.7, 0.7, 0.7), C(235, 90, 80), 0.6 },
 		}, trail = { w = 0.3, life = 0.08, C(255, 150, 120), C(160, 50, 40) } },
+		-- The garden's: a Thornback's bramble thorn.
+		thornback = { r = 0.55, bits = {
+			{ "egg", V(0.28, 0.28, 1.1), C(225, 215, 175) },
+			{ "egg", V(0.5, 0.5, 0.7), C(110, 150, 80), 0, N(0, 0, 0.35) },
+		}, trail = { w = 0.35, life = 0.1, C(180, 210, 130), C(90, 120, 60) } },
+		-- The garden's guns (until their Blender looks are imported: bulletLook.MESHES). Whirligig: a winged seed, whirling
+		-- as it flies; Changeling: a pale bolt in a violet haze; Hummingbird: a needle, ruby at the tip.
+		whirligig = { r = 0.7, spin = 16, bits = {
+			{ "egg", V(0.38, 0.3, 0.38), C(215, 180, 110) },
+			{ "block", V(1.1, 0.05, 0.32), C(190, 235, 140), 0.1, N(0.55, 0, 0) },
+			{ "ball", V(1.2, 1.2, 1.2), C(170, 230, 120), 0.82 },
+		}, trail = { w = 0.4, life = 0.12, C(200, 240, 150), C(110, 170, 70) } },
+		changeling = { r = 0.5, sway = 0.06, bits = {
+			{ "egg", V(0.34, 0.34, 1.1), C(245, 235, 255) },
+			{ "egg", V(0.65, 0.65, 1.4), C(235, 150, 255), 0.5, N(0, 0, 0.2) },
+			{ "ball", V(0.2, 0.2, 0.2), C(150, 80, 220), 0, N(0, 0, 0.6) },
+		}, trail = { w = 0.45, life = 0.12, z = 0.5, C(240, 180, 255), C(120, 60, 200) } },
+		hummingbird = { r = 0.4, bits = {
+			{ "block", V(0.08, 0.08, 1.2), C(225, 245, 235) },
+			{ "egg", V(0.12, 0.12, 0.25), C(255, 70, 110), 0, N(0, 0, -0.62) },
+			{ "egg", V(0.26, 0.26, 0.6), C(110, 235, 160), 0.3, N(0, 0, 0.4) },
+		}, trail = { w = 0.25, life = 0.08, z = 0.6, C(160, 255, 200), C(60, 170, 110) } },
+		-- Graftvine: a green thorn on a curl of vine, a violet bud at its tip.
+		graft = { r = 0.45, sway = 0.08, bits = {
+			{ "egg", V(0.22, 0.22, 1.1), C(150, 230, 120) },
+			{ "block", V(0.5, 0.05, 0.22), C(110, 190, 80), 0.1, N(0, 0, 0.25) * A(0, 30, 0) },
+			{ "ball", V(0.26, 0.26, 0.26), C(210, 150, 255), 0, N(0, 0, -0.6) },
+		}, trail = { w = 0.3, life = 0.12, z = 0.5, C(180, 240, 150), C(80, 140, 60) } },
+		-- A Graftvine's mark, about 2 across (drawn round the grafted enemy, see special.updateGrafts): a wreath of leaves
+		-- on a faint ring, a violet bud on one side.
+		graft_mark = { r = 1, bits = (function()
+			local bits = {
+				{ "cyl", V(0.01, 2, 2), C(150, 230, 120), 0.7, A(0, 0, 90) },
+				{ "ball", V(0.2, 0.16, 0.2), C(210, 150, 255), 0, N(-0.95, 0.05, 0) },
+			}
+			for k = 0, 9 do
+				table.insert(bits, { "egg", V(0.34, 0.06, 0.16), C(120, 200, 90), 0.1, A(0, k * 36, 0) * N(0.9, 0.03, 0) * A(0, 60, 0) })
+			end
+			return bits
+		end)() },
+		-- A Whirligig's whirl, about 2 across (drawn as big as its pull, see special.drawWhirl): a faint disc with a rim,
+		-- three arms curling round a bright heart.
+		whirligig_whirl = { r = 1, bits = (function()
+			local bits = {
+				{ "cyl", V(0.01, 2.06, 2.06), C(220, 255, 180), 0.75, N(0, -0.01, 0) * A(0, 0, 90) },
+				{ "cyl", V(0.01, 2, 2), C(150, 220, 110), 0.88, A(0, 0, 90) },
+				{ "egg", V(0.22, 0.06, 0.22), C(255, 250, 220), 0, N(0, 0.02, 0) },
+			}
+			for k = 0, 2 do
+				table.insert(bits, { "block", V(0.5, 0.012, 0.07), C(200, 245, 150), 0.25, A(0, k * 120, 0) * N(0.3, 0.015, 0) })
+				table.insert(bits, { "block", V(0.4, 0.012, 0.06), C(200, 245, 150), 0.4, A(0, k * 120 + 35, 0) * N(0.62, 0.015, 0) * A(0, 25, 0) })
+				table.insert(bits, { "block", V(0.3, 0.012, 0.05), C(200, 245, 150), 0.55, A(0, k * 120 + 65, 0) * N(0.85, 0.015, 0) * A(0, 40, 0) })
+			end
+			return bits
+		end)() },
 	}
 	-- Revenant Blades: a ghostly throwing knife (blade, diamond tip, iron guard, dark grip, a soul-glow pommel) in a
 	-- pale haze, spinning flat as it flies; stuck, it stands tip-down in the floor (bulletLook.place).
@@ -990,6 +1084,21 @@ do
 			{ "wingR_tip", C(150, 110, 255), 0, nil, wing = 1, hinge = Vector3.new(0.25, 0.18, 0), elbow = Vector3.new(1.08, 0.18, 0), amp = 1.75 } },
 		gear = { keepTrail = true, { "aura", C(255, 200, 110), 0.85 }, { "detail", C(50, 52, 62), 0, Enum.Material.Metal },
 			{ "body", C(160, 165, 180), 0, Enum.Material.Metal }, { "core", C(240, 190, 90) } },
+		-- The garden's (art/export/bullets/floor5_layers.txt). Whirligig: a winged seed, and the whirl it becomes; Changeling:
+		-- a pale bolt in a violet haze; Hummingbird: a needle with a ruby tip.
+		whirligig = { { "aura", C(170, 230, 120), 0.93 }, { "body", C(200, 235, 150) }, { "detail", C(150, 110, 60), 0, plain }, { "core", C(255, 240, 180) },
+			trail = { w = 0.2, life = 0.1, fade = 0.5 } },
+		whirligig_whirl = { { "aura", C(150, 220, 110), 0.9 }, { "glow", C(190, 240, 140), 0.75 }, { "body", C(200, 240, 160), 0.35 }, { "detail", C(240, 255, 210), 0.3 },
+			{ "core", C(255, 250, 220) } },
+		changeling = { { "aura", C(200, 120, 255), 0.93 }, { "body", C(240, 225, 255) }, { "glow", C(235, 150, 255), 0.2 }, { "core", C(255, 255, 255) },
+			trail = { w = 0.2, life = 0.1, fade = 0.5 } },
+		hummingbird = { { "aura", C(90, 220, 150), 0.93 }, { "body", C(220, 240, 230) }, { "glow", C(110, 235, 160), 0.2 }, { "core", C(255, 80, 120) },
+			trail = { w = 0.15, life = 0.08, fade = 0.55 } },
+		-- Graftvine: a thorn on its vine with a violet bud, and the wreath it leaves on what it grafts.
+		graft = { { "aura", C(150, 230, 120), 0.93 }, { "body", C(150, 220, 110) }, { "glow", C(190, 245, 160), 0.3 }, { "core", C(210, 150, 255) },
+			trail = { w = 0.2, life = 0.1, fade = 0.5 } },
+		-- (The mark's layers are about 1.4 across: scaled to 2, as the stand-in is.)
+		graft_mark = { scale = 1.4, { "aura", C(150, 230, 120), 0.8 }, { "glow", C(190, 245, 160), 0.7 }, { "body", C(120, 200, 90), 0.1 }, { "core", C(210, 150, 255) } },
 	}
 	local models = ReplicatedStorage:FindFirstChild("BulletModels")
 	for id, layers in pairs(bulletLook.MESHES) do
@@ -1497,9 +1606,10 @@ fxFolder.Name = "Effects"
 fxFolder.Parent = workspace
 
 -- An expanding ring on the floor.
-local function ring(pos, radius, color, seconds)
+-- (from: the radius it starts at, 1 unless given.)
+local function ring(pos, radius, color, seconds, from)
 	local p = make("Part", {
-		Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 2, 2), CFrame = CFrame.new(pos.X, 0.3, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, (from or 1) * 2, (from or 1) * 2), CFrame = CFrame.new(pos.X, 0.3, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.2,
 	}, fxFolder)
 	TweenService:Create(p, TweenInfo.new(seconds or 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.2, radius * 2, radius * 2), Transparency = 1 }):Play()
@@ -1636,6 +1746,42 @@ function hitFx.notes(at, color, n)
 		task.delay(0.75, function() board:Destroy() holder:Destroy() end)
 	end
 end
+-- n short streaks glancing off a shield's face at at (normal: the flat way the face points, the side the shot came
+-- from; nil: any way), out to either side, gone within a fifth of a second. bright: lit steel (a full block); else
+-- dull. None at the lowest effects level.
+function hitFx.glance(at, normal, color, n, bright)
+	if perf.level < 2 then return end
+	local base = math.random() * math.pi * 2
+	for k = 1, n do
+		local dir
+		if normal then
+			local side = Vector3.new(-normal.Z, 0, normal.X) * (k % 2 == 0 and 1 or -1)
+			dir = (normal * 0.6 + side * (0.8 + math.random() * 0.4) + Vector3.new(0, 0.35, 0)).Unit
+		else
+			local a = base + k * math.pi
+			dir = Vector3.new(math.cos(a), 0.4, math.sin(a)).Unit
+		end
+		-- (0.2 studs thick: thinner was under a point wide on a phone.)
+		local part = make("Part", { Size = Vector3.new(0.2, 0.2, 0.8), CFrame = CFrame.lookAt(at, at + dir), Material = bright and Enum.Material.Neon or Enum.Material.SmoothPlastic,
+			Color = color, Transparency = bright and 0.15 or 0, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local to = at + dir * 1.8
+		TweenService:Create(part, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.lookAt(to, to + dir), Size = Vector3.new(0.1, 0.1, 0.3), Transparency = 1 }):Play()
+		task.delay(0.17, function() part:Destroy() end)
+	end
+end
+-- n dull chips of stone dropping from at to the floor close by, fading as they fall (under a quarter of a second).
+-- Just one at the lowest effects level, so a shot on stone still shows something there.
+function hitFx.chips(at, color, n)
+	if perf.level < 2 then n = math.min(n, 1) end
+	for _ = 1, n do
+		local a = math.random() * math.pi * 2
+		local part = make("Part", { Size = Vector3.new(0.3, 0.2, 0.26), CFrame = CFrame.new(at) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), Material = Enum.Material.Slate,
+			Color = color, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local to = Vector3.new(at.X + math.cos(a) * 1.2, 0.3, at.Z + math.sin(a) * 1.2)
+		TweenService:Create(part, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(to) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), Transparency = 1 }):Play()
+		task.delay(0.23, function() part:Destroy() end)
+	end
+end
 do
 	local C = Color3.fromRGB
 	local puff = function(at, color, n, kind) bulletLook.puff(at, color, perf.n(n, 0.5, 0), kind) end
@@ -1689,6 +1835,13 @@ do
 		secondhand = function(at) spark(at, C(255, 215, 120), 4) end,
 		clockhand = function(at) spark(at, C(170, 180, 255), 4) end,
 		gear = function(at) spark(at, C(255, 225, 150), 9) end,
+		-- The garden's. Whirligig: bits of seed-wing (the whirl it becomes is sent by the server); Changeling: a violet
+		-- ring; Hummingbird: a prick of green sparks.
+		whirligig = function(at) hitFx.bits(at, C(190, 235, 140), 3, 0.25, "block", 2, 0.3) spark(at, C(240, 255, 200), 2) end,
+		changeling = function(at) hitFx.ring(at, C(235, 150, 255), 4, 0.3, 16) spark(at, C(250, 230, 255), 3) end,
+		hummingbird = function(at) spark(at, C(150, 255, 190), 3) end,
+		-- Graftvine: a burst of leaves.
+		graft = function(at) hitFx.bits(at, C(130, 210, 95), 4, 0.22, "block", 2, 0.35) spark(at, C(220, 180, 255), 2) end,
 	}
 	bulletLook.HITS.gear_shard = bulletLook.HITS.gear
 end
@@ -1765,6 +1918,13 @@ function bulletLook.impact(b, pos)
 		task.delay(0.11, function() flash:Destroy() end)
 	end
 	if c and c.burst and (mine or perf.level >= 2) then bulletLook.puff(at, color, 1, "burst", c, mine and 5 or 3.5) end
+end
+-- Where a player's shot is stopped by a raised shield or by stone: in place of bulletLook.impact, only a glint of
+-- steel off your own (normal: the shield's facing, nil for stone). The server's "block" effect shows the rest on
+-- everyone's screen (blockedHit).
+function bulletLook.blocked(b, pos, normal)
+	if not b.style or b.enemy or b.owner ~= player then return end
+	hitFx.glance(Vector3.new(pos.X, Y, pos.Z), normal, Color3.fromRGB(185, 190, 200), 1, false)
 end
 
 -- A crackling bolt of lightning from a to b (the Storm Coil's arcs, sparks on what it stuns, its muzzle): a jagged
@@ -2194,7 +2354,8 @@ function debris.burst(pos, color, kind)
 	if ((pos - camera.CFrame.Position) * flat).Magnitude < 90 then debris.atScreen(pos, color, p, p.fly) end
 end
 
-local function flashModel(model, color, seconds)
+-- (fill: how see-through the glow is, 0.2 unless given.)
+local function flashModel(model, color, seconds, fill)
 	if not model or not model.Parent then return end
 	-- One glow per model, reused: Roblox only shows 31 glows at once, and the purple "weak" glow must not lose out.
 	local h = model:FindFirstChild("Flash")
@@ -2202,6 +2363,7 @@ local function flashModel(model, color, seconds)
 		h = make("Highlight", { Name = "Flash", FillTransparency = 0.2, OutlineTransparency = 1, DepthMode = Enum.HighlightDepthMode.Occluded }, model)
 	end
 	h.FillColor = color
+	h.FillTransparency = fill or 0.2
 	h.Enabled = true
 	local token = (h:GetAttribute("Token") or 0) + 1
 	h:SetAttribute("Token", token)
@@ -2209,8 +2371,118 @@ local function flashModel(model, color, seconds)
 		if h.Parent and h:GetAttribute("Token") == token then h.Enabled = false end
 	end)
 end
+-- Whether model's red attack warning (the "windup" effect, which sets WindupUntil on this screen) is still showing on
+-- its Flash glow: hit and block tints then leave that glow alone, so a hit can't recolour the warning or end it early.
+local function windingUp(model)
+	return os.clock() < (model:GetAttribute("WindupUntil") or 0)
+end
+-- The flash on something a hit got through to (the "ehit" effect, a Firing Range dummy): white for 0.12 s at every
+-- quality level; under Calmer effects a softer tint, at most about three a second on each. A weak enemy gets no white
+-- at all: its own purple glow brightens for the same moment instead, so it stays plainly purple however fast it's
+-- shot. (So the Flash glow is never switched on over the Weak one, and the two can't fight: see weakMoment.) A flash
+-- still showing runs out before the next starts, with a gap after it: the server sends one about every 0.083 s under
+-- steady fire, so a fast gun reads as 0.12 s on, about 0.05 s off. An enemy's red attack warning (windingUp) keeps the
+-- glow: no white over it.
+local function hitFlash(model)
+	if typeof(model) ~= "Instance" or not model.Parent then return end
+	local now = os.clock()
+	if now - (model:GetAttribute("HitFlashAt") or -1) < (prefs.calm and 0.33 or 0.16) then return end
+	model:SetAttribute("HitFlashAt", now) -- (on this screen only)
+	local glow = model:FindFirstChild("Weak")
+	if glow and glow:IsA("Highlight") then
+		local base = glow:GetAttribute("BaseFill")
+		if type(base) ~= "number" then
+			base = glow.FillTransparency
+			glow:SetAttribute("BaseFill", base)
+		end
+		glow.FillTransparency = base * (prefs.calm and 0.7 or 0.4)
+		local token = (glow:GetAttribute("Token") or 0) + 1
+		glow:SetAttribute("Token", token)
+		task.delay(0.12, function()
+			if glow.Parent and glow:GetAttribute("Token") == token then glow.FillTransparency = base end
+		end)
+		return
+	end
+	if windingUp(model) then return end
+	flashModel(model, WHITE, 0.12, prefs.calm and 0.6 or nil)
+end
 
 local anim = {} -- model -> its animation state (see Animation below)
+
+-- A shot that got through landing on an enemy, as this screen's own bullets see it: its picture tips and slides a
+-- little the way the shot was going (dir), and settles within about a tenth of a second (see animate; less on a big
+-- enemy or a boss). Only the picture moves, never where the server has it. mine: your own shot, a clear lean; a
+-- teammate's leans half as much, and Calmer effects halves it again. A block stand-in has no picture to move.
+local function leanFrom(model, dir, mine)
+	local s = anim[model]
+	local d = dir * flat
+	if not s or d.Magnitude < 0.001 then return end
+	if mine then s.myHitAt, s.myLeanDir = os.clock(), d.Unit end -- (for the turning-weak moment's big lean, see weakMoment)
+	local amp = (mine and 1 or 0.5) * (prefs.calm and 0.5 or 1)
+	s.leanAmp = math.max(amp, s.leanAmp * s.lean) -- (a teammate's shot doesn't cut short your own lean)
+	s.leanDir = d.Unit
+	s.lean = 1
+end
+
+-- A shot an enemy's shield or stone stopped (the "block" effect). at: on the shield's face (the enemy's middle for
+-- stone); kind (Shared.blockKind): "reduced", part got through (a grey-blue tint in place of the white hit flash, a
+-- shudder, two dull sparks and a clank), "full", nothing did (a dark steel tint, two bright sparks and a ting), or
+-- "stone" (a spark, two stone chips and a crack; one chip at the lowest effects level). So white is hurt, grey-blue
+-- hurt a little, dark steel nothing got through, each seen with the sound off. nil (an older server) shows as full.
+-- model: the enemy, if it was sent. (Neither tint goes over a weak one's purple glow, see hitFlash, nor over a red
+-- attack warning, see windingUp.)
+local function blockedHit(at, kind, model)
+	local mid = typeof(model) == "Instance" and model:IsA("Model") and model.Parent and model:GetPivot().Position
+	local out = mid and (at - mid) * flat
+	local normal = out and out.Magnitude > 0.1 and out.Unit or nil -- (the shield's face: from its middle out to at)
+	local tint = mid and not model:FindFirstChild("Weak") and not windingUp(model)
+	if kind == "stone" then
+		hitFx.glance(at, normal, Color3.fromRGB(205, 210, 218), 1, true)
+		hitFx.chips(at, Color3.fromRGB(118, 118, 126), 2)
+		hitSound("crack")
+	elseif kind == "reduced" then
+		if tint then flashModel(model, Color3.fromRGB(140, 160, 190), 0.12, prefs.calm and 0.65 or 0.35) end
+		if mid and anim[model] and not prefs.calm then anim[model].shudder = 1 end
+		hitFx.glance(at, normal, Color3.fromRGB(150, 156, 168), 2, false)
+		hitSound("clank")
+	else
+		if tint then flashModel(model, Color3.fromRGB(70, 75, 90), 0.12, prefs.calm and 0.7 or 0.5) end
+		hitFx.glance(at, normal, Color3.fromRGB(215, 220, 230), 2, true)
+		hitSound("ting")
+	end
+end
+
+-- The hit that makes an enemy possessable (the "weak" effect, as its purple glow comes on), at every quality level:
+-- its pose holds a tenth of a second under a big flinch, and a big lean the way your shot went if one of your own
+-- landed on it in the last 0.4 s (the stagger, see animate; keyed to your last impact, as this message comes a round
+-- trip after the lean has settled; never for a teammate's); a ring spreads on the floor from its body's edge out to
+-- 2.5 studs past it (3.5 for the mini boss), gone within 0.4 s; and a crack sounds under the "weak" sound, always (not
+-- through the hit-sound limit). The ring is the possession purple, or grey on your screen while you can't pay for
+-- this one (special.canPay), so purple still means "take it"; anyone watching sees purple, and the kneeling mini boss
+-- can always be paid for. The mini boss's moment is larger and deeper. Calmer effects: half the stagger and lean, no
+-- hold. Only on a live enemy, looked at a frame later: a shot that turns it weak and one that kills it in the same
+-- moment ("weak" then "edie") play none of it over its death.
+local function weakMoment(model)
+	task.delay(0, function()
+		if typeof(model) ~= "Instance" or not model:IsA("Model") or model.Parent ~= enemyFolder then return end
+		local def = Shared.ENEMIES[model:GetAttribute("Kind") or ""]
+		local mini = def and def.mini == true
+		local calm = prefs.calm
+		playSound("snap", mini and 0.95 or nil)
+		local flash = model:FindFirstChild("Flash")
+		if flash then flash.Enabled = false end -- (the purple glow takes over at once, see hitFlash)
+		local radius = model:GetAttribute("Radius") or 2
+		local can = mini or player:GetAttribute("InRun") ~= true or special.canPay(model)
+		ring(model:GetPivot().Position, radius + (mini and 3.5 or 2.5), can and PURPLE or Color3.fromRGB(150, 145, 160), 0.4, radius)
+		local s = anim[model]
+		if s then
+			local now = os.clock()
+			if not calm then s.holdUntil, s.holdAt = now + 0.1, now end
+			s.stagger = (mini and 1.3 or 1) * (calm and 0.5 or 1)
+			if now - s.myHitAt < 0.4 then s.leanAmp, s.lean, s.leanDir = calm and 1 or 2, 1, s.myLeanDir end
+		end
+	end)
+end
 
 -- The lobby (filled in further down). Effects from the dungeon only matter to you if you're down there or
 -- watching; in the lobby only these personal ones get through.
@@ -2270,8 +2542,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		burst(a, color, 8, 0.5)
 		playSound("roll", 1.6)
 	elseif kind == "block" then
-		burst(a, Color3.fromRGB(220, 230, 255), 5, 0.3)
-		playSound("ehit", 2.4)
+		blockedHit(a, b, c) -- (b: what kind of block, c: the enemy)
 	elseif kind == "boom" then
 		-- An exploding barrel at a (blast radius b).
 		ring(a, b, Color3.fromRGB(255, 120, 50), 0.45)
@@ -2324,6 +2595,23 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			TweenService:Create(pool, TweenInfo.new(0.5), { Transparency = 1 }):Play()
 			task.delay(0.5, function() pool:Destroy() end)
 		end)
+	elseif kind == "whirl" then
+		-- A Whirligig's whirl: a its id, at b, c across (its pull), lasting d seconds, e the shooter's UserId.
+		special.drawWhirl(a, b, c, d)
+	elseif kind == "whirlend" then
+		special.endWhirl(a) -- (over early: its room's fight ended, or its owner went down, left or planted a third)
+	elseif kind == "swap" then
+		-- A Changeling swap: someone (c, a UserId) went from a to b, and the enemy (e) the other way; d: how long they
+		-- can't be hit.
+		special.swapFx(a, b, c, d, e)
+	elseif kind == "graftleap" then
+		-- A Graftvine possession from afar, or its leap: someone (c, a UserId) went from a into their graft at b (d: "far"
+		-- or "leap"; your first leap's tip is under Roll and ward tips).
+		special.leapFx(a, b)
+	elseif kind == "graze" then
+		-- Your Hummingbird's clip as the server counts it (a: the gun, b: shots in it, c: your shot messages it had
+		-- heard), after d grazes (0: a trickle, or a shot it turned down).
+		special.onGraze(a, b, c, d)
 	elseif kind == "shatter" then
 		-- A Rose Window pane breaking on an enemy: coloured glass everywhere.
 		local glass = debris.PROFILES.glass
@@ -2345,7 +2633,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("zap", 1.05 + math.random() * 0.3)
 	elseif kind == "stun" then
 		-- An enemy stunned by a Storm Coil: a blue flash, then little sparks crackling over it for b seconds.
-		flashModel(a, Color3.fromRGB(150, 220, 255), 0.2)
+		if typeof(a) == "Instance" and not a:FindFirstChild("Weak") then flashModel(a, Color3.fromRGB(150, 220, 255), 0.2) end -- (not over a weak one's purple glow)
 		task.spawn(function()
 			local t0 = os.clock()
 			while os.clock() - t0 < b and a.Parent do
@@ -2399,9 +2687,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			task.delay(0.9, function() p:Destroy() end)
 		end
 	elseif kind == "ehit" then
-		flashModel(a, WHITE, 0.07)
+		hitFlash(a)
 		if anim[a] then anim[a].squash = 1 end
-		playSound("ehit")
+		hitSound("ehit")
 	elseif kind == "edie" then
 		-- (d: the enemy's kind, for a death that sounds like what it's made of; props and anything else get the old one.)
 		burst(a, b, c and 24 or 8, c and 1.2 or 0.6)
@@ -2420,17 +2708,29 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if style and style.burst then cosmetic.kill(style, a) end
 	elseif kind == "weak" then
 		playSound("weak")
+		weakMoment(a)
 	elseif kind == "windup" then
 		flashModel(a, RED, 0.6)
+		if typeof(a) == "Instance" then a:SetAttribute("WindupUntil", os.clock() + 0.6) end -- (on this screen only: see windingUp)
 		if anim[a] then anim[a].windupUntil = os.clock() + 0.6 end
 	elseif kind == "possess" then
 		ring(a, 8, PURPLE, 0.5)
 		playSound("possess")
 		local who = Players:GetPlayerByUserId(b or 0)
 		if who then cosmetic.possess(who:GetAttribute("PossessFx"), a) end
-		if b == player.UserId then hud.showToast("You possessed a " .. c .. "!", PURPLE, 1.6) end
+		if b == player.UserId then hud.showToast("You possessed " .. Shared.aName(c) .. "!", PURPLE, 1.6) end
 	elseif kind == "nopossess" then
-		hud.showToast("Shoot an enemy until it glows purple, then possess it up close", PURPLE, 2.2)
+		-- (a: "spirit", too little to pay for it, see Shared.spiritPay: your pip row shakes red, with a dull note; b: "leap",
+		-- a Graftvine leap that couldn't be paid for, and then no toast, as you've just landed in a fight.)
+		if a == "spirit" then
+			hud.spirit.shakeUntil, hud.spirit.held = os.clock() + 0.3, false
+			playSound("nospirit")
+		end
+		if b ~= "leap" then hud.showToast(special.noPossessWords(a), PURPLE, 2.2) end
+	elseif kind == "leave" then
+		-- Leaving a body on purpose: the blast's ring at its real reach (b). It clears no bullets, unlike "eject".
+		ring(a, b, PURPLE, 0.45)
+		playSound("blank", 1.3)
 	elseif kind == "eject" then
 		clearEnemyBullets(a, b)
 		ring(a, b, PURPLE, 0.45)
@@ -2442,6 +2742,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		shakeUntil = os.clock() + 0.25
 	elseif kind == "doors" then
 		playSound("door")
+		if a == true and hud.readClose then hud.readClose() end -- (a fight starts: nothing to read now)
 	elseif kind == "clear" then
 		hud.showToast(a .. " cleared!", GOLD, 2)
 		playSound("pickup", 1.2)
@@ -2464,14 +2765,20 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("victory", 1.5)
 	elseif kind == "beamwarn" then
 		-- A Void Seer's stare: a thin violet line out from a (b degrees, c long) that brightens for d seconds; the
-		-- beam follows it.
+		-- beam follows it. (e: a wide one, that many studs across, for the Hedgewarden's lunge: all of what it hurts, at
+		-- full width and plainly seen from the first moment, only brightening.)
 		local dir = Vector3.new(math.sin(math.rad(b)), 0, -math.cos(math.rad(b)))
 		local wall = workspace:Raycast(Vector3.new(a.X, Y, a.Z), dir * c, rayParams)
 		if wall then c = math.max(1, (Vector3.new(wall.Position.X, 0, wall.Position.Z) - Vector3.new(a.X, 0, a.Z)).Magnitude) end
 		local mid = Vector3.new(a.X, 0.3, a.Z) + dir * c / 2
-		local line = make("Part", { Size = Vector3.new(0.3, 0.08, c), CFrame = CFrame.lookAt(mid, mid + dir), Material = Enum.Material.Neon, Color = Color3.fromRGB(190, 110, 255),
-			Transparency = 0.85, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
-		TweenService:Create(line, TweenInfo.new(d, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 0.2, Size = Vector3.new(1, 0.08, c) }):Play()
+		local wide = e or 1
+		local line = make("Part", { Size = Vector3.new(e and wide or wide * 0.3, 0.08, c), CFrame = CFrame.lookAt(mid, mid + dir), Material = Enum.Material.Neon, Color = Color3.fromRGB(190, 110, 255),
+			Transparency = e and 0.5 or 0.85, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		if e then
+			TweenService:Create(line, TweenInfo.new(d, Enum.EasingStyle.Linear), { Transparency = 0.15 }):Play()
+		else
+			TweenService:Create(line, TweenInfo.new(d, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 0.2, Size = Vector3.new(wide, 0.08, c) }):Play()
+		end
 		task.delay(d, function() line:Destroy() end)
 		playSound("ding", 1.7)
 	elseif kind == "starburst" then
@@ -2511,9 +2818,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			bell = "Slip through the gaps in its rings. Watch where it lands!",
 			eclipse = "Falling stars land in the circles: keep moving! Its crescents curve.",
 			automaton = "When time stops, get out through a gap before the ring closes in!",
+			heartwood = "Roots break along the lines. Petals hang, then ride the wind!",
+			warden = "Dodge its lunge, then hit its back or its stuck shears!",
 		}
 		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
-		local colors = { bell = GOLD, eclipse = Color3.fromRGB(255, 205, 130), automaton = Color3.fromRGB(255, 215, 140) }
+		local colors = { bell = GOLD, eclipse = Color3.fromRGB(255, 205, 130), automaton = Color3.fromRGB(255, 215, 140), heartwood = Color3.fromRGB(225, 180, 255), warden = Color3.fromRGB(170, 225, 140) }
 		hud.showBanner(string.upper(a), colors[b] or GHOST, 2.6, hint)
 		hud.letterbox(2.8)
 		playSound("boss")
@@ -2541,11 +2850,14 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("edie", 0.5)
 		shakeUntil = math.max(shakeUntil, os.clock() + 0.45)
 	elseif kind == "victory" then
-		-- (a: the whole tower was climbed; otherwise the phantom crew beat the Crypt)
+		-- (a: the whole tower was climbed, b the boss at the top; otherwise the phantom crew beat the Crypt)
 		cards.close()
+		if hud.readClose then hud.readClose() end
 		clearEnemyBullets()
+		local lastWords = { heartwood = "The Heartwood falls quiet. Every soul it held goes home. A new run starts in a few seconds." }
+		if a and b == "heartwood" and hud.gardenFreed then hud.gardenFreed() end
 		if a then
-			hud.showBanner("TOWER CONQUERED!", GOLD, 10, "Every floor beaten, every soul kept. A new run starts in a few seconds.")
+			hud.showBanner("TOWER CONQUERED!", GOLD, 10, lastWords[b] or "Every floor beaten, every soul kept. A new run starts in a few seconds.")
 		else
 			hud.showBanner("FLOOR CLEAR!", GOLD, 10, "The Crypt Keeper is beaten. A new run starts in a few seconds.")
 		end
@@ -2577,6 +2889,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("victory", 0.8)
 	elseif kind == "runover" then
 		cards.close()
+		if hud.readClose then hud.readClose() end
 		hud.clearTips()
 		hud.showBanner("RUN OVER", RED, 5, lob.solo() and "You're down. Back to the graveyard..." or "Everyone is down. Back to the graveyard...")
 		playSound("hurt", 0.6)
@@ -2620,7 +2933,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "pickup" then
 		hud.showToast(a, b or RED, 1.4)
 		playSound("pickup")
+	elseif kind == "lore" then
+		-- Something you stopped to read (a: its id in Shared.LORE, b: which page).
+		if hud.readCard then hud.readCard(a, b) end
 	elseif kind == "hurt" or kind == "bodyhit" then
+		if hud.readClose then hud.readClose() end
 		hud.flash.BackgroundTransparency = prefs.calm and 0.9 or kind == "hurt" and 0.55 or 0.8
 		TweenService:Create(hud.flash, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
 		playSound("hurt", kind == "hurt" and 1.8 or 2.4)
@@ -2748,12 +3065,13 @@ end
 local function stateFor(model)
 	local s = anim[model]
 	if s then return s end
-	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
+	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, shudder = 0,
+		lean = 0, leanAmp = 0, leanDir = Vector3.xAxis, myHitAt = -10, myLeanDir = Vector3.xAxis, stagger = 0, holdUntil = 0, holdAt = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
 	for _, w in ipairs(model:GetDescendants()) do
 		if w:IsA("Weld") and w.Name == "Anim" and w.Part1 then
 			table.insert(s.parts, { weld = w, c0 = w.C0, part = w.Part1, size = w.Part1.Size })
 		elseif w:IsA("Weld") and w.Name == "Limb" and w.Part1 then
-			table.insert(s.limbs, { weld = w, c0 = w.C0, role = w:GetAttribute("Role"), spin = w:GetAttribute("Spin") })
+			table.insert(s.limbs, { weld = w, c0 = w.C0, role = w:GetAttribute("Role"), spin = w:GetAttribute("Spin"), open = 0 })
 		elseif w:IsA("BasePart") and w.Name ~= "Core" then
 			table.insert(s.meshParts, w)
 		end
@@ -2768,6 +3086,18 @@ local function animate(model, kind, dt, now, opts)
 	local core = model:FindFirstChild("Core")
 	if not core then return end
 	local s = stateFor(model)
+	-- (Just turned weak: its pose holds still a moment, its clock stopped, see weakMoment. Never once it's dying, so its
+	-- death spin can't freeze and jump.)
+	if now < s.holdUntil and not opts.dying then now, dt = s.holdAt, 0 end
+	-- A Gargoyle or a Mourner sitting as stone: grey (block stand-ins too, which move no further here), and perfectly
+	-- still.
+	local stone = model:GetAttribute("Stone") == true
+	local skin = model:FindFirstChild("StoneSkin")
+	if stone and not skin then
+		make("Highlight", { Name = "StoneSkin", FillColor = Color3.fromRGB(125, 125, 135), FillTransparency = 0.1, OutlineColor = Color3.fromRGB(70, 70, 80), OutlineTransparency = 0.3, DepthMode = Enum.HighlightDepthMode.Occluded }, model)
+	elseif skin and not stone then
+		skin:Destroy()
+	end
 	if #s.parts == 0 then return end
 	-- How fast it's moving.
 	local pos = core.Position
@@ -2784,15 +3114,22 @@ local function animate(model, kind, dt, now, opts)
 	end
 	s.kick = math.max(0, s.kick - dt * 6)
 	s.squash = math.max(0, s.squash - dt * 6)
-	-- A Gargoyle sitting as stone: grey, and perfectly still.
-	local stone = model:GetAttribute("Stone") == true
-	local skin = model:FindFirstChild("StoneSkin")
-	if stone and not skin then
-		make("Highlight", { Name = "StoneSkin", FillColor = Color3.fromRGB(125, 125, 135), FillTransparency = 0.1, OutlineColor = Color3.fromRGB(70, 70, 80), OutlineTransparency = 0.3, DepthMode = Enum.HighlightDepthMode.Occluded }, model)
-	elseif skin and not stone then
-		skin:Destroy()
+	s.shudder = math.max(0, s.shudder - dt * 5)
+	s.lean = math.max(0, s.lean - dt * 9)
+	s.stagger = math.max(0, s.stagger - dt * 6)
+	if stone then move, s.kick, s.squash, s.shudder, s.lean, s.stagger = 0, 0, 0, 0, 0, 0 end
+	-- (A shield taking a hit that partly got through: a quick shake, a fifth of a second, see blockedHit.)
+	local shudder = math.sin(now * 80) * s.shudder
+	-- (A shot landing, see leanFrom: your own slides a small enemy up to 0.4 studs and tips it up to 14 degrees the way
+	-- it went, enough to see on a phone; less for a big one or a boss. Settles in about a tenth of a second.)
+	local lean = CFrame.identity
+	if s.lean > 0 then
+		local k = s.lean * s.leanAmp * math.clamp(2 / (model:GetAttribute("Radius") or 2), 0.25, 1)
+		local d = core.CFrame:VectorToObjectSpace(s.leanDir)
+		local axis = Vector3.new(0, 1, 0):Cross(d)
+		lean = CFrame.new(d * 0.4 * k)
+		if axis.Magnitude > 0.01 then lean *= CFrame.fromAxisAngle(axis.Unit, math.rad(14) * k) end
 	end
-	if stone then move, s.kick, s.squash = 0, 0, 0 end
 
 	local idle = stone and 0 or math.sin(now * 2.2 + s.seed)
 	if s.limbs[1] then
@@ -2900,6 +3237,27 @@ local function animate(model, kind, dt, now, opts)
 			roll = math.sin(s.phase * 0.6) * math.rad(4) * move
 			pitch = s.kick * math.rad(-8)
 			arms.leftArm, arms.rightArm = arms.leftArm + s.kick * math.rad(40), arms.rightArm + s.kick * math.rad(40)
+		elseif kind == "heartwood" then
+			-- Rooted: it never walks, only shivers a little as it fires and is hit.
+			y, roll = 0, 0
+			pitch = s.kick * math.rad(2) + s.squash * math.rad(3)
+		elseif kind == "warden" then
+			-- The Hedgewarden's Arm (both arms and the shears, role rightArm) rests with the shears held level ahead:
+			-- a positive angle lifts the tips, a negative one dips them (as does a negative body pitch, a lean forward).
+			-- Raised back and shaking through a lunge's warning, thrust out level (4 degrees down, with the lean)
+			-- through the lunge, clacked as the shears fire, and tips in the ground, the body bowed over them, while
+			-- it's stuck (GuardDown: 46 degrees down in all, the joint 6.4 up and the tips 9.2 out).
+			if now < (s.windupUntil or 0) then
+				arms.rightArm = math.rad(35) + math.sin(now * 50) * math.rad(4)
+				pitch = math.rad(8)
+			elseif s.speed > 25 then
+				arms.rightArm = math.rad(10)
+				pitch = -math.rad(14)
+			elseif model:GetAttribute("GuardDown") then
+				arms.rightArm = -math.rad(34)
+				pitch = -math.rad(12)
+			end
+			arms.rightArm += s.kick * math.rad(13)
 		end
 		local flap = 0
 		if kind == "gargoyle" and not stone then
@@ -2918,8 +3276,13 @@ local function animate(model, kind, dt, now, opts)
 			fade = k
 			arms.leftArm, arms.rightArm = math.rad(150) * k, math.rad(150) * k
 		end
+		roll += shudder * math.rad(6)
+		yaw += shudder * math.rad(4)
+		-- (The stagger as it turns weak: rocked back and sunk a little, see weakMoment.)
+		pitch += s.stagger * math.rad(18)
+		y -= s.stagger * 0.2
 		for _, p in ipairs(s.parts) do
-			p.weld.C0 = CFrame.new(0, y, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
+			p.weld.C0 = lean * CFrame.new(0, y, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
 		end
 		for _, l in ipairs(s.limbs) do
 			local a = arms[l.role] or legs[l.role]
@@ -2939,6 +3302,17 @@ local function animate(model, kind, dt, now, opts)
 				l.weld.C0 = l.c0 * CFrame.Angles(0, now * (l.spin or 1.2), 0)
 			elseif l.role == "leftWing" or l.role == "rightWing" then
 				l.weld.C0 = l.c0 * CFrame.Angles(0, 0, (l.role == "leftWing" and 1 or -1) * flap)
+			elseif l.role == "shutter" then
+				-- The Heartwood's bark shutters: shut until its heart opens (HeartOpen), then each swings out over about
+				-- a second, 110 degrees about the level line through its hinge, at right angles to the line out from the
+				-- trunk's middle to the hinge, top first. (Worked out in the joint's own axes, however the rig turned them.)
+				local want = model:GetAttribute("HeartOpen") and 1 or 0
+				l.open += math.clamp(want - l.open, -dt, dt)
+				local out = l.c0.Position * flat
+				if out.Magnitude > 0.01 then
+					local axis = l.c0:VectorToObjectSpace(Vector3.new(out.Unit.Z, 0, -out.Unit.X)) -- (straight up, crossed with out)
+					l.weld.C0 = l.c0 * CFrame.fromAxisAngle(axis, math.rad(110) * l.open)
+				end
 			end
 		end
 		if fade > 0 or s.faded then
@@ -3004,10 +3378,15 @@ local function animate(model, kind, dt, now, opts)
 		yaw = k * math.pi * 3
 		y += k * 1.2
 	end
-	local scale = Vector3.new(1 + sq, 1 - sq, 1 + sq) * grow
+	roll += shudder * math.rad(6)
+	yaw += shudder * math.rad(4)
+	-- (The stagger as it turns weak: a big squash, rocked back, see weakMoment.)
+	sq += s.stagger * 0.3
+	pitch += s.stagger * math.rad(10)
+	local scale =Vector3.new(1 + sq, 1 - sq, 1 + sq) * grow
 	for _, p in ipairs(s.parts) do
 		local drop = p.size.Y * (1 - scale.Y) / 2 -- keeps the feet on the floor while squashed or shrunk
-		p.weld.C0 = CFrame.new(0, y - drop, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
+		p.weld.C0 = lean * CFrame.new(0, y - drop, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
 		p.part.Size = p.size * scale
 	end
 end
@@ -3081,7 +3460,7 @@ local function refreshCollection()
 			end
 		end
 		-- The trophies, dark until earned: Unscathed (the Keeper beaten without a hit), and one for beating the
-		-- Grand Automaton on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
+		-- top floor's boss on each difficulty tier. { model, collected key, title, earned text, how to earn it, glow colour }
 		local trophies = { { "Trophy_master", "keeper_master", "UNSCATHED", "The Keeper, beaten without a single hit", "Beat the Keeper without getting hit", GOLD } }
 		for _, t in ipairs(Shared.DIFFICULTY) do
 			table.insert(trophies, { "Trophy_" .. t.id, "beat_" .. t.id, string.upper(t.name) .. " CONQUERED", "The whole spire, beaten on " .. t.name, t.trophy, t.color })
@@ -3165,10 +3544,14 @@ local function tryShoot(root, charge)
 	local now = os.clock()
 	if now - lastShot < cooldown then return end
 	if range.on and (attack.lob or attack.lantern or attack.crow) then return end -- (the server draws its shots: the range swaps it for a pistol)
-	if attack.gun and not ammo.take() then return end -- empty, or reloading
+	if attack.gun and not ammo.take() then -- empty, or reloading
+		if attack.graze then special.grazeHint() end -- (a Hummingbird never reloads: say how it fills)
+		return
+	end
 	lastShot = now
 	if attack.lob then
 		-- A lobbed bomb: the server needs how far away you aimed, and draws the arc for everyone.
+		ammo.sent += 1
 		ShootRemote:FireServer(root.Position, (aimPoint - root.Position) * flat)
 		ammo.tellServer()
 		playSound("roll", 0.8)
@@ -3230,6 +3613,7 @@ local function tryShoot(root, charge)
 		end)
 	end
 	if not range.on then -- (the Firing Range's shots don't go through the server's game: range.queue shows them to others)
+		ammo.sent += 1 -- (counted, as the server counts them, so a Hummingbird's clip can follow the server's: special.onGraze)
 		ShootRemote:FireServer(origin, dir, charge)
 		ammo.tellServer()
 	end
@@ -3282,6 +3666,7 @@ end
 -- Your gun's clip, counted here so the HUD and reloading feel instant (the server keeps the same count). It
 -- reloads by itself when it's empty, or early with R (RB on a controller). Possessed bodies never reload.
 ammo.count = 0
+ammo.sent = 0 -- shot messages sent to the server since joining (see special.onGraze)
 ammo.owed = nil :: boolean? -- the server is still to be told about a reload, see ammo.tellServer
 function ammo.gunAttack()
 	local id = player:GetAttribute("Gun") or "pistol"
@@ -3297,7 +3682,7 @@ function ammo.check()
 		-- (One put away mid-reload comes back empty, and starts reloading.)
 		if ammo.gun then ammo.held[ammo.gun] = ammo.reloadEnd and 0 or ammo.count end
 		ammo.gun, ammo.count, ammo.reloadEnd, ammo.chargeStart = id, ammo.held[id] or clip or 0, nil, nil
-		if clip and ammo.count <= 0 then
+		if clip and ammo.count <= 0 and not attack.graze then -- (a Hummingbird never reloads)
 			ammo.reloadLen = Shared.reloadTime(attack, player)
 			ammo.reloadEnd = os.clock() + ammo.reloadLen
 			ammo.pressed, ammo.markHit = false, nil
@@ -3324,6 +3709,11 @@ end
 -- server is told once that shot is sent, see ammo.tellServer; told first, it would turn the shot down.)
 function ammo.reload(afterShot)
 	local attack, clip = ammo.check()
+	if attack.graze then
+		-- A Hummingbird never reloads (nor does the server let it): pressing reload says how it fills.
+		if not afterShot then special.grazeHint() end
+		return
+	end
 	if ammo.reloadEnd and attack.active then ammo.activePress(clip) return end
 	if not clip or ammo.reloadEnd or ammo.count >= clip or not (player:GetAttribute("InRun") or range.on) or player:GetAttribute("Down") then return end
 	ammo.reloadLen = Shared.reloadTime(attack, player)
@@ -3419,7 +3809,7 @@ function gunFx.muzzle(model)
 	if not g then return end
 	local best, bestZ
 	for _, part in ipairs(model:GetChildren()) do
-		local weld = part:FindFirstChildOfClass("Weld")
+		local weld = part.Name ~= "Rotor" and part:FindFirstChildOfClass("Weld") -- (a Whirligig's rotor is no barrel)
 		if weld then
 			local z = (g:Inverse() * gunFx.base(weld)).Position.Z - part.Size.Z / 2
 			if not bestZ or z < bestZ then best, bestZ = part, z end
@@ -3726,7 +4116,11 @@ function gunFx.update(dt)
 			end
 			local hidden = gunFx.out[p] == true
 			local moving = s.kick > 0.01 or spin ~= 0 or yaw ~= 0 or droop ~= 0 or beat ~= false
-			if moving or s.moving or hidden ~= (s.hidden or false) or s.model ~= model then
+			-- (A Whirligig's rotor turns all the time, faster for a moment after each shot: every piece named Rotor
+			-- spins about its own up axis.)
+			local rotor = model:FindFirstChild("Rotor") ~= nil
+			if rotor then s.rotorA = ((s.rotorA or 0) + dt * (5 + 30 * s.kick)) % (math.pi * 2) end
+			if moving or rotor or s.moving or hidden ~= (s.hidden or false) or s.model ~= model then
 				s.moving, s.hidden, s.model = moving, hidden, model
 				local _, g = gunFx.frame(model)
 				if g then
@@ -3735,7 +4129,7 @@ function gunFx.update(dt)
 					for _, part in ipairs(model:GetChildren()) do
 						local weld = part:FindFirstChildOfClass("Weld")
 						if weld then
-							weld.C0 = bend * gunFx.base(weld)
+							weld.C0 = bend * gunFx.base(weld) * (part.Name == "Rotor" and CFrame.Angles(0, s.rotorA, 0) or CFrame.identity)
 						end
 						if part:IsA("BasePart") then part.LocalTransparencyModifier = hidden and 1 or 0 end
 					end
@@ -4049,6 +4443,269 @@ function special.recallBlades(owner)
 	if n > 0 then playSound("wisp", 0.6) end
 end
 
+-- Whirligig whirls (Shared.ATTACKS.whirligig): the server's (fx "whirl", by its id), and on the Firing Range your own
+-- (range.plant, by a name of their own, with cuts: what they do to the dummies). A whirl is its whirl look
+-- (bulletLook.styles.whirligig_whirl, about 2 across: drawn radius times bigger, as wide as its pull), turning on the
+-- ground until its time is up, fading at the end.
+special.whirls = {} -- id -> { root, pos, born, life, radius, cuts }
+function special.drawWhirl(id, pos, radius, life, cuts)
+	if typeof(pos) ~= "Vector3" or type(radius) ~= "number" or type(life) ~= "number" then return end
+	special.endWhirl(id)
+	local root = bulletLook.build(bulletLook.styles.whirligig_whirl, radius)
+	root.Parent = fxFolder
+	special.whirls[id] = { root = root, pos = Vector3.new(pos.X, 0.3, pos.Z), born = os.clock(), life = life, radius = radius, cuts = cuts }
+	playSound("swing", 0.7)
+end
+function special.endWhirl(id)
+	local w = special.whirls[id]
+	if not w then return end
+	special.whirls[id] = nil
+	bulletLook.movers[w.root], bulletLook.strands[w.root] = nil, nil
+	w.root:Destroy()
+end
+-- Every frame: whirls turn and fade, and the Firing Range's cut the dummies in them.
+function special.updateWhirls(now)
+	for id, w in pairs(special.whirls) do
+		local age = now - w.born
+		if age >= w.life then
+			special.endWhirl(id)
+		else
+			w.root.CFrame = CFrame.new(w.pos) * CFrame.Angles(0, -(age * 4) % (math.pi * 2), 0)
+			local fade = math.clamp((age - (w.life - 0.4)) / 0.4, 0, 1)
+			if fade > 0 then
+				for _, d in ipairs(w.root:GetDescendants()) do
+					if d:IsA("BasePart") then d.LocalTransparencyModifier = fade end
+				end
+			end
+			if w.cuts and now >= w.cuts.next then
+				w.cuts.next += w.cuts.every
+				if range.on then range.whirlCut(w.pos, w.radius, w.cuts.damage) end
+			end
+		end
+	end
+end
+
+-- Changeling (Shared.ATTACKS.changeling): someone swapped places with an enemy (the server moved them both), or you
+-- jumped beside a dummy on the Firing Range. A flash at both ends; you can't be hit for a moment after yours.
+function special.swapFx(from, to, userId, invuln, model)
+	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then return end
+	local color = Shared.ATTACKS.changeling.color
+	for _, at in ipairs({ from, to }) do
+		ring(at, 3, color, 0.35)
+		burst(Vector3.new(at.X, Y, at.Z), color, 8, 0.4)
+	end
+	if typeof(model) == "Instance" then flashModel(model, color, 0.3) end
+	playSound("roll", 1.6)
+	if userId == player.UserId and type(invuln) == "number" and invuln > 0 then hitReadyAt = math.max(hitReadyAt, os.clock() + invuln) end
+end
+
+-- Graftvine (Shared.ATTACKS.graft): each player's graft is an ObjectValue "Graft" under them, pointing at the enemy's
+-- model (set by the server, see special.graft there); on the Firing Range yours is the dummy you last hit with it
+-- (range.graft, this screen's alone). Each is drawn as a wreath round what's grafted (bulletLook.styles.graft_mark)
+-- and a vine to it from its grafter: faint, and bright and pulsing when it's yours and you can possess it from where
+-- you stand.
+special.marks = {} -- grafter -> { model, wreath, foot, beam }
+function special.graftOf(p)
+	local mark = p:FindFirstChild("Graft")
+	local m = mark and mark:IsA("ObjectValue") and mark.Value
+	return m and m.Parent and m or nil
+end
+-- Why you can't possess m through your graft from root (beyond an ordinary reach), as far as this screen can tell
+-- what the server judges (special.graftCan, and special.spotFree for the spot you'd be moved onto): nil if you can;
+-- else "mine" (it isn't your graft), "weak" (not weak yet), "gap" (in the gap after a body taken that way, GraftReady),
+-- "room" (not in your room), "far" (out of reach) or "spot" (where it stands is blocked).
+special.spotCheck = OverlapParams.new()
+special.spotCheck.FilterType = Enum.RaycastFilterType.Include
+special.spotCheck.FilterDescendantsInstances = { dungeon:WaitForChild("Solid") }
+function special.graftWhy(m, root)
+	if special.graftOf(player) ~= m then return "mine" end
+	if not m:FindFirstChild("Weak") then return "weak" end
+	if workspace:GetServerTimeNow() < (tonumber(player:GetAttribute("GraftReady")) or 0) then return "gap" end
+	local at = m:GetPivot().Position
+	local room = Shared.roomAt(root.Position)
+	if room == nil or Shared.roomAt(at) ~= room then return "room" end
+	if ((at - root.Position) * flat).Magnitude >= Shared.graftReach(player, m:GetAttribute("Radius") or 2) then return "far" end
+	-- (The spot, as the server's special.spotFree, for a player 1 across: the room's walls and pillars, anything solid,
+	-- and any other enemy that never moves. Props that don't stop bullets are only known to the server.)
+	local r = 1
+	if not Shared.spotClear(room, at, r) or #workspace:GetPartBoundsInBox(CFrame.new(at.X, 3, at.Z), Vector3.new(r * 2 - 0.2, 4, r * 2 - 0.2), special.spotCheck) > 0 then return "spot" end
+	for _, o in ipairs(enemyFolder:GetChildren()) do
+		local def = Shared.ENEMIES[o:GetAttribute("Kind") or ""]
+		if o ~= m and def and def.speed <= 0 and ((o:GetPivot().Position - at) * flat).Magnitude < (o:GetAttribute("Radius") or 2) + r then return "spot" end
+	end
+	return nil
+end
+function special.canGraft(m, root)
+	return special.graftWhy(m, root) == nil
+end
+-- Your graft as a press of POSSESS would find it, for the HUD's gun line and the message when a press takes nothing:
+-- "none", "ready" (a press takes it, up close or through the graft), or why not (as special.graftWhy).
+function special.graftState(root)
+	local m = special.graftOf(player)
+	if not m then return "none" end
+	if not root then return "far" end
+	local why = special.graftWhy(m, root)
+	if why == nil or (why ~= "weak" and ((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2)) then return "ready" end
+	return why
+end
+-- Whether a press of POSSESS could pay for taking weak enemy m, as the server's G.paySpirit judges it (Shared.spiritPay,
+-- from the Spirit and SpiritFree attributes): a kneeling mini boss and a new player's free possessions always can.
+function special.canPay(m)
+	local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
+	local kneeling = def ~= nil and def.mini == true and m:FindFirstChild("Weak") ~= nil
+	local ok = Shared.spiritPay(player:GetAttribute("Spirit"), player:GetAttribute("SpiritFree"), kneeling)
+	return ok
+end
+-- What to say when a press of POSSESS took nothing (the server's "nopossess"; why: "spirit" when there was a weak enemy
+-- but too little spirit, which comes first): next to a mini boss that isn't kneeling yet (its stuck pose looks a little
+-- like it), that; holding a Graftvine with a graft, why the graft wasn't taken; else the usual lesson.
+function special.noPossessWords(why)
+	if why == "spirit" then return "No spirit left: shoot enemies with your gun to fill it" end
+	local root = getRoot()
+	if root then
+		for _, m in ipairs(enemyFolder:GetChildren()) do
+			local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
+			if def and def.mini and not m:FindFirstChild("Weak") and ((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + def.radius + 2 then
+				return "Not yet: bring it to its knees first"
+			end
+		end
+	end
+	if player:GetAttribute("Gun") == "graft" then
+		local words = {
+			weak = "Your graft isn't weak yet: keep shooting it",
+			gap = "Too soon after a leap: get close to your graft",
+			room = "Your graft is in another room",
+			far = "Your graft is too far away: get closer",
+			spot = "Your graft's spot is blocked: get close to it",
+		}
+		local said = words[special.graftState(root)]
+		if said then return said end
+	end
+	return "Shoot an enemy until it glows purple, then possess it up close"
+end
+function special.endMark(p)
+	local v = special.marks[p]
+	if not v then return end
+	special.marks[p] = nil
+	bulletLook.movers[v.wreath], bulletLook.strands[v.wreath] = nil, nil
+	v.wreath:Destroy()
+	v.foot:Destroy()
+end
+-- Every frame: the marks follow what they're on, and go when it's no longer grafted.
+function special.updateGrafts(now)
+	local want = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		want[p] = special.graftOf(p)
+	end
+	local g = range.graft
+	if range.on and g and g.Parent and g.PrimaryPart and not range.down[g] then want[player] = g end
+	for p, v in pairs(special.marks) do
+		if want[p] ~= v.model then special.endMark(p) end
+	end
+	local root = getRoot()
+	local color = Shared.ATTACKS.graft.color
+	for p, m in pairs(want) do
+		local v = special.marks[p]
+		if not v then
+			-- (Wide enough to show well past the enemy standing on it, from a phone's camera too.)
+			local wreath = bulletLook.build(bulletLook.styles.graft_mark, (m:GetAttribute("Radius") or Shared.RANGE.radius) + 1.6)
+			wreath.Parent = fxFolder
+			local tip = make("Attachment", { Position = Vector3.new(0, 1.2, 0) }, wreath)
+			local foot = make("Part", { Name = "VineFoot", Size = Vector3.one * 0.2, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+			local beam = make("Beam", { Attachment0 = make("Attachment", {}, foot), Attachment1 = tip, Color = ColorSequence.new(color, Color3.fromRGB(210, 150, 255)),
+				Width0 = 0.9, Width1 = 0.55, FaceCamera = true, Segments = 12, LightEmission = 0.6, LightInfluence = 0 }, foot)
+			v = { model = m, wreath = wreath, foot = foot, beam = beam }
+			special.marks[p] = v
+		end
+		local at = m:GetPivot().Position
+		v.wreath.CFrame = CFrame.new(at.X, 0.3, at.Z) * CFrame.Angles(0, (now * 0.8) % (math.pi * 2), 0)
+		local from = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+		v.beam.Enabled = from ~= nil and from:IsA("BasePart")
+		if from and from:IsA("BasePart") then v.foot.CFrame = CFrame.new(from.Position) end
+		local ready = p == player and not range.on and root ~= nil and special.canGraft(m, root) and special.canPay(m)
+		v.beam.Transparency = NumberSequence.new(ready and 0.15 + 0.15 * math.sin(now * 8) or (p == player and 0.5 or 0.75))
+		v.beam.CurveSize0, v.beam.CurveSize1 = 1.5 * math.sin(now * 2), -1.5 * math.sin(now * 2 + 1)
+	end
+end
+-- Someone possessed their graft from afar, or leapt into it: a vine whips across, a flash at each end.
+function special.leapFx(from, to)
+	if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" then return end
+	local color = Shared.ATTACKS.graft.color
+	ring(from, 3, color, 0.35)
+	burst(Vector3.new(to.X, Y, to.Z), color, 8, 0.4)
+	local a, b = Vector3.new(from.X, Y, from.Z), Vector3.new(to.X, Y, to.Z)
+	if (b - a).Magnitude > 0.5 then
+		local vine = make("Part", { Size = Vector3.new(0.3, 0.3, (b - a).Magnitude), CFrame = CFrame.lookAt((a + b) / 2, b), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+			CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.2 }, fxFolder)
+		TweenService:Create(vine, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1, Size = Vector3.new(0.05, 0.05, vine.Size.Z) }):Play()
+		task.delay(0.35, function() vine:Destroy() end)
+	end
+	playSound("wisp", 0.8)
+end
+
+-- Hummingbird (Shared.ATTACKS.hummingbird): it never reloads. The server judges grazes and the trickle and tells this
+-- screen the clip (fx "graze"); here the clip follows it, less the shots still on their way (Shared.ammoFollow). A
+-- faint ring round you shows how close a bullet must come, and flares on each graze. (On the Firing Range there are
+-- no enemy bullets: it trickles back quickly there, on this screen, see special.update.)
+special.grazeFlare, special.grazeHintAt = 0, 0
+special.trickleAt = nil :: number?
+function special.onGraze(gunId, count, heard, n)
+	local attack, clip = ammo.check()
+	if ammo.gun ~= gunId or not attack.graze or not clip or type(count) ~= "number" or type(heard) ~= "number" then return end
+	ammo.count = Shared.ammoFollow(count, heard, ammo.sent, clip)
+	if type(n) == "number" and n > 0 then
+		special.grazeFlare = os.clock()
+		playSound("ding", 2.2)
+		gunFx.word("+" .. n, true)
+	end
+end
+-- (Trying to fire it empty, or pressing reload: how it fills. Not too often.)
+function special.grazeHint()
+	if os.clock() - special.grazeHintAt < 2.5 then return end
+	special.grazeHintAt = os.clock()
+	hud.showToast("Let bullets fly close to refill!", Shared.ATTACKS.hummingbird.color, 1.8)
+end
+-- Every frame: the ring round you while you hold one (in your own body, up, in a run or on the Firing Range), and the
+-- Firing Range's quick trickle.
+function special.updateGraze(now)
+	local attack = ammo.gunAttack()
+	local g = attack.graze
+	local root = getRoot()
+	local show = g ~= nil and root ~= nil and (player:GetAttribute("InRun") or range.on) and not player:GetAttribute("Down") and (player:GetAttribute("Body") or "") == ""
+	if show and not special.grazeRing then
+		local base = make("Part", { Name = "GrazeRing", Size = Vector3.one * 0.2, Transparency = 1, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		make("CylinderHandleAdornment", { Name = "Ring", Adornee = base, Height = 0.06, CFrame = CFrame.Angles(math.rad(90), 0, 0), Color3 = attack.color, ZIndex = 0 }, base)
+		special.grazeRing = base
+	end
+	local base = special.grazeRing
+	if base then
+		local ringPart = base:FindFirstChild("Ring")
+		if ringPart and ringPart:IsA("CylinderHandleAdornment") then
+			ringPart.Visible = show
+			if show and g and root then
+				local flare = math.clamp(1 - (now - special.grazeFlare) / 0.35, 0, 1)
+				ringPart.Radius, ringPart.InnerRadius = g.radius + 0.1 * flare, g.radius - 0.12 - 0.25 * flare
+				ringPart.Transparency = 0.72 - 0.5 * flare
+				base.CFrame = CFrame.new(root.Position.X, 0.25, root.Position.Z)
+			end
+		end
+	end
+	if range.on and g then
+		local _, clip = ammo.check()
+		if clip and ammo.count < clip then
+			special.trickleAt = special.trickleAt or now + g.rangeTrickle
+			if now >= (special.trickleAt or now) then
+				ammo.count += 1
+				special.trickleAt = now + g.rangeTrickle
+			end
+		else
+			special.trickleAt = nil
+		end
+	else
+		special.trickleAt = nil
+	end
+end
+
 -- The special guns' bit of the gun line on the HUD.
 function special.hudText(gun)
 	if gun.crow then
@@ -4060,6 +4717,13 @@ function special.hudText(gun)
 			return string.format("   OPEN %.1fs  ·  %d swallowed", math.max(0, Shared.LANTERN.open - (os.clock() - special.lanternAt)), n)
 		end
 		return wait > 0 and string.format("   cooling %.1fs", wait) or "   ready: hold to open"
+	elseif gun.graze then
+		return ammo.count <= 0 and "   let bullets fly close to refill!" or "   let bullets fly close"
+	elseif gun.graft then
+		local state = special.graftState(getRoot())
+		if state == "ready" and player:GetAttribute("InRun") == true and not special.canPay(special.graftOf(player)) then return "   graft: no spirit" end
+		return state == "none" and "   graft: none" or state == "weak" and "   graft: not weak yet" or state == "ready" and "   graft READY"
+			or state == "gap" and "   graft: get close" or "   graft: weak, get closer"
 	end
 	return ""
 end
@@ -4069,6 +4733,9 @@ function special.update()
 	local now = os.clock()
 	special.updateFlocks(now)
 	special.updateGlows()
+	special.updateWhirls(now)
+	special.updateGraze(now)
+	special.updateGrafts(now)
 	-- The Crow Caller tells the server where you aim, a few times a second, while you have crows.
 	if player:GetAttribute("Crows") and now - special.aimSentAt > 0.2 then
 		special.aimSentAt = now
@@ -4128,6 +4795,11 @@ local function useWard()
 	hud.glow.ward = false -- (pressed: the ward tip's glow is done)
 	if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
 end
+-- E, Y or the POSSESS / LEAVE button. It says what the screen showed at the press, so a LEAVE that reaches the server
+-- after the body already broke doesn't become a possession (the server ignores a word that no longer fits).
+local function pressPossess()
+	PossessRemote:FireServer((player:GetAttribute("Body") or "") ~= "" and "leave" or "possess")
+end
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
@@ -4143,7 +4815,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		useWard()
 	elseif input.KeyCode == Enum.KeyCode.E then
-		PossessRemote:FireServer()
+		pressPossess()
 	-- Controller buttons (see Controllers below).
 	elseif input.KeyCode == Enum.KeyCode.ButtonR2 then
 		shooting = true
@@ -4152,7 +4824,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.ButtonL1 then
 		useWard()
 	elseif input.KeyCode == Enum.KeyCode.ButtonY then
-		PossessRemote:FireServer()
+		pressPossess()
 	end
 end)
 UserInputService.InputEnded:Connect(function(input)
@@ -4219,9 +4891,7 @@ touch.roll.Activated:Connect(startRoll)
 touch.reload.Activated:Connect(function()
 	ammo.reload()
 end)
-touch.possess.Activated:Connect(function()
-	PossessRemote:FireServer()
-end)
+touch.possess.Activated:Connect(pressPossess)
 touch.blank.Activated:Connect(useWard)
 
 local function isStickInput(input)
@@ -4413,6 +5083,114 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		cards.pick(cards.choice)
 	end
 end)
+
+-- Things to read ----------------------------------------------------------------------------------------------
+-- A small card with the words of something you stopped to read (Shared.LORE: the server sends its id and page, on
+-- your screen only). It never pauses anything or takes the controls: keep walking and it closes once you're 8 studs
+-- from where you read it. It also closes by itself after a while (but never while you stand still to read it), if a
+-- fight starts, if you're hurt or down, or when the run ends; and by its X (click or tap), Esc, or B on a controller.
+-- A card with more pages says so on a line of its own. Kept small and high on the screen (its top 12% down, above
+-- the prompt over you), clear of the hearts and of a phone's buttons, three lines at most, and scaled down to fit a
+-- landscape phone. While it's up, toasts show just above it.
+hud.read = { token = 0, open = false }
+hud.read.frame = make("Frame", { Name = "ReadCard", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.12, 0), Size = UDim2.new(0.62, 0, 0, 112),
+	BackgroundColor3 = PANEL, BackgroundTransparency = 0.08, Visible = false, ZIndex = 8 }, gui)
+make("UISizeConstraint", { MaxSize = Vector2.new(540, 130) }, hud.read.frame)
+round(hud.read.frame, 12)
+make("UIStroke", { Color = GOLD, Thickness = 2, Transparency = 0.45 }, hud.read.frame)
+hud.read.scale = make("UIScale", {}, hud.read.frame)
+hud.read.title = text(hud.read.frame, { Position = UDim2.new(0, 14, 0, 8), Size = UDim2.new(1, -86, 0, 22), Text = "", Font = Enum.Font.GothamBlack, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = GOLD, ZIndex = 9 })
+hud.read.body = text(hud.read.frame, { Position = UDim2.new(0, 14, 0, 36), Size = UDim2.new(1, -28, 0, 68), Text = "", Font = Enum.Font.Gotham, TextWrapped = true,
+	TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(240, 234, 222), ZIndex = 9 })
+hud.read.limit = hud.read.body:FindFirstChildOfClass("UITextSizeConstraint") or make("UITextSizeConstraint", {}, hud.read.body) -- (a phone's comes with it)
+hud.read.limit.MinTextSize, hud.read.limit.MaxTextSize = 12, 18
+hud.read.more = text(hud.read.frame, { Position = UDim2.new(0, 14, 0, 106), Size = UDim2.new(1, -28, 0, 16), Text = "Read again for the next page", Font = Enum.Font.GothamBold,
+	TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 180, 205), Visible = false, ZIndex = 9 })
+-- (Its label in plain letters: the font has no cross. On a phone a square big enough to tap, 44 or more pixels tall
+-- once scaled, with the words kept clear of it.)
+hud.read.close = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), Size = UDim2.new(0, 66, 0, 26), BackgroundColor3 = DARK, BackgroundTransparency = 0.3,
+	Text = "X", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = WHITE, ZIndex = 10 }, hud.read.frame)
+round(hud.read.close, 8)
+
+-- Where the card goes, for one with the page line or not: 12% down; across, as wide as before (62% of the screen, up
+-- to 540, before scaling), moved right to clear the hearts, and on a phone narrowed to stay left of its buttons.
+function hud.readPlace(paged)
+	local view = camera.ViewportSize
+	local s = math.min(1, view.Y / 430)
+	local layout = hud.heartRow:FindFirstChildOfClass("UIListLayout")
+	local left = hud.heartRow.AbsolutePosition.X + (layout and layout.AbsoluteContentSize.X or 0) + 10
+	local right = touch.active and touch.blank.AbsolutePosition.X - 10 or view.X - 16
+	local width = math.max(200, math.min(math.min(540, view.X * 0.62) * s, right - left))
+	local x = math.clamp(view.X / 2, left + width / 2, math.max(left + width / 2, right - width / 2))
+	hud.read.scale.Scale = s
+	hud.read.frame.Size = UDim2.fromOffset(width / s, paged and 128 or 112)
+	hud.read.frame.Position = UDim2.new(0, x, 0.12, 0)
+	local phone = touch.active
+	hud.read.close.Size = phone and UDim2.fromOffset(56, 52) or UDim2.fromOffset(66, 26)
+	hud.read.close.TextSize = phone and 22 or 14
+	hud.read.body.Size = UDim2.new(1, phone and -84 or -28, 0, 68)
+	hud.read.more.Visible = paged
+end
+function hud.readClose()
+	hud.read.token += 1
+	hud.read.open = false
+	hud.read.frame.Visible = false
+	hud.toast.Position = UDim2.new(0.5, 0, 0.17, 0)
+end
+function hud.readCard(id, n)
+	local piece = Shared.LORE_BY_ID[id]
+	local title, words = Shared.loreText(piece, n)
+	if not title or player:GetAttribute("InRun") ~= true then return end
+	hud.read.token += 1
+	local token = hud.read.token
+	hud.read.open = true
+	hud.read.title.Text = title
+	hud.read.body.Text = words
+	hud.read.close.Text = touch.active and "X" or pad.active and "B  X" or "Esc  X"
+	hud.readPlace(piece.pages ~= nil and #piece.pages > 1)
+	hud.toast.Position = UDim2.new(0.5, 0, 0.12, -20) -- (just above the card, while it's up)
+	hud.read.frame.Visible = true
+	playSound("pickup", 1.6)
+	local root = getRoot()
+	local from = root and root.Position
+	local last = from
+	local closeAt = os.clock() + hud.readTime(6, words)
+	task.spawn(function()
+		while token == hud.read.token do
+			local dt = task.wait(0.1)
+			if token ~= hud.read.token then return end
+			local r = getRoot()
+			-- (Standing still to read: its time doesn't run.)
+			if r and last and ((r.Position - last) * flat).Magnitude < 0.05 then closeAt += dt end
+			last = r and r.Position
+			if os.clock() > closeAt or player:GetAttribute("InRun") ~= true or player:GetAttribute("Down") or player:GetAttribute("Flawless") ~= nil
+				or not r or not from or ((r.Position - from) * flat).Magnitude > 8 then
+				hud.readClose()
+			end
+		end
+	end)
+end
+hud.read.close.Activated:Connect(hud.readClose)
+UserInputService.InputBegan:Connect(function(input)
+	if hud.read.open and (input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB) then hud.readClose() end
+end)
+
+-- The Heartwood beaten: its canopy bursts into blossom and the souls it held rise out of it, on every screen.
+function hud.gardenFreed()
+	local crown = Shared.floorRoom(5, "crypt")
+	if not crown then return end
+	local at = Vector3.new(crown.x, 8, crown.z - 14)
+	ring(at, 22, Color3.fromRGB(255, 205, 225), 1.2)
+	for k = 0, perf.n(24, 0.5, 0.25) - 1 do
+		task.delay(k * 0.08, function()
+			burst(at + Vector3.new(math.random(-10, 10), math.random(0, 4), math.random(-8, 8)), k % 2 == 0 and Color3.fromRGB(255, 205, 225) or WHITE, 3, 0.5)
+			local soul = make("Part", { Shape = Enum.PartType.Ball, Size = Vector3.one * 0.9, CFrame = CFrame.new(at + Vector3.new(math.random(-9, 9), 0, math.random(-7, 7))), Material = Enum.Material.Neon,
+				Color = Color3.fromRGB(205, 150, 255), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+			TweenService:Create(soul, TweenInfo.new(2.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = soul.CFrame + Vector3.new(0, 40, 0), Transparency = 1 }):Play()
+			task.delay(2.5, function() soul:Destroy() end)
+		end)
+	end
+end
 
 -- Dev mode ------------------------------------------------------------------------------------------
 -- Only for the game's owner (and Studio tests; the server sets the Dev attribute): a DEV button that opens a
@@ -4894,7 +5672,8 @@ function music.want()
 	if not music.on then return nil end
 	if not lob.involved() then return Shared.MUSIC.lobby end
 	local floor = gameState:GetAttribute("Floor") or 1
-	if (gameState:GetAttribute("BossName") or "") ~= "" then
+	-- (Not a mini boss's fight: the floor's own boss track would give it away.)
+	if (gameState:GetAttribute("BossName") or "") ~= "" and not gameState:GetAttribute("BossMini") then
 		return Shared.MUSIC.bosses[Shared.FLOORS[floor].boss or "keeper"] or Shared.MUSIC.floors[floor]
 	end
 	return Shared.MUSIC.floors[floor]
@@ -5144,6 +5923,7 @@ end
 -- The style picker: plain shots, then every shot style (Shared.TRAILS).
 function range.refresh()
 	local held = player:GetAttribute("Gun")
+	if range.note then range.note.Text = range.NOTES[held or ""] or "" end -- (what a garden gun does differently in a run)
 	for id, b in pairs(range.gunButtons) do
 		b:FindFirstChildOfClass("UIStroke").Thickness = id == held and 2 or 0
 		b.BackgroundColor3 = id == held and Color3.fromRGB(80, 64, 40) or Color3.fromRGB(48, 40, 64)
@@ -5248,6 +6028,7 @@ function range.update(root, inRun, watching)
 		if not inRun then player:SetAttribute("RadLevel", nil) end -- (the range's own beat count)
 		if range.picked and not inRun then remotes:WaitForChild("Style"):FireServer("range", nil) end
 		range.picked = nil
+		range.graft = nil -- (a Graftvine's mark stays on the range)
 		for m in pairs(range.down) do range.stand(m) end
 		table.clear(range.hp)
 	end
@@ -5294,12 +6075,15 @@ function range.hit(m, b)
 	if b.returning and b.recall then damage *= b.recall.mult end -- (a recalled Revenant Blade, as the server does)
 	range.pop(m, damage, attack ~= nil and damage > attack.damage + 0.001)
 	range.tally(damage, attack)
+	if attack and attack.swap then range.swap(m) end -- (a Changeling: you jump beside the dummy)
+	if attack and attack.graft then range.graft = m end -- (a Graftvine: the dummy wears your graft's mark)
 	local hp = (range.hp[m] or Shared.RANGE.hp) - damage
 	range.hp[m] = hp
-	flashModel(m, WHITE, 0.07)
-	playSound("ehit")
+	hitFlash(m)
+	hitSound("ehit")
 	if hp > 0 then return end
 	range.down[m], range.hp[m] = true, nil
+	if range.graft == m then range.graft = nil end
 	local pos = m.PrimaryPart.Position
 	burst(Vector3.new(pos.X, Y, pos.Z), Color3.fromRGB(214, 184, 112), 10, 0.5)
 	playSound("edie")
@@ -5318,6 +6102,53 @@ function range.stand(m)
 	end
 	if range.on and m.PrimaryPart then ring(m.PrimaryPart.Position, 3.5, Color3.fromRGB(214, 184, 112), 0.35) end
 end
+-- The garden's guns on the Firing Range, where their tricks can't work as in a run (dummies can't be moved, and there
+-- are no enemy bullets), so each does what it can here, and a line under the bar says what differs (range.NOTES).
+-- Whirligig: your seed's whirl shows and cuts the dummies in it (at most whirl.max of yours, as in a run).
+function range.plant(pos)
+	local w = Shared.ATTACKS.whirligig.whirl
+	range.whirlN += 1
+	local id = "range" .. range.whirlN
+	table.insert(range.whirls, id)
+	while #range.whirls > w.max do special.endWhirl(table.remove(range.whirls, 1)) end
+	local mult = (player:GetAttribute("DmgMult") or 1) * (player:GetAttribute("GunMult") or 1)
+	special.drawWhirl(id, pos, w.radius, w.life, { next = os.clock() + w.tick, every = w.tick, damage = w.damage * mult })
+end
+function range.whirlCut(pos, radius, damage)
+	local folder = workspace:FindFirstChild("Range")
+	local dummies = folder and folder:FindFirstChild("Dummies")
+	for _, m in ipairs(dummies and dummies:GetChildren() or {}) do
+		local body = m.PrimaryPart
+		if body and not range.down[m] and ((body.Position - pos) * flat).Magnitude < radius + (m:GetAttribute("Radius") or Shared.RANGE.radius) * 0.5 then
+			range.hit(m, { owner = player, kind = "whirligig", damage = damage })
+		end
+	end
+end
+-- Changeling: a hit puts you beside the dummy, on your side of it (as often as a swap could happen in a run).
+function range.swap(m)
+	local S = Shared.ATTACKS.changeling.swap
+	local root = getRoot()
+	local now = os.clock()
+	if not root or not m.PrimaryPart or now < range.swapReady then return end
+	range.swapReady = now + S.cooldown
+	local at = m.PrimaryPart.Position
+	local away = (root.Position - at) * flat
+	away = away.Magnitude > 0.1 and away.Unit or Vector3.new(-1, 0, 0)
+	local r = Shared.RANGE
+	local spot = at + away * ((m:GetAttribute("Radius") or r.radius) + 2.5)
+	spot = Vector3.new(math.clamp(spot.X, r.x1 + 2, r.x2 - 2), root.Position.Y, math.clamp(spot.Z, r.z1 + 2, r.z2 - 2))
+	local from = root.Position
+	root.CFrame = CFrame.new(spot) * root.CFrame.Rotation
+	special.swapFx(from, spot, player.UserId, 0, nil)
+end
+range.NOTES = {
+	whirligig = "In a run the whirl drags enemies together. Dummies stay put.",
+	changeling = "In a run you swap places with the enemy you hit.",
+	hummingbird = "In a run it refills from near misses (and slowly by itself).",
+	graft = "In a run you can possess what you graft early, from afar.",
+}
+range.note = text(range.bar, { Position = UDim2.new(0, 12, 1, 4), Size = UDim2.new(1, -24, 0, 18), Text = "", Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(230, 220, 245),
+	TextStrokeTransparency = 0.3, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31 })
 
 -- VIPs get a gold tag in chat.
 game:GetService("TextChatService").OnIncomingMessage = function(message)
@@ -5572,7 +6403,7 @@ end)
 -- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
 -- (fight: fight rooms started this run; lesson: the one a tip was last taught in, so it's one lesson a room. The rest
 -- are for the roll and ward tips and the lobby's guide, below.)
-local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, arrived = true, atForge = false }
+local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, spirited = false, shielded = false, arrived = true, atForge = false }
 -- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
 tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
 tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
@@ -5600,10 +6431,10 @@ function tip.update(root)
 		local def = Shared.ENEMIES[body]
 		task.delay(1.7, function()
 			if not tip.inRun() then return end
-			hud.showToast("You have the " .. def.name .. "'s attack now! Its body wears out over time.", PURPLE, 3.2, tip.inRun)
+			hud.showToast("You have the " .. Shared.bareName(def.name) .. "'s attack now! Its body wears out over time.", PURPLE, 3.2, tip.inRun)
 			task.delay(3.4, function()
 				if not tip.inRun() then return end
-				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it blasts away nearby bullets", PURPLE, 3.6, tip.inRun)
+				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it hits enemies close by", PURPLE, 3.6, tip.inRun)
 			end)
 		end)
 		return
@@ -5613,11 +6444,14 @@ function tip.update(root)
 		tip.arrow.Visible = false
 		return
 	end
-	local best, bestD
+	-- (The nearest, but one a press would take first: a Graftvine graft in its longer reach, as the server picks.)
+	local best, bestKey, reach
 	for _, m in ipairs(enemyFolder:GetChildren()) do
 		if m:FindFirstChild("Weak") and m:FindFirstChild("Core") then
 			local d = ((m:GetPivot().Position - root.Position) * flat).Magnitude
-			if not bestD or d < bestD then best, bestD = m, d end
+			local ok = d < Shared.possessRange(player) + 1.5 or special.canGraft(m, root)
+			local key = ok and d or d + 1000 -- (any in reach before any out of it)
+			if not bestKey or key < bestKey then best, bestKey, reach = m, key, ok end
 		end
 	end
 	if tip.stage == "intro" and not best and #enemyFolder:GetChildren() > 0 then
@@ -5626,7 +6460,6 @@ function tip.update(root)
 		hud.showToast("Tip: shoot an enemy until it glows purple, then you can take over its body!", PURPLE, 4, tip.inRun)
 	end
 	if best then
-		local reach = bestD < Shared.possessRange(player) + 1.5
 		-- Sits above the enemy's own "possess" tag and bobs up and down.
 		local spot, onScreen = camera:WorldToViewportPoint(best.Core.Position + Vector3.new(0, (best:GetAttribute("Radius") or 2) + 8.6, 0))
 		tip.arrow.Visible = onScreen
@@ -5687,11 +6520,121 @@ function tip.ward(boss)
 	tip.show("ward", touch.active and ("Tap WARD: all enemy bullets vanish!" .. left)
 		or ("Press " .. pad.key("LB", "Q") .. " to ward: all enemy bullets vanish!" .. left))
 end
-FxRemote.OnClientEvent:Connect(function(kind, a)
+-- Your first Graftvine leap (out of a body straight into your graft): what just happened, once for good. (Not
+-- shown after the fight, nor kept as seen then; it has no button to glow.)
+function tip.leap()
+	if tip.leapt or tip.seen("leap") then return end
+	tip.leapt = true
+	hud.showToast("Vine leap! Leaving a body on purpose jumps you into your graft", Shared.ATTACKS.graft.color, 4, function()
+		if not tip.fighting() then
+			tip.leapt = false
+			return false
+		end
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("leap") end
+		return true
+	end)
+end
+-- Your first possession paid for with spirit (not a free one, nor the kneeling mini boss): what it cost and how to fill
+-- it, once for good, read safely inside the body. (Not kept as seen if its turn comes once you're down or out of the run.)
+function tip.spirit()
+	if tip.spirited or tip.seen("spirit") then return end
+	tip.spirited = true
+	hud.showToast("Taking a body costs " .. Shared.SPIRIT.cost .. " spirit ◆. Shoot enemies with your gun to fill it.", PURPLE, 4, function()
+		if not tip.inRun() then
+			tip.spirited = false
+			return false
+		end
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("spirit") end
+		return true
+	end)
+end
+-- The first time one of your own shots is stopped by a shield (not stone), in a run: what to do about it, once for
+-- good. (Not kept as seen if its turn comes once you're down or out of the run.)
+function tip.shield()
+	if tip.shielded or player:GetAttribute("InRun") ~= true or tip.seen("shield") then return end
+	tip.shielded = true
+	hud.showToast("Shields stop shots from the front. Shoot it from the side or back!", Color3.fromRGB(150, 210, 255), 4, function()
+		if not tip.inRun() then
+			tip.shielded = false
+			return false
+		end
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("shield") end
+		return true
+	end)
+end
+
+-- Every frame, the pip row (hud.spirit): yours only, in a run. A pip fills: it pops, with the soul sound pitched up. A
+-- pip is spent (Spirit drops by a pip, which in a run only a possession does): that one flashes white and empties, and
+-- if a body was taken with it, the spirit tip. held: hidden while a new player's free possessions last, and after them
+-- until the first one paid for (or turned down for want of spirit), when it pops into view. Calmer effects: a smaller
+-- shake and a fainter flash.
+function hud.spiritUpdate(inRun)
+	local s = hud.spirit
+	if not inRun then
+		s.last, s.held = nil, false
+		s.frame.Visible = false
+		return
+	end
+	local now = os.clock()
+	local pips = Shared.spiritClamp(player:GetAttribute("Spirit"))
+	local body = player:GetAttribute("Body") or ""
+	if (player:GetAttribute("SpiritFree") or 0) > 0 then s.held = true end
+	local last = s.last
+	if last == nil then
+		last, s.since, s.lastBody = pips, now, body -- (a run's first moment: its starting pip isn't a fill)
+	end
+	local whole, was = math.floor(pips + Shared.SPIRIT.near), math.floor(last + Shared.SPIRIT.near) -- (as Shared.spiritPip counts full)
+	local spent = pips <= last - Shared.SPIRIT.cost + 0.02
+	if spent then
+		s.dropAt = now
+		local p = s.pips[math.clamp(was, 1, #s.pips)]
+		p.flash.TextTransparency = prefs.calm and 0.5 or 0
+		TweenService:Create(p.flash, TweenInfo.new(prefs.calm and 0.25 or 0.4), { TextTransparency = 1 }):Play()
+	elseif whole > was and now - s.since > 0.5 and not s.held then
+		for k = was + 1, math.min(whole, #s.pips) do
+			s.pips[k].scale.Scale = 1
+			TweenService:Create(s.pips[k].scale, TweenInfo.new(0.075, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { Scale = 1.3 }):Play()
+		end
+		playSound("soul", 3)
+	end
+	s.last = pips
+	-- (Paid for: spent with a body on, or a body taken just after. A Graftvine leap goes from one body to the next at once.)
+	local entered = body ~= "" and s.lastBody == ""
+	s.lastBody = body
+	if (spent and body ~= "") or (entered and now - s.dropAt < 0.5) then
+		s.dropAt = -10
+		if s.held then
+			s.held = false
+			for _, p in ipairs(s.pips) do
+				p.scale.Scale = 1
+				TweenService:Create(p.scale, TweenInfo.new(0.075, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { Scale = 1.3 }):Play()
+			end
+		end
+		tip.spirit()
+	end
+	s.frame.Visible = not s.held
+	local shaking = now < s.shakeUntil
+	-- (On a phone, 40 px left: on a 667 by 375 screen the plate then ends 12 px short of the aim ring's label and 20 px
+	-- short of the ring itself, and sits 42 px above the phone's body panel.)
+	s.frame.Position = UDim2.new(0.5, (touch.active and -40 or 0) + (shaking and math.sin(now * 70) * (prefs.calm and 1.5 or 4) or 0), 1, -124)
+	for k, p in ipairs(s.pips) do
+		local full = Shared.spiritPip(pips, k)
+		p.clip.Size = UDim2.new(1, 0, full, 0)
+		p.fill.TextColor3 = shaking and RED or full >= 1 and PURPLE or Color3.fromRGB(150, 95, 210)
+		p.back.TextColor3 = shaking and Color3.fromRGB(90, 20, 35) or Color3.fromRGB(40, 30, 55)
+		p.edge.Color = shaking and RED or Color3.fromRGB(235, 225, 255)
+	end
+end
+FxRemote.OnClientEvent:Connect(function(kind, a, _b, c, d)
 	if kind == "runstart" then
 		tip.fight, tip.lesson, tip.rolled, tip.warded = 0, 0, false, false
 	elseif player:GetAttribute("InRun") ~= true then
 		return -- (not when watching someone else's run)
+	elseif kind == "graftleap" and c == player.UserId and d == "leap" then
+		tip.leap()
 	elseif kind == "doors" and a == true then
 		-- A fight starts (the boss's too).
 		tip.fight += 1
@@ -6000,15 +6943,27 @@ lob.model = workspace:WaitForChild("Lobby")
 lob.hintRun = hud.hint.Text
 player.CameraMinZoomDistance = 6
 player.CameraMaxZoomDistance = 30
--- Moonlit graveyard vs the dungeon: the lighting changes with where the camera is (on this screen only).
-lob.dungeonLight = { Ambient = game.Lighting.Ambient, OutdoorAmbient = game.Lighting.OutdoorAmbient, FogColor = game.Lighting.FogColor, FogStart = game.Lighting.FogStart, FogEnd = game.Lighting.FogEnd }
+-- Moonlit graveyard vs the dungeon vs the daylit garden at the top (a floor with daylight in Shared.FLOORS): the
+-- lighting changes with where the camera is (on this screen only). The lobby and the garden each change some of the
+-- dungeon's settings; the rest stay the dungeon's.
+lob.dungeonLight = {}
+for _, k in ipairs({ "Ambient", "OutdoorAmbient", "FogColor", "FogStart", "FogEnd", "ClockTime", "Brightness" }) do lob.dungeonLight[k] = game.Lighting[k] end
 -- (The fog starts close enough to hide where the world ends, and is a misty blue, so the dead forest and hills
 -- stand out against it as dark shapes.)
 lob.lobbyLight = { Ambient = Color3.fromRGB(130, 140, 190), OutdoorAmbient = Color3.fromRGB(130, 140, 190), FogColor = Color3.fromRGB(46, 52, 84), FogStart = 90, FogEnd = 420 }
-function lob.setLighting(inLobby)
-	if inLobby == lob.lit then return end
-	lob.lit = inLobby
-	for k, v in pairs(inLobby and lob.lobbyLight or lob.dungeonLight) do game.Lighting[k] = v end
+-- (Early morning: a low warm sun that throws long shadows off the hedges, bright pale ambient, and a soft golden haze
+-- far off.)
+lob.gardenLight = { Ambient = Color3.fromRGB(150, 150, 142), OutdoorAmbient = Color3.fromRGB(175, 172, 160), FogColor = Color3.fromRGB(235, 222, 200), FogStart = 140, FogEnd = 600, ClockTime = 7.4, Brightness = 2.2 }
+function lob.setLighting(pos)
+	local mode = Shared.inLobby(pos) and "lobby" or Shared.FLOORS[Shared.floorAt(pos)].daylight and "garden" or "dungeon"
+	if mode == lob.lit then return end
+	lob.lit = mode
+	local over = mode == "lobby" and lob.lobbyLight or mode == "garden" and lob.gardenLight or {}
+	for k, v in pairs(lob.dungeonLight) do
+		local want = over[k]
+		if want == nil then want = v end
+		game.Lighting[k] = want
+	end
 end
 
 -- Watching: follow someone who's down in the dungeon.
@@ -6504,7 +7459,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if humanoid then humanoid.AutoRotate = true end
 		shooting = false
 		camFocus = nil
-		if root then lob.setLighting(Shared.inLobby(root.Position)) end
+		if root then lob.setLighting(root.Position) end
 	elseif camera.CameraType ~= Enum.CameraType.Scriptable then
 		-- In a run (or watching one) the camera looks straight down from above, leaning toward where you aim.
 		camera.CameraType = Enum.CameraType.Scriptable
@@ -6519,7 +7474,7 @@ RunService.RenderStepped:Connect(function(dt)
 		camFocus = camFocus and camFocus:Lerp(target, math.min(1, dt * 8)) or target
 		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * (prefs.calm and 0.4 or 1.2) * prefs.shake / 2 or Vector3.zero
 		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
-		lob.setLighting(Shared.inLobby(camFocus))
+		lob.setLighting(camFocus)
 
 		-- A dodge at full tilt into a table can fling you into the air: if you're rising with nothing under your feet, you
 		-- stop rising. (Going up the stairs there's a ramp under you, so that's left alone.)
@@ -6598,7 +7553,11 @@ RunService.RenderStepped:Connect(function(dt)
 		if r then
 			local cf = m:GetPivot()
 			local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
-			table.insert(targets, { model = m, pos = cf.Position, look = cf.LookVector, radius = r, shield = def and def.shield and not m:FindFirstChild("Weak") })
+			-- (Guarded, which the server sets on every shielded enemy, says whether its front shield is up right now;
+			-- an older server set it only on the Hedgewarden. Stone: a Gargoyle or Mourner everything bounces off.)
+			local guarded = m:GetAttribute("Guarded")
+			table.insert(targets, { model = m, pos = cf.Position, look = cf.LookVector, radius = r, stone = m:GetAttribute("Stone") == true,
+				shield = def and def.shield and (guarded == true or (guarded == nil and not m:FindFirstChild("Weak") and not m:GetAttribute("GuardDown"))) })
 		end
 	end
 	if range.on then range.addTargets(targets) end
@@ -6674,10 +7633,14 @@ RunService.RenderStepped:Connect(function(dt)
 					if math.abs(t.pos.X - to.X) < reach + stepLen and math.abs(t.pos.Z - to.Z) < reach + stepLen
 						and segDist(t.pos, from, to) < reach then
 						-- Piercing shots go through, except into a Shield Knight's shield. (A piercing shot bursts on
-						-- each one it goes through, once.)
-						local shielded = t.shield and stepLen > 0.001 and step.Unit:Dot(t.look) < -0.35
+						-- each one it goes through, once.) A raised shield hit from the front, or stone, shows the small
+						-- blocked look, not the gun's hit. (Judged by the shot's heading as the server does, b.vx, b.vz.)
+						local shielded = t.shield and Shared.hitsShield(b.vx, b.vz, t.look.X, t.look.Z)
+						local blocked = shielded or t.stone
+						-- (One that got through leans the enemy's picture the way the shot went: leanFrom.)
 						if not b.pierce or shielded then
-							bulletLook.impact(b, to)
+							if blocked then bulletLook.blocked(b, to, shielded and t.look * flat or nil) else bulletLook.impact(b, to) leanFrom(t.model, step, b.owner == player) end
+							if shielded and b.owner == player and not b.enemy then tip.shield() end -- (your first shot a shield stops)
 							if t.dummy then range.hit(t.dummy, b) end
 							removeBullet(b)
 							break
@@ -6685,7 +7648,7 @@ RunService.RenderStepped:Connect(function(dt)
 						b.struck = b.struck or {}
 						if not b.struck[t.model] then
 							b.struck[t.model] = true
-							bulletLook.impact(b, to)
+							if blocked then bulletLook.blocked(b, to, nil) else bulletLook.impact(b, to) leanFrom(t.model, step, b.owner == player) end
 							if t.dummy then range.hit(t.dummy, b) end
 						end
 					end
@@ -6706,6 +7669,9 @@ RunService.RenderStepped:Connect(function(dt)
 					or b.style and bulletLook.place(b, x, z, now) or CFrame.new(x, Y, z))
 				b.lx, b.lz = x, z
 			end
+		end
+		if b.dead and b.kind == "whirligig" and b.owner == player and range.on and b.lx then
+			range.plant(Vector3.new(b.lx, Y, b.lz)) -- (your Whirligig seed on the Firing Range becomes a whirl where it stopped)
 		end
 		if b.dead then
 			-- (Swap in the last bullet instead of shifting the whole list down.)
@@ -6742,8 +7708,9 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.heartRow.Visible = inRun
 	local noHits = player:GetAttribute("Flawless") == true
 	hud.flawless.Visible = inRun and (noHits or os.clock() < hud.noHitLost)
-	-- (A boss beaten without a hit pays souls, not a heart: the boss bar shows while BossName is set.)
-	local bossFight = (gameState:GetAttribute("BossName") or "") ~= ""
+	-- (A boss beaten without a hit pays souls, not a heart: the boss bar shows while BossName is set. A mini boss's room
+	-- is a fight room, so it's a heart there.)
+	local bossFight = (gameState:GetAttribute("BossName") or "") ~= "" and not gameState:GetAttribute("BossMini")
 	hud.flawless.Text = noHits and (bossFight and "◆ No hits = bonus souls" or "◆ No hits = +1 max heart") or "◇ No-hit bonus lost"
 	hud.flawless.TextColor3 = noHits and GOLD or Color3.fromRGB(150, 145, 160)
 	hud.cardList.Visible = inRun
@@ -6758,6 +7725,8 @@ RunService.RenderStepped:Connect(function(dt)
 				count[id] = (count[id] or 0) + 1
 			end
 		end
+		-- (Triple Barrel is Double Barrel's next step: held together, they're one line, "≡ Triple Barrel".)
+		if count.triple and table.find(order, "double") then table.remove(order, table.find(order, "double")) end
 		local names = {}
 		for i, id in ipairs(order) do
 			if i > 8 then
@@ -6797,20 +7766,28 @@ RunService.RenderStepped:Connect(function(dt)
 	-- Phone buttons: POSSESS lights up when a weakened enemy is in reach (and becomes LEAVE inside a body).
 	touch.possess.Visible = inRun
 	touch.blank.Visible = inRun
-	touch.reload.Visible = inRun and clip ~= nil and (player:GetAttribute("Body") or "") == ""
-	-- The "[E] possess" tag over a weakened enemy names the button for phones and controllers.
+	touch.reload.Visible = inRun and clip ~= nil and (player:GetAttribute("Body") or "") == "" and not ammo.gunAttack().graze -- (a Hummingbird never reloads)
+	-- The "[E] possess" tag over a weakened enemy names the button for phones and controllers. In grey, "no spirit", over
+	-- one you can't pay for (special.canPay; not while watching someone else's run, where your spirit isn't theirs).
 	local tagText = touch.active and "POSSESS!" or ("[" .. pad.key("Y", "E") .. "] possess")
 	for _, m in ipairs(enemyFolder:GetChildren()) do
 		local tag = m:FindFirstChild("Weak") and m:FindFirstChild("Core") and m.Core:FindFirstChild("Tag")
 		local label = tag and tag:FindFirstChildOfClass("TextLabel")
-		if label and label.Text ~= tagText then label.Text = tagText end
+		local can = not inRun or special.canPay(m)
+		local words = can and tagText or "no spirit"
+		if label and label.Text ~= words then
+			label.Text = words
+			label.TextColor3 = can and Color3.fromRGB(210, 150, 255) or Color3.fromRGB(150, 145, 160)
+		end
 	end
+	hud.spiritUpdate(inRun and not lob.watch.on)
 	if touch.active and root then
 		local inside = (player:GetAttribute("Body") or "") ~= ""
 		local near = false
 		for _, m in ipairs(enemyFolder:GetChildren()) do
 			if m:FindFirstChild("Weak") then
-				if not inside and ((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2) then
+				-- (Or farther, for your Graftvine graft. Not one you can't pay for: the button stays dim.)
+				if not inside and (((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2) or special.canGraft(m, root)) and special.canPay(m) then
 					near = true
 				end
 			end
@@ -6860,7 +7837,7 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.body.Visible = body ~= ""
 	if body ~= "" then
 		local def = Shared.ENEMIES[body]
-		hud.bodyName.Text = "INSIDE A " .. string.upper(def.name) .. "  ·  " .. Shared.ATTACKS[def.attack].name
+		hud.bodyName.Text = "INSIDE " .. string.upper(Shared.aName(def.name)) .. "  ·  " .. Shared.ATTACKS[def.attack].name
 		hud.bodyFill.Size = UDim2.new(math.clamp((player:GetAttribute("BodyHP") or 0) / (player:GetAttribute("BodyMax") or 1), 0, 1), 0, 1, 0)
 	end
 
@@ -6870,6 +7847,9 @@ RunService.RenderStepped:Connect(function(dt)
 		hud.bossName.Text = bossName
 		hud.bossFill.Size = UDim2.new(math.clamp((gameState:GetAttribute("BossHP") or 0) / (gameState:GetAttribute("BossMax") or 1), 0, 1), 0, 1, 0)
 	end
+	local notchAt = gameState:GetAttribute("BossWeakAt")
+	hud.bossNotch.Visible = bossName ~= "" and gameState:GetAttribute("BossMini") == true and type(notchAt) == "number"
+	if hud.bossNotch.Visible then hud.bossNotch.Position = UDim2.new(notchAt, 0, 0.5, 0) end
 
 	-- Hearts bob gently; the Armory's gun spins, and so do guns dropped from a full belt.
 	local loot = workspace:FindFirstChild("Loot")

@@ -50,6 +50,52 @@ local function floorClock(model, c, r, cracked)
 	hub.Shape = Enum.PartType.Cylinder
 	return hour, minute
 end
+-- The garden's secret (see Shared.SECRETS' look "beds"): a flowerbed set in the floor at c, wilted until someone
+-- stands in it, then in bloom. The Blender bed (ServerStorage.GardenKit's Prop_FlowerbedWilted and
+-- Prop_FlowerbedBloom, the same bed in its two states) if it's there; plain parts if not. Each is a Model "Bed<k>".
+local HEDGE, BRAMBLE, BUD = Color3.fromRGB(84, 132, 72), Color3.fromRGB(92, 54, 46), Color3.fromRGB(120, 40, 60)
+local BED_SIZE = { FlowerbedWilted = Vector3.new(5.02, 0.72, 5.14), FlowerbedBloom = Vector3.new(5.02, 1, 5.14) }
+local function gardenKit(name)
+	local kit = game:GetService("ServerStorage"):FindFirstChild("GardenKit")
+	local src = kit and (kit:FindFirstChild("Prop_" .. name, true) or kit:FindFirstChild(name, true))
+	return src and src:IsA("BasePart") and src or nil
+end
+local function flowerbed(model, k, c, bloom)
+	local bed = model:FindFirstChild("Bed" .. k) or Instance.new("Model")
+	bed.Name = "Bed" .. k
+	bed:ClearAllChildren()
+	bed:SetAttribute("At", c)
+	local name = bloom and "FlowerbedBloom" or "FlowerbedWilted"
+	local src = gardenKit(name)
+	if src then
+		local p = src:Clone()
+		p.Size = BED_SIZE[name]
+		p.CFrame = CFrame.new(c + Vector3.new(0, p.Size.Y / 2, 0))
+		p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
+		p.Parent = bed
+	else
+		tower.part(bed, "Kerb", Vector3.new(5, 0.4, 5), CFrame.new(c + Vector3.new(0, 0.2, 0)), Color3.fromRGB(220, 214, 198), Enum.Material.Limestone)
+		tower.part(bed, "Soil", Vector3.new(4.2, 0.45, 4.2), CFrame.new(c + Vector3.new(0, 0.24, 0)), bloom and Color3.fromRGB(96, 74, 54) or Color3.fromRGB(128, 110, 92), Enum.Material.Ground)
+		local rng = Random.new(k * 31)
+		for _ = 1, bloom and 9 or 6 do
+			local p = c + Vector3.new(rng:NextNumber(-1.6, 1.6), 0, rng:NextNumber(-1.6, 1.6))
+			if bloom then
+				tower.part(bed, "Leaves", Vector3.new(1, 0.5, 1), CFrame.new(p + Vector3.new(0, 0.6, 0)), Color3.fromRGB(116, 160, 90), Enum.Material.Grass).Shape = Enum.PartType.Ball
+				local flower = tower.part(bed, "Bloom", Vector3.one * rng:NextNumber(0.6, 0.9), CFrame.new(p + Vector3.new(0, 1, 0)), rng:NextNumber() < 0.5 and Color3.fromRGB(242, 154, 176) or Color3.fromRGB(252, 250, 240), Enum.Material.SmoothPlastic)
+				flower.Shape = Enum.PartType.Ball
+			else
+				-- (A bent brown stalk with its dead head hanging.)
+				tower.part(bed, "Stalk", Vector3.new(0.14, 1, 0.14), CFrame.new(p + Vector3.new(0, 0.9, 0)) * CFrame.Angles(rng:NextNumber(-0.5, 0.5), 0, rng:NextNumber(-0.5, 0.5)), Color3.fromRGB(130, 112, 76), Enum.Material.Wood)
+				tower.part(bed, "Head", Vector3.one * 0.35, CFrame.new(p + Vector3.new(rng:NextNumber(-0.3, 0.3), 1.3, rng:NextNumber(-0.3, 0.3))), Color3.fromRGB(110, 86, 70), Enum.Material.SmoothPlastic).Shape = Enum.PartType.Ball
+			end
+		end
+	end
+	for _, p in ipairs(bed:GetDescendants()) do
+		if p:IsA("BasePart") then p.CastShadow = false end
+	end
+	bed.Parent = model
+end
+
 -- Lays a clock's hands at h o'clock and q quarters past (seconds: how long they take to swing there).
 local function setHands(c, hour, minute, h, q, seconds)
 	local function at(part, degrees, y)
@@ -81,8 +127,9 @@ function tower.buildSecrets()
 		local face = at - out * 1.03 -- the side facing into the room
 		local room = Shared.ROOM_BY_ID[s.room]
 		local glass = room.floor == 3 -- (the observatory's walls are glass, so its crack is a cracked pane)
+		local brambles = s.look == "brambles" -- (the garden's walls are hedge, so its crack is a hedge split by brambles)
 		if s.kind == "crack" then
-			local wall = tower.part(model, "CrackedWall", size, CFrame.new(at + Vector3.new(0, Shared.WALL_HEIGHT / 2, 0)), glass and Color3.fromRGB(150, 185, 235) or stone:Lerp(Color3.new(0, 0, 0), 0.06), glass and Enum.Material.Glass or Enum.Material.Limestone, true)
+			local wall = tower.part(model, "CrackedWall", size, CFrame.new(at + Vector3.new(0, Shared.WALL_HEIGHT / 2, 0)), glass and Color3.fromRGB(150, 185, 235) or brambles and HEDGE or stone:Lerp(Color3.new(0, 0, 0), 0.06), glass and Enum.Material.Glass or brambles and Enum.Material.Grass or Enum.Material.Limestone, true)
 			-- selene: allow(shadowing)
 			local crackColor = crackColor
 			if glass then
@@ -90,22 +137,49 @@ function tower.buildSecrets()
 				wall:SetAttribute("Hint", "This glass is cracked right through... a ward or a blast might shatter it")
 				crackColor = Color3.fromRGB(235, 245, 255)
 			end
-			-- Jagged cracks that glow faintly violet, and rubble at its foot.
+			if s.hint then wall:SetAttribute("Hint", s.hint) end
+			-- Jagged cracks that glow faintly violet (or dark thorny brambles, splitting a hedge), and rubble at its foot
+			-- (torn leaves).
 			local rng = Random.new(7)
-			for _ = 1, 3 do
+			for _ = 1, brambles and 5 or 3 do
 				local p = face + across * rng:NextNumber(-3, 3) + Vector3.new(0, rng:NextNumber(1.5, 6.5), 0)
 				local angle = rng:NextNumber(0, math.pi)
 				for _ = 1, 4 do
 					local len = rng:NextNumber(0.8, 1.8)
 					local dir = across * math.cos(angle) + Vector3.yAxis * math.sin(angle)
-					local c = tower.part(model, "Crack", Vector3.new(0.18, 0.18, len), CFrame.lookAt(p + dir * len / 2, p + dir * len), crackColor, Enum.Material.Neon)
+					local c = tower.part(model, "Crack", Vector3.new(brambles and 0.35 or 0.18, brambles and 0.35 or 0.18, len), CFrame.lookAt(p + dir * len / 2, p + dir * len), brambles and BRAMBLE or crackColor, brambles and Enum.Material.Wood or Enum.Material.Neon)
 					c.CastShadow = false
+					if brambles then
+						tower.part(model, "Thorn", Vector3.new(0.12, 0.12, 0.5), CFrame.lookAt(p, p - out + Vector3.new(0, 0.3, 0)), BRAMBLE, Enum.Material.Wood).CastShadow = false
+					end
 					p += dir * len
 					angle += rng:NextNumber(-0.9, 0.9)
 				end
 			end
 			for _ = 1, 6 do
-				tower.part(model, "Rubble", Vector3.one * rng:NextNumber(0.4, 0.9), CFrame.new(face - out * rng:NextNumber(0.5, 1.6) + across * rng:NextNumber(-4, 4) + Vector3.new(0, 0.3, 0)) * CFrame.Angles(rng:NextNumber(0, 3), rng:NextNumber(0, 3), 0), stone, Enum.Material.Slate)
+				tower.part(model, "Rubble", Vector3.one * rng:NextNumber(0.4, 0.9), CFrame.new(face - out * rng:NextNumber(0.5, 1.6) + across * rng:NextNumber(-4, 4) + Vector3.new(0, 0.3, 0)) * CFrame.Angles(rng:NextNumber(0, 3), rng:NextNumber(0, 3), 0), brambles and HEDGE:Lerp(Color3.fromRGB(150, 130, 70), 0.4) or stone, brambles and Enum.Material.Grass or Enum.Material.Slate)
+			end
+		elseif s.kind == "stars" and s.look == "beds" then
+			-- A hedge fills the gap, three dark rose buds on its face; three wilted flowerbeds are set in the floor.
+			for _, half in ipairs({ -1, 1 }) do
+				local mid = at + across * half * w / 4
+				local hedgeSize = alongX and Vector3.new(w / 2, Shared.WALL_HEIGHT, 2) or Vector3.new(2, Shared.WALL_HEIGHT, w / 2)
+				local hedge = tower.part(model, "HedgeDoor", hedgeSize, CFrame.new(mid + Vector3.new(0, Shared.WALL_HEIGHT / 2, 0)), HEDGE, Enum.Material.Grass, true)
+				local top = tower.part(model, "HedgeDoorTop", hedgeSize * Vector3.new(1, 0, 1) + Vector3.new(0.2, 0.6, 0.2), CFrame.new(mid + Vector3.new(0, Shared.WALL_HEIGHT + 0.1, 0)), HEDGE:Lerp(Color3.new(1, 1, 1), 0.2), Enum.Material.Grass)
+				for _, p in ipairs({ hedge, top }) do
+					p:SetAttribute("Door", true)
+					p:SetAttribute("Half", half)
+				end
+			end
+			for k, p in ipairs({ Vector3.new(-2.6, 5.8, 0), Vector3.new(2.8, 4.4, 0), Vector3.new(-1.6, 2.2, 0) }) do
+				local bud = tower.part(model, "Bud" .. k, Vector3.one * 0.8, CFrame.new(face - out * 0.1 + across * p.X + Vector3.new(0, p.Y, 0)), BUD, Enum.Material.SmoothPlastic)
+				bud.Shape = Enum.PartType.Ball
+				bud:SetAttribute("Door", true)
+				bud:SetAttribute("Half", p.X < 0 and -1 or 1)
+			end
+			tower.lit[s.id] = {}
+			for k, off in ipairs(s.stars) do
+				flowerbed(model, k, Vector3.new(room.x + off.X, 0, room.z + off.Z), false)
 			end
 		elseif s.kind == "stars" then
 			-- A brass-rimmed panel with a dim constellation fills the gap; three dim stars are set in the floor.
@@ -284,9 +358,19 @@ function tower.openSecret(id)
 	local at, out = tower.secretSpot(s)
 	if s.kind == "crack" then
 		local glass = Shared.ROOM_BY_ID[s.room].floor == 3
-		fx("pop", at + Vector3.new(0, Y, 0) - out, glass and Color3.fromRGB(170, 205, 255) or Color3.fromRGB(150, 142, 136), glass and "glass" or "stone")
+		local brambles = s.look == "brambles"
+		fx("pop", at + Vector3.new(0, Y, 0) - out, glass and Color3.fromRGB(170, 205, 255) or brambles and HEDGE or Color3.fromRGB(150, 142, 136), glass and "glass" or brambles and "wood" or "stone")
 		fx("boom", at, 5)
 		if model then model:Destroy() end
+	elseif model and s.kind == "stars" and s.look == "beds" then
+		-- The hedge parts, each half drawing back into the hedge beside it.
+		local across = math.abs(out.Z) > 0.5 and Vector3.xAxis or Vector3.zAxis
+		for _, p in ipairs(model:GetDescendants()) do
+			if p:IsA("BasePart") and p:GetAttribute("Door") then
+				TweenService:Create(p, TweenInfo.new(1.8, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), { CFrame = p.CFrame + across * (p:GetAttribute("Half") or 1) * (Shared.SECRET_GAP / 2 + 0.2) }):Play()
+			end
+		end
+		fx("rumble", at)
 	elseif model and s.kind == "stars" then
 		-- The panel sinks into the floor, and lines of light join the three stars.
 		for _, p in ipairs(model:GetDescendants()) do
@@ -373,6 +457,12 @@ function tower.checkStars()
 				if root and ((root.Position - c) * flat).Magnitude < 2.6 then
 					lit[k] = true
 					local model = dungeon.Solid.Secrets:FindFirstChild(s.id)
+					if model and s.look == "beds" then
+						-- The bed blooms, and a bud on the hedge opens with it.
+						flowerbed(model, k, c, true)
+						local bud = model:FindFirstChild("Bud" .. k)
+						if bud then bud.Color = Color3.fromRGB(242, 154, 176) end
+					end
 					for _, part in ipairs(model and model:GetChildren() or {}) do
 						if part.Name == "Star" .. k or part.Name == "PanelStar" .. k then part.Color = Color3.fromRGB(255, 230, 140) end
 					end
@@ -381,7 +471,7 @@ function tower.checkStars()
 					fx("ding", Vector3.new(c.X, Y, c.Z))
 					if n < #s.stars then
 						for _, q in ipairs(runners()) do
-							FxRemote:FireClient(q, "pickup", "A star in the floor lights up (" .. n .. " of " .. #s.stars .. ")", Color3.fromRGB(255, 225, 140))
+							FxRemote:FireClient(q, "pickup", (s.lit or "A star in the floor lights up") .. " (" .. n .. " of " .. #s.stars .. ")", Color3.fromRGB(255, 225, 140))
 						end
 					else
 						tower.openSecret(s.id)
@@ -439,6 +529,104 @@ function tower.pray(p)
 			FxRemote:FireClient(p, "cardsdone")
 		end
 	end)
+end
+
+-- Things worth stopping for (Shared.LORE) -------------------------------------------------------------------
+-- Each piece with a prompt gets an invisible spot with a "Read" prompt (F; Roblox gives it X on a controller and a
+-- tap target on a phone), rebuilt every run. A prompt is only on while its room is safe: never while a fight is on
+-- anywhere on its floor, and in a fight room only once that room is cleared (see tower.updateLore). Reading sends
+-- the reader alone the piece's id and page; their screen shows the words (GClient's hud.readCard). Which page each
+-- player is on, and the fountain's one wish each, are kept for the run only (tower.loreRead), never saved.
+function tower.buildLore()
+	tower.loreRead, tower.lorePrompts, tower.loreLantern = {}, {}, false
+	local holder = folderIn(dungeon.Decor, "Lore")
+	holder:ClearAllChildren()
+	for _, piece in ipairs(Shared.LORE) do
+		if not piece.prompt then continue end
+		local room = Shared.ROOM_BY_ID[piece.room]
+		local spot = tower.part(holder, piece.id, Vector3.new(2, 2, 2), CFrame.new(room.x + piece.at.X, 1, room.z + piece.at.Z), Color3.new(), Enum.Material.SmoothPlastic)
+		spot.Transparency = 1
+		spot.CastShadow = false
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "LorePrompt"
+		prompt.ActionText = piece.prompt[1]
+		prompt.ObjectText = piece.prompt[2]
+		prompt.KeyboardKeyCode = Enum.KeyCode.F
+		prompt.MaxActivationDistance = piece.range or 7
+		prompt.RequiresLineOfSight = false
+		prompt.Enabled = false -- (until tower.updateLore finds its room safe)
+		prompt.Parent = spot
+		prompt.Triggered:Connect(function(p) tower.readLore(p, piece) end)
+		tower.lorePrompts[piece.id] = prompt
+	end
+end
+
+-- Whether a room's pieces can be read now: in a run, on the floor the run is on, with no fight on anywhere on that
+-- floor (one starting pulls everyone into it), and the room's own fight, if it has one, won.
+function tower.loreSafe(room)
+	if not G.runActive or G.runOver or room.floor ~= tower.floor then return false end
+	if (room.kind == "fight" or room.kind == "boss") and not (rooms[room.id] and rooms[room.id].status == "cleared") then return false end
+	for _, r in ipairs(Shared.ROOMS) do
+		if r.floor == room.floor and rooms[r.id] and rooms[r.id].status == "fighting" then return false end
+	end
+	return true
+end
+
+-- A press of a piece's prompt: checked here, whatever the screen did (in the run, up, close by, the room safe, and not
+-- pressed in the last moment), then the reader's next page, or their wish (picked once a run, the same after).
+function tower.readLore(p, piece)
+	local room = Shared.ROOM_BY_ID[piece.room]
+	if not p:GetAttribute("InRun") or p:GetAttribute("Down") or not tower.loreSafe(room) then return end
+	local root = rootOf(p)
+	local spot = Vector3.new(room.x + piece.at.X, 0, room.z + piece.at.Z)
+	if not root or ((root.Position - spot) * flat).Magnitude > (piece.range or 7) + 3 then return end
+	local now, last = os.clock(), "last" .. p.UserId
+	if now - (tower.loreRead[last] or 0) < 0.3 then return end
+	tower.loreRead[last] = now
+	local key, n = p.UserId .. ":" .. piece.id, 1
+	if piece.pages then
+		n = (tower.loreRead[key] or 0) % #piece.pages + 1
+	elseif piece.fortunes then
+		n = tower.loreRead[key] or math.random(#piece.fortunes)
+	end
+	tower.loreRead[key] = n
+	FxRemote:FireClient(p, "lore", piece.id, n)
+end
+
+-- Every tenth of a second in a run (from tower.update): each prompt on only while its room is safe; and once the
+-- Hedge Court is won, the Hedgewarden's chest-lantern lies in its grass, still glowing (not while someone wears it).
+function tower.updateLore()
+	for id, prompt in pairs(tower.lorePrompts or {}) do
+		local safe = tower.loreSafe(Shared.ROOM_BY_ID[Shared.LORE_BY_ID[id].room])
+		if prompt.Enabled ~= safe then prompt.Enabled = safe end
+	end
+	local court = Shared.floorRoom(5, "hedgecourt")
+	if tower.loreLantern or not court or not (rooms[court.id] and rooms[court.id].status == "cleared") then return end
+	for _, p in ipairs(runners()) do
+		if p:GetAttribute("Body") == "warden" then return end
+	end
+	tower.loreLantern = true
+	local holder = folderIn(dungeon.Decor, "Lore")
+	local lantern = Instance.new("Model")
+	lantern.Name = "WardenLantern"
+	-- (On its side in the grass: a dark iron cage round a violet soul-light.)
+	local cf = CFrame.new(court.x + 3, 0.7, court.z - 4) * CFrame.Angles(0, math.rad(35), math.rad(90))
+	local iron = Color3.fromRGB(58, 52, 50)
+	local glow = tower.part(lantern, "Soul", Vector3.one * 0.9, cf, Color3.fromRGB(205, 150, 255), Enum.Material.Neon)
+	glow.Shape = Enum.PartType.Ball
+	for _, y in ipairs({ -0.75, 0.75 }) do
+		tower.part(lantern, "Cap", Vector3.new(1.5, 0.2, 1.5), cf * CFrame.new(0, y, 0), iron, Enum.Material.Metal)
+	end
+	for k = 0, 3 do
+		local a = k * math.pi / 2
+		tower.part(lantern, "Bar", Vector3.new(0.12, 1.5, 0.12), cf * CFrame.new(math.cos(a) * 0.62, 0, math.sin(a) * 0.62), iron, Enum.Material.Metal)
+	end
+	tower.part(lantern, "Ring", Vector3.new(0.6, 0.12, 0.12), cf * CFrame.new(0, 1, 0), iron, Enum.Material.Metal)
+	for _, part in ipairs(lantern:GetChildren()) do part.CastShadow = false end
+	local light = Instance.new("PointLight")
+	light.Color, light.Range, light.Brightness = Color3.fromRGB(205, 150, 255), 9, 1.4
+	light.Parent = glow
+	lantern.Parent = holder
 end
 
 return true

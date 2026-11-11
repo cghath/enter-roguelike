@@ -76,8 +76,186 @@ what happened instead. A screenshot or a short clip helps a lot.
 
 ---
 
+---
+
+## Spirit meter and barrel cards (branch `soul-meter`), added 2026-11-11
+
+Possessing now costs a "spirit" diamond, filled by shooting enemies with your own gun. Piper checked the rules in
+Studio alone. What's left is whether it's any good, which only you can say, and what needs a second player.
+
+### By yourself (about 15 minutes)
+
+- [ ] **Is it still fun?** Play two or three floors. Does being yourself about half the time feel like a good change
+  of pace, or like being kept out of the fun part?
+- [ ] **Stingy or generous?** Roughly how many enemies could you possess in a normal fight room? The design aims at
+  about two. Say if you were often stuck at "no spirit" with purple enemies around, or never short at all.
+- [ ] **Leaving a body on purpose** no longer wipes bullets (a body that breaks still does). Fair, or a trap?
+- [ ] **The three diamonds** at the bottom centre: can you read them at a glance mid-fight? Too big, too small?
+- [ ] **Double Barrel, then Triple Barrel.** If you're dealt Double Barrel (two shots side by side), does it feel
+  worth a legendary? Triple Barrel should only ever be offered after it.
+- [ ] **The name.** The meter is called "spirit" because "souls" is already the money. Keep it?
+- [ ] **Graftvine.** The leap into your graft now only happens when you leave a body on purpose, and costs a diamond.
+
+### Not seen working by anyone yet (Studio stopped drawing during Piper's re-check)
+
+These were built and read through, but nobody has watched them happen. Each takes a minute.
+
+- [ ] **Press E next to a purple enemy, and E again inside the body.** It should possess, then leave, as before.
+  (Piper proved the rule by sending the commands directly, but her real key presses landed as Studio froze.)
+- [ ] **The kneeling Hedgewarden with no spirit.** Spend your diamonds, then bring the Hedgewarden to its knees:
+  you can still possess it, and it costs nothing.
+- [ ] **No spirit.** With an empty meter, press possess next to a purple enemy: the diamonds shake with red outlines
+  and a message tells you to shoot enemies to fill it. Fill one diamond: the enemy's tag goes back to purple.
+- [ ] **Graftvine, body wears out.** Graft an enemy, weaken it, possess a different one and let that body wear out:
+  no leap, no diamond spent, and nearby bullets are still cleared.
+- [ ] **How the diamonds look** on a bright floor (floor 2's Cloister has a yellow mosaic). Piper measured them but
+  couldn't take a picture.
+
+### On a real phone
+
+- [ ] Are the diamonds clear of your thumbs, RELOAD and the aim ring? (On phones the row sits a little left of
+  centre to miss the aim ring.)
+- [ ] With no spirit, does POSSESS stay dim next to a purple enemy, and does the enemy's tag read "no spirit"?
+
+### With a second player
+
+- [ ] **Each of you has your own diamonds**, and each fills only from your own shooting.
+- [ ] **Both press possess on the same purple enemy at once.** One gets it; the other loses nothing.
+- [ ] **Press LEAVE just as a body wears out**, a few times. You should end up out of a body with your diamonds
+  unchanged, never in a new body you didn't ask for.
+- [ ] **A friend joins a run already going.** They start with one diamond.
+
+---
+
+## Hit effects, first three (branch `hit-feel`), added 2026-11-11
+
+Built from the team's ideas after you played another bullet-hell game for inspiration. Nobody has seen these on
+screen: Mason built them, and Quinn and Nico reviewed them by reading the code. Everything here is yours to judge.
+
+### On PC (about 10 minutes)
+
+- [ ] **Does shooting an enemy feel better?** Each hit should flash a little longer and tip the enemy away from
+  your shot. Too much, too little, or right?
+- [ ] **Blocked hits.** Shoot a Shield Knight's shield: a grey-blue tint, a shudder, sparks and a clank, with no
+  white flash. Shoot it in the back: the normal white hit. A Bulwark Knight's tower shield: a dark tint and a ting.
+  A stone Gargoyle or Mourner: a crack and chips. Can you tell them apart without thinking?
+- [ ] **The sounds.** You asked for bold and chunky. Are the clank, ting, crack and the turning-weak crack bold
+  enough, too loud, or grating over a long fight? (They are existing sounds pitched and cut short, not new ones.)
+- [ ] **The Hedgewarden.** Shoot its front, then its back, then while its shears are stuck. Is it now obvious which
+  hits count? Its hint now tells you to hit its back or its stuck shears.
+- [ ] **Does its red attack warning still show while you're shooting it?** It must never be hidden by a hit.
+- [ ] **The moment an enemy turns purple**: a short freeze and stagger, a ring on the floor and a crack. Does it
+  feel like "now it's yours"? With no spirit, the ring is grey.
+- [ ] **A purple enemy under a fast gun** stays visibly purple (it should brighten on each hit, never go white).
+- [ ] **The notch** on enemy health bars marks where it turns purple. Can you see it? Is it useful?
+- [ ] **A fast gun on one enemy**: the flashes should read as separate hits, not one solid white.
+- [ ] **Calmer effects** (in settings): everything above should be gentler, and still readable.
+- [ ] **A shotgun on Boneheads**: an enemy that is made weak and killed by the same blast should just die, with no
+  purple ring on the corpse.
+
+### On a real phone
+
+- [ ] At the lowest graphics setting with sound off, can you tell that you hit an enemy? Does it visibly react?
+- [ ] Can you see the notch on an ordinary enemy's small health bar without squinting? And on the Hedgewarden's bar
+  at the top?
+- [ ] When an enemy turns purple, do you notice the ring and the stagger?
+- [ ] Shoot the Hedgewarden from the front and from behind with the sound off. Can you tell which is which?
+- [ ] Shoot a Bulwark Knight's shield at the lowest graphics with the sound off. Does it look like a miss?
+- [ ] On mobile data: when your shot turns an enemy purple, does the bigger flinch make it feel like yours?
+
+### With a second player
+
+- [ ] On the same enemy, can you tell your hits from theirs? (Yours should tip it about twice as far.)
+- [ ] With a teammate firing a very fast gun, do your own hit sounds still play? (All hit sounds share one limit.)
+- [ ] Both shooting the Hedgewarden's shield: is the feedback still clear?
+
+---
+
 ## On PC (2 minutes)
 
 - [ ] **Cursor on settings.** In a run, open ⚙. *You should see:* the mouse cursor, and no crosshair over the panel.
 - [ ] **Gun sounds.** Fire a few different guns in the Firing Range. Note any that sound wrong, too loud or too
   alike.
+
+---
+
+## New-player fixes (branch `new-player-tips`), added 2026-11-10
+
+These were seen working in Studio. What's left needs a real phone or a second player.
+
+### On a real phone
+
+- [ ] **Tips don't cover the hearts.** In your second fight room a tip appears ("Tap ROLL to dodge..."). On a small
+  landscape phone, does it sit on top of the hearts or the boss name?
+- [ ] **ROLL and WARD glow.** After each tip, the button should have a pulsing gold ring until you press it.
+- [ ] **Equip in the Hall of Arms.** The plaque says "Walk up, hold Equip". Does a short hold equip the gun?
+- [ ] **Would you have understood ROLL and WARD** from the tips alone?
+
+### With a second player
+
+- [ ] **Each of you gets your own tips.** One player's tip never appears on the other's screen.
+- [ ] **"YOU'RE DOWN" still shows** when one of you goes down and the other is still up.
+
+---
+
+## Floor 5, The Dawnlit Garden (branch `floor-5-dawnlit-garden`), added 2026-11-10
+
+Floor 5 was played in Studio by one tester at about 10 frames a second, with plain shapes standing in for the models.
+The real models were imported afterwards (2026-11-10) and only checked briefly: they appear, stand on the ground and
+fight without errors. Everything below is what that couldn't cover. Use the DEV button's FLOOR 5 in Studio, or play
+up to it.
+
+- [ ] **How the new creatures move.** Nobody has watched them closely with the real models: the Hedgewarden's
+  shears in its lunge and when it's stuck, the Thistle and Thornback walking, the Heartwood's bark shutters swinging
+  open at a third of its health. Say anything that looks wrong.
+- [ ] **The Heartwood's blossom.** Its pink canopy is wide. When you stand near the trunk, can you still see
+  yourself and the bullets?
+- [ ] **The four new guns in your hand.** Do they sit right in the hand and point the way you aim? Does the
+  Whirligig's rotor spin in the right place?
+
+### First, by yourself on PC (about 20 minutes)
+
+- [ ] **Is it fun?** Nobody on the team can judge this. Play floor 5 from the landing to the Heartwood.
+- [ ] **The Hedgewarden (mini boss).** Is the wide violet line enough warning to dodge its lunge? Were you ever hit
+  while standing clear of the line? How long did the fight take, and how many hits? (The design aims for 60 to 90
+  seconds.)
+- [ ] **Hide from the Hedgewarden** behind the low hedge in its room. It should walk round or attack another way,
+  not stand there.
+- [ ] **End the Hedgewarden fight by possessing it** when it kneels. The room should clear and the doors open.
+- [ ] **The Heartwood (final boss).** Is it readable? Too easy, too hard?
+- [ ] **Each new gun, in a run:** Whirligig (drags enemies together), Changeling (swap places), Hummingbird (refills
+  from near misses), Graftvine (possess from afar, and leap when you leave a body). Does each feel different from
+  every gun you already have? Any that isn't worth keeping?
+- [ ] **Graftvine leap.** Graft an enemy, shoot it until it glows purple (at about 70% health), possess a different
+  enemy up close, then press E to leave: you should jump straight into the grafted one.
+- [ ] **Each new gun in the Firing Range.** Not tested at all: the Studio save doesn't own them. Buy them at the
+  Forge or find them on floor 5 first.
+- [ ] **The nine things to read.** Walk up after each room is clear. Are they worth stopping for? Too many, too few?
+- [ ] **Both secrets:** the three flowerbeds in the Topiary Walk, and the brambled wall in the Mourners' Garden.
+- [ ] **The Hall of Arms and the Soul Forge** with four more guns: anything overlapping or stuck in a wall?
+- [ ] **Frame rate on floor 5** compared with floor 4. Studio was capped at 10 a second during testing, so nobody
+  knows yet.
+
+### On a real phone
+
+- [ ] On the journal, with page 1 showing, can you see and tap "Read" again for page 2?
+- [ ] Can you read the sundial ring, the potting-shed chalk and "FOR NEXT SPRING" from where the camera sits? (Each
+  also has a Read prompt now.)
+- [ ] Can you step out of the Hedgewarden's lunge line in time, especially the three in a row?
+- [ ] Is the read card's text comfortable to read, and do you hit its X first time?
+- [ ] Can you see the Graftvine's vine and wreath, and did you notice POSSESS lighting up from far away?
+- [ ] When you pressed LEAVE near your weak graft and leapt into it, did you understand what happened?
+- [ ] With the Hummingbird, did you understand how it refills without a RELOAD button?
+- [ ] Tapping a "Read" prompt on the right half of the screen (the aim area): does it register, and does it also
+  start shooting?
+- [ ] **The Heartwood's last phase** has the most bullets in the game on screen. Does it stutter? Which phone?
+
+### With a second player
+
+- [ ] **The Hedgewarden with two:** who does it chase? Can one of you stand behind it while it faces the other?
+- [ ] **One of you leaves the game mid-fight** in the Hedge Court. The other should be able to finish.
+- [ ] **Both use the Changeling on the same enemy.** Only one of you should swap; nobody ends up stuck.
+- [ ] **Both graft the same enemy** with the Graftvine. Each has their own vine; whoever possesses it first gets it.
+- [ ] **Each of you reads on your own screen.** One player's read card never shows for the other.
+- [ ] **A real run from floor 1 to the Heartwood on run servers** (the published or staging game, not Studio): the
+  stairs from floor 4 up to floor 5, saving on floor 5's landing, leaving, and Continue from floor 5.

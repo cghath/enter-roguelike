@@ -279,8 +279,8 @@ game:BindToClose(function()
 end)
 
 -- The Soul Forge in the lobby: spend souls to unlock guns for the Armory. It stays between runs. The guns stand on
--- pedestals in two rows facing each other across the aisle from its gate to the hearth (the yard, the hearth and the
--- gate are built by src/ServerStorage/Builders/Courtyard.lua round Shared.FORGE). Each stand is an invisible block
+-- pedestals either side of the aisle from its gate to the hearth, two staggered rows a side facing it (Shared.forgeSlots;
+-- the yard, the hearth and the gate are built by src/ServerStorage/Builders/Courtyard.lua round Shared.FORGE). Each stand is an invisible block
 -- with the pedestal model (ServerStorage.LobbyKit.GunPedestal) in it; a plain block shows if that's missing.
 local function buildForge()
 	local forge = workspace:FindFirstChild("Forge") or Instance.new("Folder")
@@ -289,12 +289,17 @@ local function buildForge()
 	forge.Parent = workspace
 	local kit = game:GetService("ServerStorage"):FindFirstChild("LobbyKit")
 	local pedestal = kit and kit:FindFirstChild("GunPedestal")
-	local perRow = math.ceil(#Shared.GUN_SHOP / 2)
+	local perSide = math.ceil(#Shared.GUN_SHOP / 2)
+	local sides = { [true] = Shared.forgeSlots(true), [false] = Shared.forgeSlots(false) }
 	for i, item in ipairs(Shared.GUN_SHOP) do
 		local attack = Shared.ATTACKS[item.id]
-		local north = i <= perRow
-		local k = north and i - 1 or i - perRow - 1
-		local pos = Shared.FORGE + Vector3.new(-16 + k * 4.2, 0, north and -16 or 16)
+		local north = i <= perSide
+		local k = north and i - 1 or i - perSide - 1 -- (even: the front row, odd: the back)
+		local pos = sides[north][k + 1]
+		if not pos then
+			warn("Enter: the Soul Forge is full; " .. item.id .. " has no stand")
+			break
+		end
 		local stand = Instance.new("Part")
 		stand.Name = "ForgeStand"
 		stand.Size = Vector3.new(2.6, 4.4, 2.6)
@@ -316,8 +321,8 @@ local function buildForge()
 		-- The label is filled in on each player's screen (owned, or the price).
 		local tag = Instance.new("BillboardGui")
 		tag.Name = "Price"
-		tag.Size = UDim2.new(6, 0, 1.9, 0) -- in studs, so it shrinks with the world on phones
-		tag.StudsOffset = Vector3.new(0, k % 2 == 1 and 6.8 or 4.8, 0) -- (staggered, so neighbours don't overlap)
+		tag.Size = UDim2.new(5.4, 0, 1.9, 0) -- in studs, so it shrinks with the world on phones
+		tag.StudsOffset = Vector3.new(0, k % 2 == 1 and 6.8 or 4.8, 0) -- (the back row's higher, so neighbours don't overlap)
 		tag.MaxDistance = 22 -- (only the labels of the stands you're at: from the path they'd pile up into a jumble)
 		tag.LightInfluence = 0
 		tag.Parent = stand
@@ -547,17 +552,8 @@ local function buildGunHall()
 	if old then old:Destroy() end
 	local folder = Instance.new("Folder")
 	folder.Name = "Displays"
-	-- Spots { where, which way the plaque faces }: down each side wall facing the aisle, then across the back.
-	local slots = {}
-	local rows = math.max(7, math.ceil((#Shared.gunList() - 5) / 2))
-	for k = 0, rows - 1 do
-		local z = 226 + 33 * k / (rows - 1)
-		table.insert(slots, { Vector3.new(-16, 0, z), Vector3.new(1, 0, 0) })
-		table.insert(slots, { Vector3.new(16, 0, z), Vector3.new(-1, 0, 0) })
-	end
-	for _, x in ipairs({ -10, -5, 0, 5, 10 }) do
-		table.insert(slots, { Vector3.new(x, 0, 261), Vector3.new(0, 0, -1) })
-	end
+	-- Spots { where, which way the plaque faces }: see Shared.hallSlots.
+	local slots = Shared.hallSlots()
 	for i, id in ipairs(Shared.gunList()) do
 		local slot = slots[i]
 		if not slot then

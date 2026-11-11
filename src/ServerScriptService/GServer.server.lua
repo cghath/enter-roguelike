@@ -346,6 +346,83 @@ local LOOKS = {
 		{ "Cylinder", Vector3.new(0.6, 5, 5), Vector3.new(0, 4.6, -0.8), Color3.fromRGB(240, 230, 200), "SmoothPlastic" },
 		{ "Block", Vector3.new(0.3, 0.3, 2), Vector3.new(0, 4.6, -1.3), Color3.fromRGB(40, 30, 20), "Metal" },
 	},
+	-- The garden's, until their finished models are in. Thistle: a white seed puff on two stalk legs, its green seed
+	-- head showing at the front.
+	thistle = {
+		{ "Ball", Vector3.new(2.8, 2.8, 2.8), Vector3.new(0, 1, 0), Color3.fromRGB(248, 248, 238), "Fabric" },
+		{ "Ball", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 1, -0.95), Color3.fromRGB(150, 180, 105), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.3, 2.4, 0.3), Vector3.new(-0.5, -1.2, 0), Color3.fromRGB(110, 150, 80), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.3, 2.4, 0.3), Vector3.new(0.5, -1.2, 0), Color3.fromRGB(110, 150, 80), "SmoothPlastic" },
+	},
+	-- Thornback: a dark bramble ball with pale thorns bristling on top, a mossy snout and amber eyes at the front, on
+	-- four stubby legs.
+	thornback = {
+		{ "Ball", Vector3.new(4.2, 3.6, 4.2), Vector3.new(0, 0.2, 0), Color3.fromRGB(92, 78, 52), "Grass" },
+		{ "Ball", Vector3.new(1.8, 1.4, 1.6), Vector3.new(0, -0.2, -1.9), Color3.fromRGB(110, 150, 80), "Grass" },
+		{ "Block", Vector3.new(0.4, 0.3, 0.2), Vector3.new(-0.55, 0.6, -2.05), Color3.fromRGB(255, 190, 70), "Neon" },
+		{ "Block", Vector3.new(0.4, 0.3, 0.2), Vector3.new(0.55, 0.6, -2.05), Color3.fromRGB(255, 190, 70), "Neon" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(-0.9, 2.1, 0.3), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(0.9, 2.1, -0.3), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(0, 2.2, 1.1), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.35, 1.4, 0.35), Vector3.new(0.2, 2.2, -0.8), Color3.fromRGB(225, 215, 180), "SmoothPlastic" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(-1.2, -1.8, -1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(1.2, -1.8, -1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(-1.2, -1.8, 1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+		{ "Block", Vector3.new(0.8, 1.4, 0.8), Vector3.new(1.2, -1.8, 1.1), Color3.fromRGB(70, 58, 40), "Wood" },
+	},
+	-- Mourner: a veiled stone statue, its hands over its face at the front, two tears of light below them.
+	mourner = {
+		{ "Block", Vector3.new(2.4, 3.2, 2), Vector3.new(0, -0.9, 0), Color3.fromRGB(196, 198, 200), "Limestone" },
+		{ "Ball", Vector3.new(2, 2, 2), Vector3.new(0, 1.4, 0), Color3.fromRGB(228, 228, 232), "Fabric" },
+		{ "Block", Vector3.new(1.3, 0.7, 0.5), Vector3.new(0, 1.4, -0.95), Color3.fromRGB(180, 182, 186), "Limestone" },
+		{ "Ball", Vector3.new(0.35, 0.35, 0.35), Vector3.new(-0.35, 0.8, -1.05), Color3.fromRGB(175, 220, 255), "Neon", "Tears" },
+		{ "Ball", Vector3.new(0.35, 0.35, 0.35), Vector3.new(0.35, 0.8, -1.05), Color3.fromRGB(175, 220, 255), "Neon", "Tears" },
+	},
+	-- The Hedgewarden: a hulk of clipped hedge, its front plain from above: a rusted helm forward on top, a glowing
+	-- lantern on its chest and long shears sticking out ahead; its back is bare hedge.
+	warden = {
+		{ "Block", Vector3.new(6, 5.6, 4.4), Vector3.new(0, 0.2, 0.2), Color3.fromRGB(80, 130, 70), "Grass", "Body" },
+		{ "Ball", Vector3.new(3.4, 2.6, 3), Vector3.new(0, 2.6, 0.9), Color3.fromRGB(70, 118, 62), "Grass", "Body" },
+		{ "Block", Vector3.new(2.6, 2.2, 2.4), Vector3.new(0, 3.1, -1.1), Color3.fromRGB(140, 92, 60), "CorrodedMetal", "Head" },
+		{ "Block", Vector3.new(1.8, 0.3, 0.2), Vector3.new(0, 3.1, -2.35), Color3.fromRGB(30, 26, 24), "Metal", "Head" },
+		{ "Ball", Vector3.new(1.4, 1.4, 1.4), Vector3.new(0, 0.6, -2.2), Color3.fromRGB(255, 200, 110), "Neon", "Lantern" },
+		{ "Block", Vector3.new(0.35, 0.3, 7), Vector3.new(-0.5, 0.4, -5.6), Color3.fromRGB(200, 205, 210), "Metal", "Arm" },
+		{ "Block", Vector3.new(0.35, 0.3, 7), Vector3.new(0.5, 0.4, -5.6), Color3.fromRGB(200, 205, 210), "Metal", "Arm" },
+		{ "Block", Vector3.new(2.2, 0.5, 0.6), Vector3.new(0, 0.4, -2.3), Color3.fromRGB(90, 62, 40), "Wood", "Arm" },
+		{ "Block", Vector3.new(1.4, 1.8, 1.4), Vector3.new(-1.5, -2.6, 0), Color3.fromRGB(60, 98, 54), "Grass", "LeftLeg" },
+		{ "Block", Vector3.new(1.4, 1.8, 1.4), Vector3.new(1.5, -2.6, 0), Color3.fromRGB(60, 98, 54), "Grass", "RightLeg" },
+	},
+	-- The Heartwood: a white trunk with faint violet eyes in its bark, a ring of blossom round it (kept within its
+	-- own radius, so it never hides a player), and at the top of the trunk a violet heart shut in by four bark
+	-- shutters. When the heart opens they swing out (see openHeart in Server/Enemies) and the heart shows to the sky.
+	heartwood = {
+		{ "Block", Vector3.new(13, 0.6, 1.4), Vector3.new(0, -2.7, 0), Color3.fromRGB(205, 196, 176), "Wood" },
+		{ "Block", Vector3.new(1.4, 0.6, 13), Vector3.new(0, -2.7, 0), Color3.fromRGB(205, 196, 176), "Wood" },
+		{ "Block", Vector3.new(4.6, 7, 4.6), Vector3.new(0, -0.5, 0), Color3.fromRGB(232, 228, 214), "Wood", "Trunk" },
+		{ "Block", Vector3.new(0.7, 0.35, 0.2), Vector3.new(-0.9, 1.2, -2.35), Color3.fromRGB(200, 150, 255), "Neon", "Eyes" },
+		{ "Block", Vector3.new(0.7, 0.35, 0.2), Vector3.new(0.9, 1.2, -2.35), Color3.fromRGB(200, 150, 255), "Neon", "Eyes" },
+		{ "Ball", Vector3.new(2.4, 2.4, 2.4), Vector3.new(0, 3.6, 0), Color3.fromRGB(200, 120, 255), "Neon", "Heart" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(-1.15, 4.3, -1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterFront" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(-1.15, 4.3, 1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterRight" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(1.15, 4.3, 1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterBack" },
+		{ "Block", Vector3.new(2.3, 2.6, 2.3), Vector3.new(1.15, 4.3, -1.15), Color3.fromRGB(214, 206, 188), "Wood", "ShutterLeft" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(0, 3, -5.2), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(3.7, 3, -3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(5.2, 3, 0), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(3.7, 3, 3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(0, 3, 5.2), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(-3.7, 3, 3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(-5.2, 3, 0), Color3.fromRGB(248, 222, 232), "Fabric", "Canopy" },
+		{ "Ball", Vector3.new(3.6, 2.2, 3.6), Vector3.new(-3.7, 3, -3.7), Color3.fromRGB(252, 236, 240), "Fabric", "Canopy" },
+	},
+}
+
+-- The pieces of a finished model that glow, by their name (an imported mesh can be named "<model>_<piece>"): they're
+-- turned to Neon in this colour, and those with a light get a soft one. (The export bakes colour only.)
+local GLOW_PIECES = {
+	heartwood = { Heart = { Color3.fromRGB(200, 120, 255), 14 }, Eyes = { Color3.fromRGB(165, 125, 215) } }, -- (the eyes faint)
+	mourner = { Tears = { Color3.fromRGB(175, 220, 255), 6 } },
+	warden = { Lantern = { Color3.fromRGB(255, 200, 110), 10 } }, -- (the caged soul-lantern in its chest)
 }
 
 -- Finished models (AI-generated meshes) live in ServerStorage.EnemyModels, one per kind, each with an
@@ -362,6 +439,27 @@ local function addGlow(kind, core)
 	end
 end
 
+-- Lights up a finished model's glowing pieces (GLOW_PIECES). A model without them is left as it is.
+local function glowPieces(kind, model)
+	local pieces = GLOW_PIECES[kind]
+	if not pieces then return end
+	for _, p in ipairs(model:GetDescendants()) do
+		local glow = p:IsA("BasePart") and (pieces[p.Name] or pieces[string.match(p.Name, "_(%w+)$") or ""])
+		if glow then
+			p.Material = Enum.Material.Neon
+			p.Color = glow[1]
+			if glow[2] and not p:FindFirstChildOfClass("PointLight") then
+				local light = Instance.new("PointLight")
+				light.Color = glow[1]
+				light.Range = glow[2]
+				light.Brightness = 1.2
+				light.Shadows = true -- (so a heart shut behind its bark doesn't shine through it)
+				light.Parent = p
+			end
+		end
+	end
+end
+
 -- Builds a look as a model at cf, with an invisible "Core" part as its middle.
 local function makeLook(kind, cf)
 	local template = finishedModels and finishedModels:FindFirstChild(kind)
@@ -369,6 +467,7 @@ local function makeLook(kind, cf)
 		local model = template:Clone()
 		model:PivotTo(cf)
 		addGlow(kind, model.Core)
+		glowPieces(kind, model)
 		return model
 	end
 	local model = Instance.new("Model")
@@ -385,6 +484,7 @@ local function makeLook(kind, cf)
 	model.PrimaryPart = core
 	for _, l in ipairs(LOOKS[kind]) do
 		local p = Instance.new("Part")
+		if l[6] then p.Name = l[6] end -- (a named piece: one the game moves or lights, such as the Heartwood's shutters)
 		p.Shape = Enum.PartType[l[1]]
 		p.Size = l[2]
 		p.CFrame = cf * CFrame.new(l[3])
@@ -437,6 +537,43 @@ require(Parts.Hearts) -- hearts, souls and the chest
 local holdGun, souls = G.holdGun, G.souls
 
 -- Possession ---------------------------------------------------------------------------
+-- The spirit meter (Shared.SPIRIT): a possession costs spirit, and it fills with what your own gun does to enemies.
+-- The exact amount is kept here (info[player].spirit); the Spirit attribute shows it rounded, set only when that
+-- changes. Free possessions left (a new player's) are the SpiritFree attribute. Neither is saved.
+local function setSpirit(player, pips)
+	local i = info[player]
+	if not i then return end
+	i.spirit = Shared.spiritClamp(pips)
+	local shown = Shared.spiritShown(i.spirit)
+	if player:GetAttribute("Spirit") ~= shown then player:SetAttribute("Spirit", shown) end
+end
+local function spiritOf(player)
+	return info[player] and info[player].spirit or 0
+end
+-- dealt health off enemy e by player's own gun (see damageEnemy): spirit for them, if they're in the run, up, and
+-- not in a body as it lands (a shot fired before they went into one gives nothing).
+function G.creditSpirit(player, dealt, e)
+	if dealt <= 0 or typeof(player) ~= "Instance" or not player:IsA("Player") then return end
+	if not player:GetAttribute("InRun") or player:GetAttribute("Down") or (player:GetAttribute("Body") or "") ~= "" then return end
+	local gain = Shared.spiritGain(dealt, e.max, e.worth)
+	if gain > 0 then setSpirit(player, spiritOf(player) + gain) end
+end
+-- Arriving on a new floor (see tower.landing).
+function G.floorSpirit(player)
+	setSpirit(player, Shared.spiritFloor(spiritOf(player)))
+end
+-- Pays for possessing enemy e (see Shared.spiritPay). False, with nothing spent, if they can't: the caller then
+-- doesn't possess. Call it only once every other check has passed, just before special.possess.
+function G.paySpirit(player, e)
+	if not info[player] then return false end
+	local free = player:GetAttribute("SpiritFree") or 0
+	local ok, pips, left = Shared.spiritPay(spiritOf(player), free, e.def.mini and e.weak)
+	if not ok then return false end
+	setSpirit(player, pips)
+	if left ~= free then player:SetAttribute("SpiritFree", left) end
+	return true
+end
+
 local function wearBody(player, kind)
 	local root = rootOf(player)
 	if not root then return end
@@ -472,7 +609,10 @@ local function setWalk(player)
 	humanoid.WalkSpeed = player:GetAttribute("Down") and 10 or base * (player:GetAttribute("SpeedMult") or 1)
 end
 
-function G.eject(player)
+-- noLeap: going down (no Graftvine leap, see special.leftBody). onPurpose: the player's own LEAVE (the possess
+-- remote), which clears no enemy bullets and gives only SPIRIT.leaveSafe of safety; a body that breaks keeps both.
+-- Only a leave on purpose can leap: a body that breaks or wears out never does, so never spends spirit on one.
+function G.eject(player, noLeap, onPurpose)
 	local root = rootOf(player)
 	player:SetAttribute("Body", "")
 	player:SetAttribute("BodyHP", 0)
@@ -482,29 +622,39 @@ function G.eject(player)
 	setLook(player, player:GetAttribute("Down") and "ghost" or "normal")
 	setWalk(player)
 	if root and not player:GetAttribute("Down") then
-		-- Bursting out clears nearby enemy bullets and knocks enemies back a little.
+		-- Bursting out clears nearby enemy bullets (not leaving on purpose) and knocks enemies back a little.
 		local now = workspace:GetServerTimeNow()
-		for id, b in pairs(enemyBullets) do
-			if ((bulletAt(b, now - b.t0) - root.Position) * flat).Magnitude < Shared.EJECT_RADIUS then
-				enemyBullets[id] = nil
+		if not onPurpose then
+			for id, b in pairs(enemyBullets) do
+				if ((bulletAt(b, now - b.t0) - root.Position) * flat).Magnitude < Shared.EJECT_RADIUS then
+					enemyBullets[id] = nil
+				end
 			end
 		end
+		local reach = 10
 		for _, e in ipairs(enemies) do
-			if not e.dead and ((e.pos - root.Position) * flat).Magnitude < 10 then
+			if not e.dead and ((e.pos - root.Position) * flat).Magnitude < reach then
 				damageEnemy(e, 4 * (player:GetAttribute("EjectPower") or 1))
 			end
 		end
 		-- Soul Siphon cards heal you as you come out.
 		local heal = player:GetAttribute("EjectHeal") or 0
 		if heal > 0 then player:SetAttribute("HP", math.min(player:GetAttribute("MaxHP"), player:GetAttribute("HP") + heal)) end
-		fx("eject", root.Position, Shared.EJECT_RADIUS)
-		info[player].invulnUntil = os.clock() + 1
+		if onPurpose then
+			-- ("leave", not "eject": the screens' eject clears their bullets. Its ring is the blast's real reach.)
+			fx("leave", root.Position, reach)
+			info[player].invulnUntil = math.max(info[player].invulnUntil, os.clock() + Shared.SPIRIT.leaveSafe)
+		else
+			fx("eject", root.Position, Shared.EJECT_RADIUS)
+			info[player].invulnUntil = os.clock() + 1
+		end
 	end
+	special.leftBody(player, noLeap or not onPurpose) -- (a Graftvine's leap into your graft: only when leaving on purpose)
 end
 
 -- Players ---------------------------------------------------------------------------
 local function goDown(player)
-	if player:GetAttribute("Body") ~= "" then G.eject(player) end
+	if player:GetAttribute("Body") ~= "" then G.eject(player, true) end
 	player:SetAttribute("Down", true)
 	setLook(player, "ghost")
 	local _, humanoid = rootOf(player)
@@ -576,13 +726,21 @@ local function resetPlayer(player, spot)
 	player:SetAttribute("Gun", player:GetAttribute("DevGun") or G.runMode == "daily" and G.daily and G.daily.gun or prof and prof.start or "pistol")
 	player:SetAttribute("Belt", player:GetAttribute("Gun")) -- (just that one on the belt, see Belt)
 	-- A full clip to start (see Clips).
-	if info[player] then info[player].ammoGun, info[player].reloadEnd, info[player].stash = nil, nil, nil end
+	if info[player] then info[player].ammoGun, info[player].reloadEnd, info[player].stash, info[player].graftBody = nil, nil, nil, nil end
+	player:SetAttribute("GraftReady", nil) -- (a Graftvine's gap, see special.leftBody)
 	player:SetAttribute("ReloadEnd", nil)
 	player:SetAttribute("TrickForm", nil)
 	player:SetAttribute("RadLevel", nil)
 	special.reset(player)
 	player:SetAttribute("Down", false)
 	player:SetAttribute("Flawless", nil)
+	-- A run starts with SPIRIT.startPips, and a player who has never possessed anything (or the test switch
+	-- EnterTestNewPlayer) with SPIRIT.freeFirst free possessions. Out of a run, both are empty. (Only a save that
+	-- loaded can show they've never possessed: one that failed to load shows nothing, every run.)
+	local inRun = player:GetAttribute("InRun") == true
+	setSpirit(player, inRun and Shared.SPIRIT.startPips or 0)
+	local newbie = testSwitch("EnterTestNewPlayer") == true or prof ~= nil and prof.loaded and not Shared.hasPossessed(player:GetAttribute("Collected"))
+	player:SetAttribute("SpiritFree", inRun and newbie and Shared.SPIRIT.freeFirst or 0)
 	if player:GetAttribute("Body") ~= nil and player:GetAttribute("Body") ~= "" and player.Character and player.Character:FindFirstChild("BodyLook") then
 		player.Character.BodyLook:Destroy()
 	end
@@ -688,8 +846,12 @@ local function nextWave(room)
 	for kind in pairs(wave) do table.insert(kinds, kind) end
 	table.sort(kinds)
 	for _, kind in ipairs(kinds) do
-		for _ = 1, math.floor(wave[kind] * Shared.DIFFICULTY[tower.tier].count + math.random()) do
-			table.insert(list, { kind = kind, pos = spawnSpot(room) })
+		local def = Shared.ENEMIES[kind]
+		for _ = 1, Shared.spawnCount(def, wave[kind], Shared.DIFFICULTY[tower.tier].count, math.random()) do
+			-- (A mini boss stands where a boss would, kept clear of props: see Props.)
+			table.insert(list, { kind = kind, pos = def.mini and Vector3.new(room.x, Y, room.z - 14) or spawnSpot(room) })
+			-- ...and is introduced like one.
+			if def.mini then fx("boss", def.name, kind) end
 		end
 	end
 	local spots = {}
@@ -699,7 +861,15 @@ local function nextWave(room)
 	task.delay(0.9, function()
 		if myRun ~= G.runId or rs.status ~= "fighting" then return end
 		for _, s in ipairs(list) do
-			spawnEnemy(s.kind, room, s.pos)
+			local e = spawnEnemy(s.kind, room, s.pos)
+			if e.def.mini then
+				-- The boss bar, while it lives (see damageEnemy and killEnemy), and a moment before its first move.
+				e.modeT = 1.6
+				gameState:SetAttribute("BossMini", true)
+				gameState:SetAttribute("BossName", e.def.name)
+				gameState:SetAttribute("BossMax", math.ceil(e.max))
+				gameState:SetAttribute("BossHP", math.ceil(e.hp))
+			end
 		end
 		rs.spawning = false
 	end)
@@ -757,7 +927,7 @@ local function startFight(room, trigger)
 end
 
 G.remote, G.rooms, G.onboardingStep, G.runStep, G.stats, G.setWalk = remote, rooms, onboardingStep, runStep, stats, setWalk
-G.revive, G.setDoors, G.moveDoor = revive, setDoors, moveDoor
+G.revive, G.setDoors, G.moveDoor, G.spawnSpot = revive, setDoors, moveDoor, spawnSpot
 require(Parts.Cards) -- upgrade cards
 
 require(Parts.Tower) -- the tower: floors, landings and their stairs
@@ -779,6 +949,7 @@ local checkRooms, updatePortals = G.checkRooms, G.updatePortals
 -- that come too early (with a little slack for lag). Bodies' attacks never reload.
 local clips = { remote = remote("Reload") }
 function clips.startReload(player, i, attack)
+	if attack.graze then return end -- (a Hummingbird never reloads: only grazes and its trickle fill it, see Guns)
 	if attack.active then
 		-- Heartbeat Revolver (Shared.RAD): after max beats in a row the count starts over.
 		if (player:GetAttribute("RadLevel") or 0) >= Shared.RAD.max then player:SetAttribute("RadLevel", nil) end
@@ -848,7 +1019,7 @@ end)
 -- Remotes ----------------------------------------------------------------------------------
 G.ShootRemote, G.HitRemote, G.RollRemote, G.BlankRemote, G.PossessRemote, G.GoneRemote = ShootRemote, HitRemote, RollRemote, BlankRemote, PossessRemote, GoneRemote
 G.outgoingShots, G.forgiveRecent, G.info, G.rayParams, G.toAudience, G.wearBody = outgoingShots, forgiveRecent, info, rayParams, toAudience, wearBody
-G.clips = clips
+G.clips, G.bulletBlocked = clips, bulletBlocked
 require(Parts.Guns) -- the special guns
 require(Parts.Belt) -- the gun belt and the Gun Racks
 
@@ -872,7 +1043,8 @@ local function setupCharacter(player, character)
 	end
 	rememberLook(character)
 	holdGun(player)
-	-- A new character starts in its own body.
+	-- A new character starts in its own body. (Out of one it was in: as leaving it, for a Graftvine's gap, but no leap.)
+	if (player:GetAttribute("Body") or "") ~= "" then special.leftBody(player, true) end
 	player:SetAttribute("Body", "")
 	player:SetAttribute("BodyHP", 0)
 	setWalk(player)
@@ -982,6 +1154,9 @@ RunService.Heartbeat:Connect(function(dt)
 	updatePhantoms(dt, now)
 	special.updateCrows(now)
 	special.updateFields(now)
+	special.updateWhirls(now, dt)
+	special.updateGraze(now, dt)
+	special.updateGrafts()
 
 	-- The players' bullets: stop at walls, hurt the first enemy they touch.
 	for i = #playerBullets, 1, -1 do
@@ -1033,30 +1208,42 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 		end
+		local by = special.gunner(b) -- (whose spirit meter its hits fill, if anyone's)
 		for _, e in ipairs(enemies) do
 			if not e.dead and not b.hits[e] and segDist(e.pos, from, to) < e.radius + b.radius then
-				-- A Shield Knight's shield stops shots that hit its front (unless it's dazed); only part of the damage
-				-- gets through.
-				if e.def.shield and now >= e.dazedUntil and Vector3.new(b.vx, 0, b.vz).Unit:Dot(e.face) < -0.35 then
+				-- A Shield Knight's shield stops shots that hit its front (unless it's dazed, or it's the Hedgewarden with
+				-- its guard down); only part of the damage gets through.
+				if e.def.shield and now >= e.dazedUntil and not e.guardDown and Shared.hitsShield(b.vx, b.vz, e.face.X, e.face.Z) then
 					if now - (e.lastBlockFx or 0) > 0.12 then
 						e.lastBlockFx = now
-						fx("block", e.pos + e.face * e.radius)
+						-- (Its kind and the enemy, so every screen shows it on the enemy: Shared.blockKind.)
+						fx("block", e.pos + e.face * e.radius, Shared.blockKind(e.def), e.model)
 					end
-					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield) end
+					-- (The block stands for this hit on screen: no hit flash for the part that gets through.)
+					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield, by, true) end
 					dead = true
 					break
 				end
+				if b.graft then
+					special.graft(b, e) -- (a Graftvine shot grafts the first enemy it hits: before the hit, which may weaken it)
+					b.graft = nil
+				end
 				e.shotBy = typeof(b.owner) == "Instance" and b.owner or nil -- (whose shot style plays if it dies, see killEnemy)
-				damageEnemy(e, b.damage)
+				damageEnemy(e, b.damage, by)
 				e.shotBy = nil
 				if b.split then special.split(b, from, to, e) end -- (a Rose Window shard shatters)
 				if b.chain then
 					b.chain = nil -- (a Storm Coil bolt arcs on from the first enemy it hits, once)
 					special.arc(b, e)
 				end
+				if b.swap then
+					special.swapWith(b, e) -- (a Changeling shot trades places with the first enemy it hits, if it can)
+					b.swap = nil
+				end
 				if b.pierce then
 					b.hits[e] = true -- keeps going, but hits each enemy only once
 				else
+					if b.whirl then b.plantAt = e.pos end -- (a Whirligig seed that hits an enemy whirls round it)
 					dead = true
 					break
 				end
@@ -1066,6 +1253,11 @@ RunService.Heartbeat:Connect(function(dt)
 		b.lx, b.lz = to.X, to.Z
 		if dead then
 			if b.puddle then special.addPuddle(b.owner, to) end -- (holy water leaves a puddle where it lands)
+			if b.whirl then
+				-- (A Whirligig seed becomes a whirl where it stops: a little back from a wall it hit.)
+				local back = (to - from).Magnitude > 0.01 and (to - from).Unit * 0.6 or Vector3.zero
+				special.addWhirl(b.owner, b.whirl, b.plantAt or to - back)
+			end
 			if b.kind == "crow" and typeof(b.owner) == "Instance" and not next(b.hits) then special.missCrow(b.owner, to) end
 			table.remove(playerBullets, i)
 		end

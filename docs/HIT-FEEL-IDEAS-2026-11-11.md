@@ -193,6 +193,11 @@ plan above:
 | 4 | **Hit sounds by what the enemy is made of**, rising a little in pitch on quick hits, with an overall limit. Someone has to pick about eight sounds. | Dana, Mason | Small, plus the sound picks |
 | 5 | **A better kill.** The enemy holds white for a blink, then breaks into its own material on the floor. | Dana, Mason | Small to medium |
 
+**Decided by the user, 2026-11-11:** no damage numbers. The health bar stays as it is, with a notch added at the
+weak point (so not the lilac flash, and not a thicker bar). Hit sounds are bold and chunky, not subtle ticks. The go-
+ahead to build has not been given yet: the user first wants to talk through a possession meter (possessing every
+enemy feels too easy), which would touch item 3.
+
 After that: chips in each enemy's material, then the per-enemy lines in section 2 a floor at a time, then the boss
 damage stages (which need Clay).
 

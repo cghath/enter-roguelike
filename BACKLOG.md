@@ -17,7 +17,11 @@ Who: the team member who'd do it (see `TEAM.md`). "You" means the user.
 
 ## The big job: a new level, four new guns and a gun review
 
-**Where it stands (end of 2026-11-10): built, reviewed, played in Studio by one tester, and committed on the branch
+**Merged into main on 2026-11-11 on the user's say-so, together with the spirit meter (item 29) and the first hit
+effects (item 28), before the user's first playtest of any of them. Publishing is the user's step: Ctrl+S, then File →
+Publish to Roblox, then restart all servers (see `docs/REPORT-2026-11-10.md`, section 5).**
+
+**Where it stood at the end of 2026-11-10: built, reviewed, played in Studio by one tester, and committed on the branch
 `floor-5-dawnlit-garden`. Not merged, not pushed, not published. The models were imported and filed in Studio on
 2026-11-10 (see the end of `docs/FLOOR5-ART-NOTES.md`), and so were the five mosaic pictures. It is waiting on
 the user: play it, decide. The full account is in `docs/REPORT-2026-11-10.md`, and what only people can test is in

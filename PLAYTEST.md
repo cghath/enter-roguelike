@@ -76,6 +76,15 @@ what happened instead. A screenshot or a short clip helps a lot.
 
 ---
 
+### Hits (asked by Nico, 2026-11-11, before any hit-effect work)
+
+- [ ] At the lowest graphics setting with sound off, can you tell that you hit an enemy?
+- [ ] Can you see the small health bar over an ordinary enemy at all?
+- [ ] Shoot a purple enemy with a fast gun. Does it stay visibly purple, or does it flash white most of the time?
+- [ ] On the Hedgewarden or a Shield Knight, can you tell a shot on the shield from a shot that hurt it?
+
+---
+
 ## On PC (2 minutes)
 
 - [ ] **Cursor on settings.** In a run, open ⚙. *You should see:* the mouse cursor, and no crosshair over the panel.

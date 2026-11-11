@@ -104,6 +104,7 @@ Not done until the user has: imported the models, played it, and published.
 |---|---|---|---|---|
 | 8 | Judge the new gun sounds | Each gun got its own sound; you haven't said yet whether they feel right | You | Waiting on you |
 | 9 | Soul Forge sign board is still orange, and the Firing Range plaque is dark | They don't match the new sculpted signs on the other buildings | Clay, then Mason | Not started |
+| 28 | Hit feel: what happens when a shot lands on an enemy | Asked by the user 2026-11-11. Ideas, costs and phone notes are in `docs/HIT-FEEL-IDEAS-2026-11-11.md`; section 5 has the combined first pass of five. Two real problems found on the way: blocked and stone hits look like clean hits, and on a low-quality phone most hits draw almost nothing | You pick, then Mason, Nico and Piper | Waiting on you |
 | 19 | The Hedgewarden fight is too long | 161 s to kill with the Pistol shooting only while it's stuck (kneel at 103 s); the design aims for 60 to 90 s. Lower its health again or lengthen the 1.4 s it stays stuck | You judge it first, then Dana and Mason | Open after the fix pass |
 | 20 | "You possessed the Hedgewarden!" never shows | The room-cleared messages take its place | Mason | Open |
 | 21 | Hall of Souls statues for the five floor 5 creatures | Plan step 9, not built; the game notes it once in the output | Clay, then Mason | Not started |

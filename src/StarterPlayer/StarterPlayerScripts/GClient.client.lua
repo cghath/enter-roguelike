@@ -147,6 +147,7 @@ local SOUNDS = {
 	victory = { id = 130378474223829, volume = 0.9, speed = 0.75 },
 	weak = { id = 138409154614452, volume = 0.6, speed = 1.6 },
 	soul = { id = 130378474223829, volume = 0.3, speed = 2.4 },
+	nospirit = { id = 94978851787238, volume = 0.35, speed = 0.45 }, -- too little spirit to possess: the ward's sound, dull and low
 	reload = { id = 117963160131194, volume = 0.6 }, -- (1 second long; sped up or slowed to fit each gun's reload)
 	caw = { id = 9118066964, volume = 0.5 }, -- a crow joins your flock (Pro Sound Effects raven)
 	crowdive = { id = 9118066003, volume = 0.45 }, -- ...and dives, played sharper
@@ -330,6 +331,20 @@ round(hud.bodyTrack, 6)
 hud.bodyFill = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = PURPLE, BorderSizePixel = 0 }, hud.bodyTrack)
 round(hud.bodyFill, 6)
 hud.bodyHint = text(hud.body, { Position = UDim2.new(0, 12, 0, 50), Size = UDim2.new(1, -24, 0, 16), Text = "[E] leave the body early", TextColor3 = Color3.fromRGB(180, 170, 200) })
+
+-- Your spirit (Shared.SPIRIT), bottom centre just above the body panel: a diamond a pip, filling purple from the bottom
+-- up (see hud.spiritUpdate). Each pip: its dark diamond, the fill (clipped to how full it is), a white flash for when
+-- it's spent, and a scale for its pop.
+hud.spirit = { pips = {}, last = nil :: number?, lastBody = "", since = 0, shakeUntil = 0, dropAt = -10, held = false,
+	frame = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -124), Size = UDim2.new(0, Shared.SPIRIT.maxPips * 24 - 6, 0, 18), BackgroundTransparency = 1, Visible = false }, gui) }
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 6) }, hud.spirit.frame)
+for i = 1, Shared.SPIRIT.maxPips do
+	local back = text(hud.spirit.frame, { Size = UDim2.new(0, 18, 0, 18), Text = "◆", TextColor3 = Color3.fromRGB(40, 30, 55), TextStrokeColor3 = Color3.fromRGB(150, 120, 185), TextStrokeTransparency = 0.1, LayoutOrder = i })
+	local clip = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, ClipsDescendants = true }, back)
+	local fill = text(clip, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(0, 18, 0, 18), Text = "◆", TextColor3 = PURPLE })
+	local flash = text(back, { Size = UDim2.new(1, 0, 1, 0), Text = "◆", TextColor3 = WHITE, TextTransparency = 1, ZIndex = 2 })
+	hud.spirit.pips[i] = { back = back, clip = clip, fill = fill, flash = flash, scale = make("UIScale", {}, back) }
+end
 
 -- The boss's health, top centre.
 hud.boss = make("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.new(0.45, 0, 0, 50), BackgroundTransparency = 1, Visible = false }, gui)
@@ -2527,7 +2542,17 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		if who then cosmetic.possess(who:GetAttribute("PossessFx"), a) end
 		if b == player.UserId then hud.showToast("You possessed " .. Shared.aName(c) .. "!", PURPLE, 1.6) end
 	elseif kind == "nopossess" then
-		hud.showToast(special.noPossessWords(), PURPLE, 2.2)
+		-- (a: "spirit", too little to pay for it, see Shared.spiritPay: your pip row shakes red, with a dull note; b: "leap",
+		-- a Graftvine leap that couldn't be paid for, and then no toast, as you've just landed in a fight.)
+		if a == "spirit" then
+			hud.spirit.shakeUntil, hud.spirit.held = os.clock() + 0.3, false
+			playSound("nospirit")
+		end
+		if b ~= "leap" then hud.showToast(special.noPossessWords(a), PURPLE, 2.2) end
+	elseif kind == "leave" then
+		-- Leaving a body on purpose: the blast's ring at its real reach (b). It clears no bullets, unlike "eject".
+		ring(a, b, PURPLE, 0.45)
+		playSound("blank", 1.3)
 	elseif kind == "eject" then
 		clearEnemyBullets(a, b)
 		ring(a, b, PURPLE, 0.45)
@@ -4316,10 +4341,19 @@ function special.graftState(root)
 	if why == nil or (why ~= "weak" and ((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2)) then return "ready" end
 	return why
 end
--- What to say when a press of POSSESS took nothing (the server's "nopossess"): next to a mini boss that isn't kneeling
--- yet (its stuck pose looks a little like it), that; holding a Graftvine with a graft, why the graft wasn't taken;
--- else the usual lesson.
-function special.noPossessWords()
+-- Whether a press of POSSESS could pay for taking weak enemy m, as the server's G.paySpirit judges it (Shared.spiritPay,
+-- from the Spirit and SpiritFree attributes): a kneeling mini boss and a new player's free possessions always can.
+function special.canPay(m)
+	local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
+	local kneeling = def ~= nil and def.mini == true and m:FindFirstChild("Weak") ~= nil
+	local ok = Shared.spiritPay(player:GetAttribute("Spirit"), player:GetAttribute("SpiritFree"), kneeling)
+	return ok
+end
+-- What to say when a press of POSSESS took nothing (the server's "nopossess"; why: "spirit" when there was a weak enemy
+-- but too little spirit, which comes first): next to a mini boss that isn't kneeling yet (its stuck pose looks a little
+-- like it), that; holding a Graftvine with a graft, why the graft wasn't taken; else the usual lesson.
+function special.noPossessWords(why)
+	if why == "spirit" then return "No spirit left: shoot enemies with your gun to fill it" end
 	local root = getRoot()
 	if root then
 		for _, m in ipairs(enemyFolder:GetChildren()) do
@@ -4381,7 +4415,7 @@ function special.updateGrafts(now)
 		local from = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
 		v.beam.Enabled = from ~= nil and from:IsA("BasePart")
 		if from and from:IsA("BasePart") then v.foot.CFrame = CFrame.new(from.Position) end
-		local ready = p == player and not range.on and root ~= nil and special.canGraft(m, root)
+		local ready = p == player and not range.on and root ~= nil and special.canGraft(m, root) and special.canPay(m)
 		v.beam.Transparency = NumberSequence.new(ready and 0.15 + 0.15 * math.sin(now * 8) or (p == player and 0.5 or 0.75))
 		v.beam.CurveSize0, v.beam.CurveSize1 = 1.5 * math.sin(now * 2), -1.5 * math.sin(now * 2 + 1)
 	end
@@ -4480,6 +4514,7 @@ function special.hudText(gun)
 		return ammo.count <= 0 and "   let bullets fly close to refill!" or "   let bullets fly close"
 	elseif gun.graft then
 		local state = special.graftState(getRoot())
+		if state == "ready" and player:GetAttribute("InRun") == true and not special.canPay(special.graftOf(player)) then return "   graft: no spirit" end
 		return state == "none" and "   graft: none" or state == "weak" and "   graft: not weak yet" or state == "ready" and "   graft READY"
 			or state == "gap" and "   graft: get close" or "   graft: weak, get closer"
 	end
@@ -6158,7 +6193,7 @@ end)
 -- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
 -- (fight: fight rooms started this run; lesson: the one a tip was last taught in, so it's one lesson a room. The rest
 -- are for the roll and ward tips and the lobby's guide, below.)
-local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, arrived = true, atForge = false }
+local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, spirited = false, arrived = true, atForge = false }
 -- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
 tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
 tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
@@ -6189,7 +6224,7 @@ function tip.update(root)
 			hud.showToast("You have the " .. Shared.bareName(def.name) .. "'s attack now! Its body wears out over time.", PURPLE, 3.2, tip.inRun)
 			task.delay(3.4, function()
 				if not tip.inRun() then return end
-				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it blasts away nearby bullets", PURPLE, 3.6, tip.inRun)
+				hud.showToast((touch.active and "Tap LEAVE" or ("Press " .. pad.key("Y", "E"))) .. " to jump out early: it hits enemies close by", PURPLE, 3.6, tip.inRun)
 			end)
 		end)
 		return
@@ -6289,6 +6324,82 @@ function tip.leap()
 		if remote then remote:FireServer("leap") end
 		return true
 	end)
+end
+-- Your first possession paid for with spirit (not a free one, nor the kneeling mini boss): what it cost and how to fill
+-- it, once for good, read safely inside the body. (Not kept as seen if its turn comes once you're down or out of the run.)
+function tip.spirit()
+	if tip.spirited or tip.seen("spirit") then return end
+	tip.spirited = true
+	hud.showToast("Taking a body costs " .. Shared.SPIRIT.cost .. " spirit ◆. Shoot enemies with your gun to fill it.", PURPLE, 4, function()
+		if not tip.inRun() then
+			tip.spirited = false
+			return false
+		end
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("spirit") end
+		return true
+	end)
+end
+
+-- Every frame, the pip row (hud.spirit): yours only, in a run. A pip fills: it pops, with the soul sound pitched up. A
+-- pip is spent (Spirit drops by a pip, which in a run only a possession does): that one flashes white and empties, and
+-- if a body was taken with it, the spirit tip. held: hidden while a new player's free possessions last, and after them
+-- until the first one paid for (or turned down for want of spirit), when it pops into view. Calmer effects: a smaller
+-- shake and a fainter flash.
+function hud.spiritUpdate(inRun)
+	local s = hud.spirit
+	if not inRun then
+		s.last, s.held = nil, false
+		s.frame.Visible = false
+		return
+	end
+	local now = os.clock()
+	local pips = Shared.spiritClamp(player:GetAttribute("Spirit"))
+	local body = player:GetAttribute("Body") or ""
+	if (player:GetAttribute("SpiritFree") or 0) > 0 then s.held = true end
+	local last = s.last
+	if last == nil then
+		last, s.since, s.lastBody = pips, now, body -- (a run's first moment: its starting pip isn't a fill)
+	end
+	local whole, was = math.floor(pips + 0.005), math.floor(last + 0.005)
+	local spent = pips <= last - Shared.SPIRIT.cost + 0.02
+	if spent then
+		s.dropAt = now
+		local p = s.pips[math.clamp(was, 1, #s.pips)]
+		p.flash.TextTransparency = prefs.calm and 0.5 or 0
+		TweenService:Create(p.flash, TweenInfo.new(prefs.calm and 0.25 or 0.4), { TextTransparency = 1 }):Play()
+	elseif whole > was and now - s.since > 0.5 and not s.held then
+		for k = was + 1, math.min(whole, #s.pips) do
+			s.pips[k].scale.Scale = 1
+			TweenService:Create(s.pips[k].scale, TweenInfo.new(0.075, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { Scale = 1.3 }):Play()
+		end
+		playSound("soul", 3)
+	end
+	s.last = pips
+	-- (Paid for: spent with a body on, or a body taken just after. A Graftvine leap goes from one body to the next at once.)
+	local entered = body ~= "" and s.lastBody == ""
+	s.lastBody = body
+	if (spent and body ~= "") or (entered and now - s.dropAt < 0.5) then
+		s.dropAt = -10
+		if s.held then
+			s.held = false
+			for _, p in ipairs(s.pips) do
+				p.scale.Scale = 1
+				TweenService:Create(p.scale, TweenInfo.new(0.075, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { Scale = 1.3 }):Play()
+			end
+		end
+		tip.spirit()
+	end
+	s.frame.Visible = not s.held
+	local shaking = now < s.shakeUntil
+	s.frame.Position = UDim2.new(0.5, shaking and math.sin(now * 70) * (prefs.calm and 1.5 or 4) or 0, 1, -124)
+	for k, p in ipairs(s.pips) do
+		local full = math.clamp(pips - (k - 1), 0, 1)
+		p.clip.Size = UDim2.new(1, 0, full >= 0.995 and 1 or full, 0)
+		p.fill.TextColor3 = shaking and RED or full >= 0.995 and PURPLE or Color3.fromRGB(150, 95, 210)
+		p.back.TextColor3 = shaking and Color3.fromRGB(90, 20, 35) or Color3.fromRGB(40, 30, 55)
+		p.back.TextStrokeColor3 = shaking and RED or Color3.fromRGB(150, 120, 185)
+	end
 end
 FxRemote.OnClientEvent:Connect(function(kind, a, _b, c, d)
 	if kind == "runstart" then
@@ -7382,6 +7493,8 @@ RunService.RenderStepped:Connect(function(dt)
 				count[id] = (count[id] or 0) + 1
 			end
 		end
+		-- (Triple Barrel is Double Barrel's next step: held together, they're one line, "≡ Triple Barrel".)
+		if count.triple and table.find(order, "double") then table.remove(order, table.find(order, "double")) end
 		local names = {}
 		for i, id in ipairs(order) do
 			if i > 8 then
@@ -7422,20 +7535,27 @@ RunService.RenderStepped:Connect(function(dt)
 	touch.possess.Visible = inRun
 	touch.blank.Visible = inRun
 	touch.reload.Visible = inRun and clip ~= nil and (player:GetAttribute("Body") or "") == "" and not ammo.gunAttack().graze -- (a Hummingbird never reloads)
-	-- The "[E] possess" tag over a weakened enemy names the button for phones and controllers.
+	-- The "[E] possess" tag over a weakened enemy names the button for phones and controllers. In grey, "no spirit", over
+	-- one you can't pay for (special.canPay; not while watching someone else's run, where your spirit isn't theirs).
 	local tagText = touch.active and "POSSESS!" or ("[" .. pad.key("Y", "E") .. "] possess")
 	for _, m in ipairs(enemyFolder:GetChildren()) do
 		local tag = m:FindFirstChild("Weak") and m:FindFirstChild("Core") and m.Core:FindFirstChild("Tag")
 		local label = tag and tag:FindFirstChildOfClass("TextLabel")
-		if label and label.Text ~= tagText then label.Text = tagText end
+		local can = not inRun or special.canPay(m)
+		local words = can and tagText or "no spirit"
+		if label and label.Text ~= words then
+			label.Text = words
+			label.TextColor3 = can and Color3.fromRGB(210, 150, 255) or Color3.fromRGB(150, 145, 160)
+		end
 	end
+	hud.spiritUpdate(inRun and not lob.watch.on)
 	if touch.active and root then
 		local inside = (player:GetAttribute("Body") or "") ~= ""
 		local near = false
 		for _, m in ipairs(enemyFolder:GetChildren()) do
 			if m:FindFirstChild("Weak") then
-				-- (Or farther, for your Graftvine graft.)
-				if not inside and (((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2) or special.canGraft(m, root)) then
+				-- (Or farther, for your Graftvine graft. Not one you can't pay for: the button stays dim.)
+				if not inside and (((m:GetPivot().Position - root.Position) * flat).Magnitude < Shared.possessRange(player) + (m:GetAttribute("Radius") or 2) or special.canGraft(m, root)) and special.canPay(m) then
 					near = true
 				end
 			end

@@ -1606,9 +1606,10 @@ fxFolder.Name = "Effects"
 fxFolder.Parent = workspace
 
 -- An expanding ring on the floor.
-local function ring(pos, radius, color, seconds)
+-- (from: the radius it starts at, 1 unless given.)
+local function ring(pos, radius, color, seconds, from)
 	local p = make("Part", {
-		Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 2, 2), CFrame = CFrame.new(pos.X, 0.3, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+		Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, (from or 1) * 2, (from or 1) * 2), CFrame = CFrame.new(pos.X, 0.3, pos.Z) * CFrame.Angles(0, 0, math.rad(90)),
 		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.2,
 	}, fxFolder)
 	TweenService:Create(p, TweenInfo.new(seconds or 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(0.2, radius * 2, radius * 2), Transparency = 1 }):Play()
@@ -1760,17 +1761,18 @@ function hitFx.glance(at, normal, color, n, bright)
 			local a = base + k * math.pi
 			dir = Vector3.new(math.cos(a), 0.4, math.sin(a)).Unit
 		end
-		local part = make("Part", { Size = Vector3.new(0.09, 0.09, 0.8), CFrame = CFrame.lookAt(at, at + dir), Material = bright and Enum.Material.Neon or Enum.Material.SmoothPlastic,
+		-- (0.2 studs thick: thinner was under a point wide on a phone.)
+		local part = make("Part", { Size = Vector3.new(0.2, 0.2, 0.8), CFrame = CFrame.lookAt(at, at + dir), Material = bright and Enum.Material.Neon or Enum.Material.SmoothPlastic,
 			Color = color, Transparency = bright and 0.15 or 0, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
 		local to = at + dir * 1.8
-		TweenService:Create(part, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.lookAt(to, to + dir), Size = Vector3.new(0.05, 0.05, 0.3), Transparency = 1 }):Play()
+		TweenService:Create(part, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.lookAt(to, to + dir), Size = Vector3.new(0.1, 0.1, 0.3), Transparency = 1 }):Play()
 		task.delay(0.17, function() part:Destroy() end)
 	end
 end
 -- n dull chips of stone dropping from at to the floor close by, fading as they fall (under a quarter of a second).
--- None at the lowest effects level.
+-- Just one at the lowest effects level, so a shot on stone still shows something there.
 function hitFx.chips(at, color, n)
-	if perf.level < 2 then return end
+	if perf.level < 2 then n = math.min(n, 1) end
 	for _ = 1, n do
 		local a = math.random() * math.pi * 2
 		local part = make("Part", { Size = Vector3.new(0.3, 0.2, 0.26), CFrame = CFrame.new(at) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), Material = Enum.Material.Slate,
@@ -2369,17 +2371,23 @@ local function flashModel(model, color, seconds, fill)
 		if h.Parent and h:GetAttribute("Token") == token then h.Enabled = false end
 	end)
 end
+-- Whether model's red attack warning (the "windup" effect, which sets WindupUntil on this screen) is still showing on
+-- its Flash glow: hit and block tints then leave that glow alone, so a hit can't recolour the warning or end it early.
+local function windingUp(model)
+	return os.clock() < (model:GetAttribute("WindupUntil") or 0)
+end
 -- The flash on something a hit got through to (the "ehit" effect, a Firing Range dummy): white for 0.12 s at every
 -- quality level; under Calmer effects a softer tint, at most about three a second on each. A weak enemy gets no white
 -- at all: its own purple glow brightens for the same moment instead, so it stays plainly purple however fast it's
--- shot. (So the Flash glow is never switched on over the Weak one, and the two can't fight: see weakMoment.)
+-- shot. (So the Flash glow is never switched on over the Weak one, and the two can't fight: see weakMoment.) A flash
+-- still showing runs out before the next starts, with a gap after it: the server sends one about every 0.083 s under
+-- steady fire, so a fast gun reads as 0.12 s on, about 0.05 s off. An enemy's red attack warning (windingUp) keeps the
+-- glow: no white over it.
 local function hitFlash(model)
 	if typeof(model) ~= "Instance" or not model.Parent then return end
-	if prefs.calm then
-		local now = os.clock()
-		if now - (model:GetAttribute("CalmFlashAt") or 0) < 0.33 then return end
-		model:SetAttribute("CalmFlashAt", now) -- (on this screen only)
-	end
+	local now = os.clock()
+	if now - (model:GetAttribute("HitFlashAt") or -1) < (prefs.calm and 0.33 or 0.16) then return end
+	model:SetAttribute("HitFlashAt", now) -- (on this screen only)
 	local glow = model:FindFirstChild("Weak")
 	if glow and glow:IsA("Highlight") then
 		local base = glow:GetAttribute("BaseFill")
@@ -2395,6 +2403,7 @@ local function hitFlash(model)
 		end)
 		return
 	end
+	if windingUp(model) then return end
 	flashModel(model, WHITE, 0.12, prefs.calm and 0.6 or nil)
 end
 
@@ -2408,6 +2417,7 @@ local function leanFrom(model, dir, mine)
 	local s = anim[model]
 	local d = dir * flat
 	if not s or d.Magnitude < 0.001 then return end
+	if mine then s.myHitAt, s.myLeanDir = os.clock(), d.Unit end -- (for the turning-weak moment's big lean, see weakMoment)
 	local amp = (mine and 1 or 0.5) * (prefs.calm and 0.5 or 1)
 	s.leanAmp = math.max(amp, s.leanAmp * s.lean) -- (a teammate's shot doesn't cut short your own lean)
 	s.leanDir = d.Unit
@@ -2416,54 +2426,62 @@ end
 
 -- A shot an enemy's shield or stone stopped (the "block" effect). at: on the shield's face (the enemy's middle for
 -- stone); kind (Shared.blockKind): "reduced", part got through (a grey-blue tint in place of the white hit flash, a
--- shudder, two dull sparks and a clank), "full", nothing did (two bright sparks and a ting, no tint), or "stone" (a
--- spark, two stone chips and a crack). nil (an older server) shows as full. model: the enemy, if it was sent.
+-- shudder, two dull sparks and a clank), "full", nothing did (a dark steel tint, two bright sparks and a ting), or
+-- "stone" (a spark, two stone chips and a crack; one chip at the lowest effects level). So white is hurt, grey-blue
+-- hurt a little, dark steel nothing got through, each seen with the sound off. nil (an older server) shows as full.
+-- model: the enemy, if it was sent. (Neither tint goes over a weak one's purple glow, see hitFlash, nor over a red
+-- attack warning, see windingUp.)
 local function blockedHit(at, kind, model)
 	local mid = typeof(model) == "Instance" and model:IsA("Model") and model.Parent and model:GetPivot().Position
 	local out = mid and (at - mid) * flat
 	local normal = out and out.Magnitude > 0.1 and out.Unit or nil -- (the shield's face: from its middle out to at)
+	local tint = mid and not model:FindFirstChild("Weak") and not windingUp(model)
 	if kind == "stone" then
 		hitFx.glance(at, normal, Color3.fromRGB(205, 210, 218), 1, true)
 		hitFx.chips(at, Color3.fromRGB(118, 118, 126), 2)
 		hitSound("crack")
 	elseif kind == "reduced" then
-		if mid then
-			-- (Not over a weak one's purple glow: see hitFlash.)
-			if not model:FindFirstChild("Weak") then flashModel(model, Color3.fromRGB(140, 160, 190), 0.12, prefs.calm and 0.65 or 0.35) end
-			if anim[model] and not prefs.calm then anim[model].shudder = 1 end
-		end
+		if tint then flashModel(model, Color3.fromRGB(140, 160, 190), 0.12, prefs.calm and 0.65 or 0.35) end
+		if mid and anim[model] and not prefs.calm then anim[model].shudder = 1 end
 		hitFx.glance(at, normal, Color3.fromRGB(150, 156, 168), 2, false)
 		hitSound("clank")
 	else
+		if tint then flashModel(model, Color3.fromRGB(70, 75, 90), 0.12, prefs.calm and 0.7 or 0.5) end
 		hitFx.glance(at, normal, Color3.fromRGB(215, 220, 230), 2, true)
 		hitSound("ting")
 	end
 end
 
 -- The hit that makes an enemy possessable (the "weak" effect, as its purple glow comes on), at every quality level:
--- its pose holds a tenth of a second under a big flinch, and a big lean the way the shot went if your screen just saw
--- it land (the stagger, see animate); a ring spreads on the floor under it, gone within 0.4 s; and a crack sounds
--- under the "weak" sound, always (not through the hit-sound limit). The ring is the possession purple, or grey on your
--- screen while you can't pay for this one (special.canPay), so purple still means "take it"; anyone watching sees
--- purple, and the kneeling mini boss can always be paid for. The mini boss's moment is larger and deeper.
+-- its pose holds a tenth of a second under a big flinch, and a big lean the way your shot went if one of your own
+-- landed on it in the last 0.4 s (the stagger, see animate; keyed to your last impact, as this message comes a round
+-- trip after the lean has settled; never for a teammate's); a ring spreads on the floor from its body's edge out to
+-- 2.5 studs past it (3.5 for the mini boss), gone within 0.4 s; and a crack sounds under the "weak" sound, always (not
+-- through the hit-sound limit). The ring is the possession purple, or grey on your screen while you can't pay for
+-- this one (special.canPay), so purple still means "take it"; anyone watching sees purple, and the kneeling mini boss
+-- can always be paid for. The mini boss's moment is larger and deeper. Calmer effects: half the stagger and lean, no
+-- hold. Only on a live enemy, looked at a frame later: a shot that turns it weak and one that kills it in the same
+-- moment ("weak" then "edie") play none of it over its death.
 local function weakMoment(model)
-	local ok = typeof(model) == "Instance" and model:IsA("Model") and model.Parent ~= nil
-	local def = ok and Shared.ENEMIES[model:GetAttribute("Kind") or ""]
-	local mini = def and def.mini == true
-	playSound("snap", mini and 0.95 or nil)
-	if not ok then return end
-	local flash = model:FindFirstChild("Flash")
-	if flash then flash.Enabled = false end -- (the purple glow takes over at once, see hitFlash)
-	local radius = model:GetAttribute("Radius") or 2
-	local can = mini or player:GetAttribute("InRun") ~= true or special.canPay(model)
-	ring(model:GetPivot().Position, mini and radius + 1.5 or math.max(2, radius + 0.6), can and PURPLE or Color3.fromRGB(150, 145, 160), 0.4)
-	local s = anim[model]
-	if s then
-		local now = os.clock()
-		s.holdUntil, s.holdAt = now + 0.1, now
-		s.stagger = mini and 1.3 or 1
-		if s.lean > 0 then s.leanAmp, s.lean = math.max(s.leanAmp, 2), 1 end
-	end
+	task.delay(0, function()
+		if typeof(model) ~= "Instance" or not model:IsA("Model") or model.Parent ~= enemyFolder then return end
+		local def = Shared.ENEMIES[model:GetAttribute("Kind") or ""]
+		local mini = def and def.mini == true
+		local calm = prefs.calm
+		playSound("snap", mini and 0.95 or nil)
+		local flash = model:FindFirstChild("Flash")
+		if flash then flash.Enabled = false end -- (the purple glow takes over at once, see hitFlash)
+		local radius = model:GetAttribute("Radius") or 2
+		local can = mini or player:GetAttribute("InRun") ~= true or special.canPay(model)
+		ring(model:GetPivot().Position, radius + (mini and 3.5 or 2.5), can and PURPLE or Color3.fromRGB(150, 145, 160), 0.4, radius)
+		local s = anim[model]
+		if s then
+			local now = os.clock()
+			if not calm then s.holdUntil, s.holdAt = now + 0.1, now end
+			s.stagger = (mini and 1.3 or 1) * (calm and 0.5 or 1)
+			if now - s.myHitAt < 0.4 then s.leanAmp, s.lean, s.leanDir = calm and 1 or 2, 1, s.myLeanDir end
+		end
+	end)
 end
 
 -- The lobby (filled in further down). Effects from the dungeon only matter to you if you're down there or
@@ -2693,6 +2711,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		weakMoment(a)
 	elseif kind == "windup" then
 		flashModel(a, RED, 0.6)
+		if typeof(a) == "Instance" then a:SetAttribute("WindupUntil", os.clock() + 0.6) end -- (on this screen only: see windingUp)
 		if anim[a] then anim[a].windupUntil = os.clock() + 0.6 end
 	elseif kind == "possess" then
 		ring(a, 8, PURPLE, 0.5)
@@ -2800,7 +2819,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 			eclipse = "Falling stars land in the circles: keep moving! Its crescents curve.",
 			automaton = "When time stops, get out through a gap before the ring closes in!",
 			heartwood = "Roots break along the lines. Petals hang, then ride the wind!",
-			warden = "Dodge its lunge, then hit it while its shears are stuck!",
+			warden = "Dodge its lunge, then hit its back or its stuck shears!",
 		}
 		local hint = hints[b] or "Dodge the patterns. Possess the Boneheads it calls in."
 		local colors = { bell = GOLD, eclipse = Color3.fromRGB(255, 205, 130), automaton = Color3.fromRGB(255, 215, 140), heartwood = Color3.fromRGB(225, 180, 255), warden = Color3.fromRGB(170, 225, 140) }
@@ -3047,7 +3066,7 @@ local function stateFor(model)
 	local s = anim[model]
 	if s then return s end
 	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, shudder = 0,
-		lean = 0, leanAmp = 0, leanDir = Vector3.xAxis, stagger = 0, holdUntil = 0, holdAt = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
+		lean = 0, leanAmp = 0, leanDir = Vector3.xAxis, myHitAt = -10, myLeanDir = Vector3.xAxis, stagger = 0, holdUntil = 0, holdAt = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
 	for _, w in ipairs(model:GetDescendants()) do
 		if w:IsA("Weld") and w.Name == "Anim" and w.Part1 then
 			table.insert(s.parts, { weld = w, c0 = w.C0, part = w.Part1, size = w.Part1.Size })
@@ -3067,8 +3086,9 @@ local function animate(model, kind, dt, now, opts)
 	local core = model:FindFirstChild("Core")
 	if not core then return end
 	local s = stateFor(model)
-	-- (Just turned weak: its pose holds still a moment, its clock stopped, see weakMoment.)
-	if now < s.holdUntil then now, dt = s.holdAt, 0 end
+	-- (Just turned weak: its pose holds still a moment, its clock stopped, see weakMoment. Never once it's dying, so its
+	-- death spin can't freeze and jump.)
+	if now < s.holdUntil and not opts.dying then now, dt = s.holdAt, 0 end
 	-- A Gargoyle or a Mourner sitting as stone: grey (block stand-ins too, which move no further here), and perfectly
 	-- still.
 	local stone = model:GetAttribute("Stone") == true
@@ -3100,15 +3120,15 @@ local function animate(model, kind, dt, now, opts)
 	if stone then move, s.kick, s.squash, s.shudder, s.lean, s.stagger = 0, 0, 0, 0, 0, 0 end
 	-- (A shield taking a hit that partly got through: a quick shake, a fifth of a second, see blockedHit.)
 	local shudder = math.sin(now * 80) * s.shudder
-	-- (A shot landing, see leanFrom: slid up to a quarter of a stud and tipped up to 10 degrees the way it went, for a
-	-- small enemy; less for a big one or a boss. Settles in about a tenth of a second.)
+	-- (A shot landing, see leanFrom: your own slides a small enemy up to 0.4 studs and tips it up to 14 degrees the way
+	-- it went, enough to see on a phone; less for a big one or a boss. Settles in about a tenth of a second.)
 	local lean = CFrame.identity
 	if s.lean > 0 then
 		local k = s.lean * s.leanAmp * math.clamp(2 / (model:GetAttribute("Radius") or 2), 0.25, 1)
 		local d = core.CFrame:VectorToObjectSpace(s.leanDir)
 		local axis = Vector3.new(0, 1, 0):Cross(d)
-		lean = CFrame.new(d * 0.25 * k)
-		if axis.Magnitude > 0.01 then lean *= CFrame.fromAxisAngle(axis.Unit, math.rad(10) * k) end
+		lean = CFrame.new(d * 0.4 * k)
+		if axis.Magnitude > 0.01 then lean *= CFrame.fromAxisAngle(axis.Unit, math.rad(14) * k) end
 	end
 
 	local idle = stone and 0 or math.sin(now * 2.2 + s.seed)
@@ -6383,7 +6403,7 @@ end)
 -- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
 -- (fight: fight rooms started this run; lesson: the one a tip was last taught in, so it's one lesson a room. The rest
 -- are for the roll and ward tips and the lobby's guide, below.)
-local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, spirited = false, arrived = true, atForge = false }
+local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, spirited = false, shielded = false, arrived = true, atForge = false }
 -- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
 tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
 tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
@@ -6527,6 +6547,21 @@ function tip.spirit()
 		end
 		local remote = remotes:FindFirstChild("TipSeen")
 		if remote then remote:FireServer("spirit") end
+		return true
+	end)
+end
+-- The first time one of your own shots is stopped by a shield (not stone), in a run: what to do about it, once for
+-- good. (Not kept as seen if its turn comes once you're down or out of the run.)
+function tip.shield()
+	if tip.shielded or player:GetAttribute("InRun") ~= true or tip.seen("shield") then return end
+	tip.shielded = true
+	hud.showToast("Shields stop shots from the front. Shoot it from the side or back!", Color3.fromRGB(150, 210, 255), 4, function()
+		if not tip.inRun() then
+			tip.shielded = false
+			return false
+		end
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("shield") end
 		return true
 	end)
 end
@@ -7605,6 +7640,7 @@ RunService.RenderStepped:Connect(function(dt)
 						-- (One that got through leans the enemy's picture the way the shot went: leanFrom.)
 						if not b.pierce or shielded then
 							if blocked then bulletLook.blocked(b, to, shielded and t.look * flat or nil) else bulletLook.impact(b, to) leanFrom(t.model, step, b.owner == player) end
+							if shielded and b.owner == player and not b.enemy then tip.shield() end -- (your first shot a shield stops)
 							if t.dummy then range.hit(t.dummy, b) end
 							removeBullet(b)
 							break

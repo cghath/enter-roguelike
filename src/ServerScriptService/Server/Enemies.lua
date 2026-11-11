@@ -86,13 +86,14 @@ local function spawnEnemy(kind, room, pos, golden)
 			round.CornerRadius = UDim.new(0.5, 0)
 			round.Parent = f
 		end
-		-- A notch where it turns weak (put there by updateNotch): a thin pale tick edged dark, a little taller than the
-		-- bar, so it reads over the fill and the empty part alike. None on an enemy that can't be possessed.
+		-- A notch where it turns weak (put there by updateNotch): a pale tick 2 px wide edged dark, two and a half times
+		-- as tall as the bar, so it reads over the fill and the empty part alike, on a phone too. None on an enemy that
+		-- can't be possessed.
 		if Shared.weakNotch(kind) then
 			local notch = Instance.new("Frame")
 			notch.Name = "Notch"
 			notch.AnchorPoint = Vector2.new(0.5, 0.5)
-			notch.Size = UDim2.new(0.02, 1, 1.5, 0)
+			notch.Size = UDim2.new(0, 2, 2.5, 0)
 			notch.BackgroundColor3 = Color3.fromRGB(240, 236, 228)
 			notch.BorderSizePixel = 0
 			notch.ZIndex = 2

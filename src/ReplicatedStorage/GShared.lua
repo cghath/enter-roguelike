@@ -1320,8 +1320,8 @@ end
 -- Tutorial tips each player sees once for good (the profile keeps the ones they've seen, as tips; their screen
 -- tells the server through the TipSeen remote). Only these ids are kept. (forge: they've stood at the Soul Forge
 -- while the lobby's gold line led there, so the returning player's guide is done. leap: their first Graftvine leap.
--- spirit: their first possession that spends a pip of Shared.SPIRIT.)
-Shared.TIPS = { roll = true, ward = true, forge = true, leap = true, spirit = true }
+-- spirit: their first possession that spends a pip of Shared.SPIRIT. shield: the first of their shots a shield stops.)
+Shared.TIPS = { roll = true, ward = true, forge = true, leap = true, spirit = true, shield = true }
 -- The saved list of seen tips as a set: known ids only (an old save without one is an empty set).
 function Shared.cleanTips(list)
 	local set = {}

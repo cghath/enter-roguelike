@@ -127,12 +127,47 @@ These were built and read through, but nobody has watched them happen. Each take
 
 ---
 
-### Hits (asked by Nico, 2026-11-11, before any hit-effect work)
+## Hit effects, first three (branch `hit-feel`), added 2026-11-11
 
-- [ ] At the lowest graphics setting with sound off, can you tell that you hit an enemy?
-- [ ] Can you see the small health bar over an ordinary enemy at all?
-- [ ] Shoot a purple enemy with a fast gun. Does it stay visibly purple, or does it flash white most of the time?
-- [ ] On the Hedgewarden or a Shield Knight, can you tell a shot on the shield from a shot that hurt it?
+Built from the team's ideas after you played another bullet-hell game for inspiration. Nobody has seen these on
+screen: Mason built them, and Quinn and Nico reviewed them by reading the code. Everything here is yours to judge.
+
+### On PC (about 10 minutes)
+
+- [ ] **Does shooting an enemy feel better?** Each hit should flash a little longer and tip the enemy away from
+  your shot. Too much, too little, or right?
+- [ ] **Blocked hits.** Shoot a Shield Knight's shield: a grey-blue tint, a shudder, sparks and a clank, with no
+  white flash. Shoot it in the back: the normal white hit. A Bulwark Knight's tower shield: a dark tint and a ting.
+  A stone Gargoyle or Mourner: a crack and chips. Can you tell them apart without thinking?
+- [ ] **The sounds.** You asked for bold and chunky. Are the clank, ting, crack and the turning-weak crack bold
+  enough, too loud, or grating over a long fight? (They are existing sounds pitched and cut short, not new ones.)
+- [ ] **The Hedgewarden.** Shoot its front, then its back, then while its shears are stuck. Is it now obvious which
+  hits count? Its hint now tells you to hit its back or its stuck shears.
+- [ ] **Does its red attack warning still show while you're shooting it?** It must never be hidden by a hit.
+- [ ] **The moment an enemy turns purple**: a short freeze and stagger, a ring on the floor and a crack. Does it
+  feel like "now it's yours"? With no spirit, the ring is grey.
+- [ ] **A purple enemy under a fast gun** stays visibly purple (it should brighten on each hit, never go white).
+- [ ] **The notch** on enemy health bars marks where it turns purple. Can you see it? Is it useful?
+- [ ] **A fast gun on one enemy**: the flashes should read as separate hits, not one solid white.
+- [ ] **Calmer effects** (in settings): everything above should be gentler, and still readable.
+- [ ] **A shotgun on Boneheads**: an enemy that is made weak and killed by the same blast should just die, with no
+  purple ring on the corpse.
+
+### On a real phone
+
+- [ ] At the lowest graphics setting with sound off, can you tell that you hit an enemy? Does it visibly react?
+- [ ] Can you see the notch on an ordinary enemy's small health bar without squinting? And on the Hedgewarden's bar
+  at the top?
+- [ ] When an enemy turns purple, do you notice the ring and the stagger?
+- [ ] Shoot the Hedgewarden from the front and from behind with the sound off. Can you tell which is which?
+- [ ] Shoot a Bulwark Knight's shield at the lowest graphics with the sound off. Does it look like a miss?
+- [ ] On mobile data: when your shot turns an enemy purple, does the bigger flinch make it feel like yours?
+
+### With a second player
+
+- [ ] On the same enemy, can you tell your hits from theirs? (Yours should tip it about twice as far.)
+- [ ] With a teammate firing a very fast gun, do your own hit sounds still play? (All hit sounds share one limit.)
+- [ ] Both shooting the Hedgewarden's shield: is the feedback still clear?
 
 ---
 

@@ -937,6 +937,9 @@ test("cleanTips keeps known tip ids only, and an old save without any is an empt
 	for id in pairs(Shared.TIPS) do
 		if type(id) ~= "string" then bad("tip id %s isn't a string", tostring(id)) end
 	end
+	-- The shield tip (the first of your shots a shield stops): kept, and a save from before it loads unchanged.
+	if not Shared.TIPS.shield or not Shared.cleanTips({ "roll", "shield" }).shield then bad("the shield tip isn't a kept tip id") end
+	if not deepEqual(Shared.cleanTips({ "roll", "ward", "forge", "leap", "spirit" }), { roll = true, ward = true, forge = true, leap = true, spirit = true }) then bad("a save from before the shield tip doesn't load as it was") end
 end)
 
 test("the Hall of Arms and the Soul Forge have room for every gun, a few more, and no two too close", function(bad)

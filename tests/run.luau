@@ -657,6 +657,59 @@ test("the Hedge Court holds the Hedgewarden: a mini boss, not the floor's boss, 
 	end
 end)
 
+test("a blocked hit says its kind: reduced through a shield, full off a tower shield, stone off stone", function(bad)
+	local E = Shared.ENEMIES
+	local want = { knight = "reduced", warden = "reduced", bulwark = "full" }
+	for kind, def in pairs(E) do
+		if def.shield then
+			if type(def.shield) ~= "number" or def.shield < 0 or def.shield >= 1 then bad("%s's shield lets %s through, not a share below 1", kind, tostring(def.shield)) end
+			if not want[kind] then bad("%s has a shield the blocked-hit look doesn't know of", kind) end
+		end
+	end
+	for kind, k in pairs(want) do
+		local got = E[kind] and Shared.blockKind(E[kind], false)
+		if got ~= k then bad("a shot on %s's shield is %s, not %s", kind, tostring(got), k) end
+	end
+	for _, kind in ipairs({ "gargoyle", "mourner", "bulwark", "knight" }) do
+		if Shared.blockKind(E[kind], true) ~= "stone" then bad("%s sitting as stone isn't a stone block", kind) end
+	end
+end)
+
+test("a shield stops shots at its front only", function(bad)
+	local c, s = math.cos, math.sin
+	-- (A shield facing +Z; shots coming in at an angle off head on, in degrees.)
+	local function at(deg) local r = math.rad(deg) return Shared.hitsShield(s(r), -c(r), 0, 1) end
+	if not at(0) then bad("a head-on shot isn't stopped") end
+	if not at(60) or not at(-60) then bad("a shot 60 degrees off head on isn't stopped") end
+	if at(80) or at(-80) then bad("a shot 80 degrees off head on is stopped") end
+	if at(90) or at(180) then bad("a shot from the side or behind is stopped") end
+	if Shared.hitsShield(0, 0, 0, 1) then bad("a shot that isn't moving is stopped") end
+	if not Shared.hitsShield(0, -50, 0, 1) then bad("a fast head-on shot isn't stopped (the shot's speed must not count)") end
+end)
+
+test("the hit-sound limiter lets a burst through, then about rate a second", function(bad)
+	local lim = Shared.newLimiter(10, 3)
+	local n = 0
+	for _ = 1, 6 do
+		if Shared.limiterTake(lim, 100) then n += 1 end
+	end
+	if n ~= 3 then bad("%d of 6 at once got through, not the burst of 3", n) end
+	if Shared.limiterTake(lim, 100.05) then bad("one got through half a gap later") end
+	if not Shared.limiterTake(lim, 100.15) then bad("none got through a gap later") end
+	-- (A long quiet spell fills it back to the burst, no more.)
+	n = 0
+	for _ = 1, 6 do
+		if Shared.limiterTake(lim, 200) then n += 1 end
+	end
+	if n ~= 3 then bad("%d of 6 got through after a long wait, not the burst of 3", n) end
+	-- (Sixty tries over a second, one every 1/60 s: about the burst plus rate.)
+	lim, n = Shared.newLimiter(18, 4), 0
+	for k = 0, 59 do
+		if Shared.limiterTake(lim, 10 + k / 60) then n += 1 end
+	end
+	if n < 18 or n > 23 then bad("%d of 60 tries in a second got through, not about 22", n) end
+end)
+
 test("exactly one mini boss spawns on every tier, never golden; other counts follow the tier", function(bad)
 	local w, thistle = Shared.ENEMIES.warden, Shared.ENEMIES.thistle
 	for _, d in ipairs(Shared.DIFFICULTY) do

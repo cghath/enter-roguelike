@@ -163,6 +163,11 @@ local SOUNDS = {
 	dieMetal = { id = 9116669163, volume = 0.45, speed = 1.1 }, -- "Metal Impact 6": a hard clang
 	dieStone = { id = 9118588165, volume = 0.55 }, -- "Rock Drop 10": a rock dropping and breaking
 	dieMagic = { id = 9120288772, volume = 0.4, speed = 1.5 }, -- the tuning fork, high: a bright chime
+	-- A shot stopped by a shield or stone (the "block" effect): death sounds, pitched and cut short. A shield that let
+	-- part through clanks low and dull; one that let nothing through rings a bright ting; stone cracks sharp.
+	clank = { id = 9116669163, volume = 0.55, speed = 0.75, cut = 0.16, fade = 0.1 },
+	ting = { id = 9116669163, volume = 0.5, speed = 1.7, cut = 0.14, fade = 0.1 },
+	crack = { id = 9118588165, volume = 0.55, speed = 1.6, cut = 0.14, fade = 0.1 },
 	-- One beat of the low-health heartbeat (played twice, "lub-dub"): "Acoustic Whomps 6", a boomy thump.
 	thump = { id = 9113042060, volume = 0.55 },
 	-- Guns with a shot sound of their own (GUN_SOUNDS; all Pro Sound Effects). fade: seconds to fade out after cut.
@@ -238,6 +243,12 @@ local function playSound(name, speed)
 			if sound.Parent then TweenService:Create(sound, TweenInfo.new(s.fade or 0.8), { Volume = 0 }):Play() end
 		end)
 	end
+end
+-- Hit sounds share one limit (Shared.newLimiter): about 18 a second over everything, 4 at once, so four fast guns on
+-- one enemy don't stack into noise. (The blocked-hit sounds use it; the plain hit sound doesn't yet.)
+local hitSounds = Shared.newLimiter(18, 4)
+local function hitSound(name, speed)
+	if Shared.limiterTake(hitSounds, os.clock()) then playSound(name, speed) end
 end
 
 -- A gun's shot sound (GUN_SOUNDS): every gun has its own; anything else that fires (a possessed body) uses the shared
@@ -1728,6 +1739,41 @@ function hitFx.notes(at, color, n)
 		task.delay(0.75, function() board:Destroy() holder:Destroy() end)
 	end
 end
+-- n short streaks glancing off a shield's face at at (normal: the flat way the face points, the side the shot came
+-- from; nil: any way), out to either side, gone within a fifth of a second. bright: lit steel (a full block); else
+-- dull. None at the lowest effects level.
+function hitFx.glance(at, normal, color, n, bright)
+	if perf.level < 2 then return end
+	local base = math.random() * math.pi * 2
+	for k = 1, n do
+		local dir
+		if normal then
+			local side = Vector3.new(-normal.Z, 0, normal.X) * (k % 2 == 0 and 1 or -1)
+			dir = (normal * 0.6 + side * (0.8 + math.random() * 0.4) + Vector3.new(0, 0.35, 0)).Unit
+		else
+			local a = base + k * math.pi
+			dir = Vector3.new(math.cos(a), 0.4, math.sin(a)).Unit
+		end
+		local part = make("Part", { Size = Vector3.new(0.09, 0.09, 0.8), CFrame = CFrame.lookAt(at, at + dir), Material = bright and Enum.Material.Neon or Enum.Material.SmoothPlastic,
+			Color = color, Transparency = bright and 0.15 or 0, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local to = at + dir * 1.8
+		TweenService:Create(part, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { CFrame = CFrame.lookAt(to, to + dir), Size = Vector3.new(0.05, 0.05, 0.3), Transparency = 1 }):Play()
+		task.delay(0.17, function() part:Destroy() end)
+	end
+end
+-- n dull chips of stone dropping from at to the floor close by, fading as they fall (under a quarter of a second).
+-- None at the lowest effects level.
+function hitFx.chips(at, color, n)
+	if perf.level < 2 then return end
+	for _ = 1, n do
+		local a = math.random() * math.pi * 2
+		local part = make("Part", { Size = Vector3.new(0.3, 0.2, 0.26), CFrame = CFrame.new(at) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), Material = Enum.Material.Slate,
+			Color = color, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }, fxFolder)
+		local to = Vector3.new(at.X + math.cos(a) * 1.2, 0.3, at.Z + math.sin(a) * 1.2)
+		TweenService:Create(part, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(to) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), Transparency = 1 }):Play()
+		task.delay(0.23, function() part:Destroy() end)
+	end
+end
 do
 	local C = Color3.fromRGB
 	local puff = function(at, color, n, kind) bulletLook.puff(at, color, perf.n(n, 0.5, 0), kind) end
@@ -1864,6 +1910,13 @@ function bulletLook.impact(b, pos)
 		task.delay(0.11, function() flash:Destroy() end)
 	end
 	if c and c.burst and (mine or perf.level >= 2) then bulletLook.puff(at, color, 1, "burst", c, mine and 5 or 3.5) end
+end
+-- Where a player's shot is stopped by a raised shield or by stone: in place of bulletLook.impact, only a glint of
+-- steel off your own (normal: the shield's facing, nil for stone). The server's "block" effect shows the rest on
+-- everyone's screen (blockedHit).
+function bulletLook.blocked(b, pos, normal)
+	if not b.style or b.enemy or b.owner ~= player then return end
+	hitFx.glance(Vector3.new(pos.X, Y, pos.Z), normal, Color3.fromRGB(185, 190, 200), 1, false)
 end
 
 -- A crackling bolt of lightning from a to b (the Storm Coil's arcs, sparks on what it stuns, its muzzle): a jagged
@@ -2293,7 +2346,8 @@ function debris.burst(pos, color, kind)
 	if ((pos - camera.CFrame.Position) * flat).Magnitude < 90 then debris.atScreen(pos, color, p, p.fly) end
 end
 
-local function flashModel(model, color, seconds)
+-- (fill: how see-through the glow is, 0.2 unless given.)
+local function flashModel(model, color, seconds, fill)
 	if not model or not model.Parent then return end
 	-- One glow per model, reused: Roblox only shows 31 glows at once, and the purple "weak" glow must not lose out.
 	local h = model:FindFirstChild("Flash")
@@ -2301,6 +2355,7 @@ local function flashModel(model, color, seconds)
 		h = make("Highlight", { Name = "Flash", FillTransparency = 0.2, OutlineTransparency = 1, DepthMode = Enum.HighlightDepthMode.Occluded }, model)
 	end
 	h.FillColor = color
+	h.FillTransparency = fill or 0.2
 	h.Enabled = true
 	local token = (h:GetAttribute("Token") or 0) + 1
 	h:SetAttribute("Token", token)
@@ -2310,6 +2365,31 @@ local function flashModel(model, color, seconds)
 end
 
 local anim = {} -- model -> its animation state (see Animation below)
+
+-- A shot an enemy's shield or stone stopped (the "block" effect). at: on the shield's face (the enemy's middle for
+-- stone); kind (Shared.blockKind): "reduced", part got through (a grey-blue tint in place of the white hit flash, a
+-- shudder, two dull sparks and a clank), "full", nothing did (two bright sparks and a ting, no tint), or "stone" (a
+-- spark, two stone chips and a crack). nil (an older server) shows as full. model: the enemy, if it was sent.
+local function blockedHit(at, kind, model)
+	local mid = typeof(model) == "Instance" and model:IsA("Model") and model.Parent and model:GetPivot().Position
+	local out = mid and (at - mid) * flat
+	local normal = out and out.Magnitude > 0.1 and out.Unit or nil -- (the shield's face: from its middle out to at)
+	if kind == "stone" then
+		hitFx.glance(at, normal, Color3.fromRGB(205, 210, 218), 1, true)
+		hitFx.chips(at, Color3.fromRGB(118, 118, 126), 2)
+		hitSound("crack")
+	elseif kind == "reduced" then
+		if mid then
+			flashModel(model, Color3.fromRGB(140, 160, 190), 0.12, prefs.calm and 0.65 or 0.35)
+			if anim[model] and not prefs.calm then anim[model].shudder = 1 end
+		end
+		hitFx.glance(at, normal, Color3.fromRGB(150, 156, 168), 2, false)
+		hitSound("clank")
+	else
+		hitFx.glance(at, normal, Color3.fromRGB(215, 220, 230), 2, true)
+		hitSound("ting")
+	end
+end
 
 -- The lobby (filled in further down). Effects from the dungeon only matter to you if you're down there or
 -- watching; in the lobby only these personal ones get through.
@@ -2369,8 +2449,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		burst(a, color, 8, 0.5)
 		playSound("roll", 1.6)
 	elseif kind == "block" then
-		burst(a, Color3.fromRGB(220, 230, 255), 5, 0.3)
-		playSound("ehit", 2.4)
+		blockedHit(a, b, c) -- (b: what kind of block, c: the enemy)
 	elseif kind == "boom" then
 		-- An exploding barrel at a (blast radius b).
 		ring(a, b, Color3.fromRGB(255, 120, 50), 0.45)
@@ -2891,7 +2970,7 @@ end
 local function stateFor(model)
 	local s = anim[model]
 	if s then return s end
-	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
+	s = { parts = {}, limbs = {}, meshParts = {}, phase = math.random() * 6, speed = 0, born = os.clock(), kick = 0, squash = 0, shudder = 0, seed = math.random() * 10, shotN = model:GetAttribute("ShotN") or 0 }
 	for _, w in ipairs(model:GetDescendants()) do
 		if w:IsA("Weld") and w.Name == "Anim" and w.Part1 then
 			table.insert(s.parts, { weld = w, c0 = w.C0, part = w.Part1, size = w.Part1.Size })
@@ -2936,7 +3015,10 @@ local function animate(model, kind, dt, now, opts)
 	end
 	s.kick = math.max(0, s.kick - dt * 6)
 	s.squash = math.max(0, s.squash - dt * 6)
-	if stone then move, s.kick, s.squash = 0, 0, 0 end
+	s.shudder = math.max(0, s.shudder - dt * 5)
+	if stone then move, s.kick, s.squash, s.shudder = 0, 0, 0, 0 end
+	-- (A shield taking a hit that partly got through: a quick shake, a fifth of a second, see blockedHit.)
+	local shudder = math.sin(now * 80) * s.shudder
 
 	local idle = stone and 0 or math.sin(now * 2.2 + s.seed)
 	if s.limbs[1] then
@@ -3083,6 +3165,8 @@ local function animate(model, kind, dt, now, opts)
 			fade = k
 			arms.leftArm, arms.rightArm = math.rad(150) * k, math.rad(150) * k
 		end
+		roll += shudder * math.rad(6)
+		yaw += shudder * math.rad(4)
 		for _, p in ipairs(s.parts) do
 			p.weld.C0 = CFrame.new(0, y, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
 		end
@@ -3180,7 +3264,9 @@ local function animate(model, kind, dt, now, opts)
 		yaw = k * math.pi * 3
 		y += k * 1.2
 	end
-	local scale = Vector3.new(1 + sq, 1 - sq, 1 + sq) * grow
+	roll += shudder * math.rad(6)
+	yaw += shudder * math.rad(4)
+	local scale =Vector3.new(1 + sq, 1 - sq, 1 + sq) * grow
 	for _, p in ipairs(s.parts) do
 		local drop = p.size.Y * (1 - scale.Y) / 2 -- keeps the feet on the floor while squashed or shrunk
 		p.weld.C0 = CFrame.new(0, y - drop, 0) * CFrame.Angles(pitch, yaw, roll) * p.c0
@@ -7335,9 +7421,10 @@ RunService.RenderStepped:Connect(function(dt)
 		if r then
 			local cf = m:GetPivot()
 			local def = Shared.ENEMIES[m:GetAttribute("Kind") or ""]
-			-- (Guarded, where the server sets it (the Hedgewarden), says whether its front shield is up right now.)
+			-- (Guarded, which the server sets on every shielded enemy, says whether its front shield is up right now;
+			-- an older server set it only on the Hedgewarden. Stone: a Gargoyle or Mourner everything bounces off.)
 			local guarded = m:GetAttribute("Guarded")
-			table.insert(targets, { model = m, pos = cf.Position, look = cf.LookVector, radius = r,
+			table.insert(targets, { model = m, pos = cf.Position, look = cf.LookVector, radius = r, stone = m:GetAttribute("Stone") == true,
 				shield = def and def.shield and (guarded == true or (guarded == nil and not m:FindFirstChild("Weak") and not m:GetAttribute("GuardDown"))) })
 		end
 	end
@@ -7414,10 +7501,12 @@ RunService.RenderStepped:Connect(function(dt)
 					if math.abs(t.pos.X - to.X) < reach + stepLen and math.abs(t.pos.Z - to.Z) < reach + stepLen
 						and segDist(t.pos, from, to) < reach then
 						-- Piercing shots go through, except into a Shield Knight's shield. (A piercing shot bursts on
-						-- each one it goes through, once.)
-						local shielded = t.shield and stepLen > 0.001 and step.Unit:Dot(t.look) < -0.35
+						-- each one it goes through, once.) A raised shield hit from the front, or stone, shows the small
+						-- blocked look, not the gun's hit. (Judged by the shot's heading as the server does, b.vx, b.vz.)
+						local shielded = t.shield and Shared.hitsShield(b.vx, b.vz, t.look.X, t.look.Z)
+						local blocked = shielded or t.stone
 						if not b.pierce or shielded then
-							bulletLook.impact(b, to)
+							if blocked then bulletLook.blocked(b, to, shielded and t.look * flat or nil) else bulletLook.impact(b, to) end
 							if t.dummy then range.hit(t.dummy, b) end
 							removeBullet(b)
 							break
@@ -7425,7 +7514,7 @@ RunService.RenderStepped:Connect(function(dt)
 						b.struck = b.struck or {}
 						if not b.struck[t.model] then
 							b.struck[t.model] = true
-							bulletLook.impact(b, to)
+							if blocked then bulletLook.blocked(b, to, nil) else bulletLook.impact(b, to) end
 							if t.dummy then range.hit(t.dummy, b) end
 						end
 					end

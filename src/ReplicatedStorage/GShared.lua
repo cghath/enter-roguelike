@@ -465,6 +465,34 @@ Shared.ENEMIES = {
 	heartwood = { floor = 5, name = "The Heartwood", hp = 420, radius = 7, speed = 0, boss = true, color = Color3.fromRGB(200, 120, 255) },
 }
 
+-- Whether a shot going (dx, dz) hits the front of a shield facing (fx, fz, a unit vector): within about 70 degrees
+-- either side of head on. (The server's hit loop and every screen judge it this one way.)
+function Shared.hitsShield(dx, dz, fx, fz)
+	local len = math.sqrt(dx * dx + dz * dz)
+	return len > 0 and (dx * fx + dz * fz) / len < -0.35
+end
+-- What kind of blocked hit an enemy (def) took, for the "block" effect every screen shows: "stone" off a Gargoyle or
+-- Mourner sitting as stone, "full" off a shield that lets nothing through (shield = 0: the Bulwark Knight's),
+-- "reduced" off one that lets part through (the Shield Knight's, the Hedgewarden's).
+function Shared.blockKind(def, stone)
+	if stone then return "stone" end
+	return (def.shield or 0) > 0 and "reduced" or "full"
+end
+
+-- A limit on how often something may happen: about rate times a second, and up to burst at once (hit sounds, see
+-- GClient's hitSound, so four fast guns on one enemy don't stack into noise). limiterTake: whether one may happen
+-- now, counting it if so.
+function Shared.newLimiter(rate, burst)
+	return { rate = rate, burst = burst, left = burst, at = nil :: any }
+end
+function Shared.limiterTake(lim, now)
+	lim.left = lim.at and math.min(lim.burst, lim.left + math.max(0, now - lim.at) * lim.rate) or lim.burst
+	lim.at = now
+	if lim.left < 1 then return false end
+	lim.left -= 1
+	return true
+end
+
 -- The Heartwood's fight (docs/FLOOR5-PLAN.md, part 4), its numbers in one place. Times are seconds, speeds studs a
 -- second, angles degrees. It cycles rootbreak, petalfall and seedfall, with bloom added below rage (a share of its
 -- health), resting between patterns. Below heart its heart is open: it takes heartDamage times the damage and fires

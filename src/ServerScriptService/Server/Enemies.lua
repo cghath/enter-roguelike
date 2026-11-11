@@ -232,13 +232,14 @@ function special.gunner(b)
 end
 
 -- by: the player whose own gun did it (or nil). They're given spirit for the health it really took (G.creditSpirit).
-local function damageEnemy(e, amount, by)
+-- blocked: what a shield let through (GServer's hit loop), whose "block" effect shows it instead of a hit flash.
+local function damageEnemy(e, amount, by, blocked)
 	if e.dead or G.runOver then return end -- (nothing more to hurt once the run is lost or won)
 	if e.stone then
 		-- A Gargoyle sitting as stone: everything bounces off.
 		if os.clock() - (e.lastBlockFx or 0) > 0.12 then
 			e.lastBlockFx = os.clock()
-			fx("block", e.pos)
+			fx("block", e.pos, Shared.blockKind(e.def, true), e.model)
 		end
 		return
 	end
@@ -254,7 +255,7 @@ local function damageEnemy(e, amount, by)
 	-- (Only the health really taken: none past its last point.)
 	if by then G.creditSpirit(by, math.max(0, before - math.max(e.hp, 0)), e) end
 	-- (At most one hit flash per enemy every 0.08 s: fast guns would otherwise flood every screen with them.)
-	if os.clock() - (e.lastHitFx or 0) > 0.08 then
+	if not blocked and os.clock() - (e.lastHitFx or 0) > 0.08 then
 		e.lastHitFx = os.clock()
 		fx("ehit", e.model)
 	end
@@ -482,8 +483,9 @@ end
 local function updateEnemy(e, dt, now)
 	local fire = dt * Shared.DIFFICULTY[tower.tier].fire
 	local target, dist = nearestPlayer(e)
-	if e.def.mini and e.def.shield then
-		-- (Whether its front shield is up right now, as GServer's hit loop judges it, so every screen agrees: Guarded.)
+	if e.def.shield then
+		-- (Whether its front shield is up right now, as GServer's hit loop judges it, so every screen agrees: Guarded.
+		-- Set only when it changes.)
 		local guarded = now >= e.dazedUntil and not e.guardDown
 		if e.model:GetAttribute("Guarded") ~= guarded then e.model:SetAttribute("Guarded", guarded) end
 	end

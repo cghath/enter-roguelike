@@ -1213,12 +1213,14 @@ RunService.Heartbeat:Connect(function(dt)
 			if not e.dead and not b.hits[e] and segDist(e.pos, from, to) < e.radius + b.radius then
 				-- A Shield Knight's shield stops shots that hit its front (unless it's dazed, or it's the Hedgewarden with
 				-- its guard down); only part of the damage gets through.
-				if e.def.shield and now >= e.dazedUntil and not e.guardDown and Vector3.new(b.vx, 0, b.vz).Unit:Dot(e.face) < -0.35 then
+				if e.def.shield and now >= e.dazedUntil and not e.guardDown and Shared.hitsShield(b.vx, b.vz, e.face.X, e.face.Z) then
 					if now - (e.lastBlockFx or 0) > 0.12 then
 						e.lastBlockFx = now
-						fx("block", e.pos + e.face * e.radius)
+						-- (Its kind and the enemy, so every screen shows it on the enemy: Shared.blockKind.)
+						fx("block", e.pos + e.face * e.radius, Shared.blockKind(e.def), e.model)
 					end
-					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield, by) end
+					-- (The block stands for this hit on screen: no hit flash for the part that gets through.)
+					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield, by, true) end
 					dead = true
 					break
 				end

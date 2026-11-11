@@ -1441,6 +1441,34 @@ test("spiritGain: a share of the enemy's health times its worth, a pip every SPI
 	if not deepEqual(Shared.cleanTips({ "roll", "ward", "forge", "leap" }), { roll = true, ward = true, forge = true, leap = true }) then bad("an old save's tips don't load as they were") end
 end)
 
+test("spirit meter: worth, clamping, the Spirit attribute's rounding, the floor top-up and paying", function(bad)
+	local s = Shared.SPIRIT
+	if Shared.spiritWorth(1, false, false) ~= 1 or Shared.spiritWorth(3, false, false) ~= 3 then bad("an enemy isn't worth the players in the run") end
+	if Shared.spiritWorth(0, false, false) ~= 1 or Shared.spiritWorth(nil, false, false) ~= 1 then bad("an enemy with nobody counted isn't worth 1") end
+	if Shared.spiritWorth(2, true, false) ~= 2 * s.bossWorth then bad("a boss with two players is worth %g", Shared.spiritWorth(2, true, false)) end
+	if Shared.spiritWorth(2, true, true) ~= 2 * s.bossWorth * s.partyFill then bad("a Party-day boss is worth %g", Shared.spiritWorth(2, true, true)) end
+	if Shared.spiritWorth(1, false, true) ~= s.partyFill then bad("a Party-day enemy is worth %g", Shared.spiritWorth(1, false, true)) end
+	if Shared.spiritClamp(s.maxPips + 2) ~= s.maxPips or Shared.spiritClamp(-1) ~= 0 or Shared.spiritClamp(0 / 0) ~= 0 or Shared.spiritClamp(nil) ~= 0 then bad("the meter isn't kept between empty and full") end
+	if Shared.spiritShown(1.23456) ~= 1.23 or Shared.spiritShown(0.996) ~= 1 or Shared.spiritShown(s.maxPips + 1) ~= s.maxPips then bad("the shown meter isn't rounded to 0.01 and kept in range") end
+	if Shared.spiritFloor(0) ~= s.floorPips or Shared.spiritFloor(0.4) ~= math.max(0.4, s.floorPips) then bad("a low meter isn't topped up on a new floor") end
+	if Shared.spiritFloor(s.maxPips) ~= s.maxPips or Shared.spiritFloor(2.5) ~= math.min(s.maxPips, math.max(2.5, s.floorPips)) then bad("the floor top-up lowered a meter") end
+	-- Paying: the kneeling mini boss is free, then a free possession, then SPIRIT.cost pips.
+	local ok, pips, free = Shared.spiritPay(0, 0, true)
+	if not ok or pips ~= 0 or free ~= 0 then bad("the kneeling mini boss isn't free") end
+	ok, pips, free = Shared.spiritPay(0.5, 2, true)
+	if not ok or pips ~= 0.5 or free ~= 2 then bad("the kneeling mini boss used a free possession or a pip") end
+	ok, pips, free = Shared.spiritPay(2, 3, false)
+	if not ok or pips ~= 2 or free ~= 2 then bad("a free possession wasn't used first (%s, %g, %g)", tostring(ok), pips, free) end
+	ok, pips, free = Shared.spiritPay(2.5, 0, false)
+	if not ok or not near(pips, 2.5 - s.cost) or free ~= 0 then bad("a paid possession left %g", pips) end
+	ok, pips, free = Shared.spiritPay(s.cost - 0.1, 0, false)
+	if ok or not near(pips, s.cost - 0.1) or free ~= 0 then bad("too little spirit paid, or changed the meter") end
+	ok, pips = Shared.spiritPay(s.cost - 0.001, 0, false)
+	if not ok or pips ~= 0 then bad("a meter that shows a full pip couldn't pay (left %g)", pips) end
+	ok, pips, free = Shared.spiritPay(0, nil, false)
+	if ok or pips ~= 0 or free ~= 0 then bad("no free possessions and no spirit still paid") end
+end)
+
 test("shotStats: Double Barrel splits the middle shot by DOUBLE_BARREL_SPLIT, Triple Barrel is as before", function(bad)
 	local function fake(attrs)
 		return { GetAttribute = function(_, name) return attrs[name] end }

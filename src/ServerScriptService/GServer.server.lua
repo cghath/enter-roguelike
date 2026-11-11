@@ -537,6 +537,43 @@ require(Parts.Hearts) -- hearts, souls and the chest
 local holdGun, souls = G.holdGun, G.souls
 
 -- Possession ---------------------------------------------------------------------------
+-- The spirit meter (Shared.SPIRIT): a possession costs spirit, and it fills with what your own gun does to enemies.
+-- The exact amount is kept here (info[player].spirit); the Spirit attribute shows it rounded, set only when that
+-- changes. Free possessions left (a new player's) are the SpiritFree attribute. Neither is saved.
+local function setSpirit(player, pips)
+	local i = info[player]
+	if not i then return end
+	i.spirit = Shared.spiritClamp(pips)
+	local shown = Shared.spiritShown(i.spirit)
+	if player:GetAttribute("Spirit") ~= shown then player:SetAttribute("Spirit", shown) end
+end
+local function spiritOf(player)
+	return info[player] and info[player].spirit or 0
+end
+-- dealt health off enemy e by player's own gun (see damageEnemy): spirit for them, if they're in the run, up, and
+-- not in a body as it lands (a shot fired before they went into one gives nothing).
+function G.creditSpirit(player, dealt, e)
+	if dealt <= 0 or typeof(player) ~= "Instance" or not player:IsA("Player") then return end
+	if not player:GetAttribute("InRun") or player:GetAttribute("Down") or (player:GetAttribute("Body") or "") ~= "" then return end
+	local gain = Shared.spiritGain(dealt, e.max, e.worth)
+	if gain > 0 then setSpirit(player, spiritOf(player) + gain) end
+end
+-- Arriving on a new floor (see tower.landing).
+function G.floorSpirit(player)
+	setSpirit(player, Shared.spiritFloor(spiritOf(player)))
+end
+-- Pays for possessing enemy e (see Shared.spiritPay). False, with nothing spent, if they can't: the caller then
+-- doesn't possess. Call it only once every other check has passed, just before special.possess.
+function G.paySpirit(player, e)
+	if not info[player] then return false end
+	local free = player:GetAttribute("SpiritFree") or 0
+	local ok, pips, left = Shared.spiritPay(spiritOf(player), free, e.def.mini and e.weak)
+	if not ok then return false end
+	setSpirit(player, pips)
+	if left ~= free then player:SetAttribute("SpiritFree", left) end
+	return true
+end
+
 local function wearBody(player, kind)
 	local root = rootOf(player)
 	if not root then return end
@@ -572,8 +609,9 @@ local function setWalk(player)
 	humanoid.WalkSpeed = player:GetAttribute("Down") and 10 or base * (player:GetAttribute("SpeedMult") or 1)
 end
 
--- noLeap: going down (no Graftvine leap, see special.leftBody).
-function G.eject(player, noLeap)
+-- noLeap: going down (no Graftvine leap, see special.leftBody). onPurpose: the player's own LEAVE (the possess
+-- remote), which clears no enemy bullets and gives only SPIRIT.leaveSafe of safety; a body that breaks keeps both.
+function G.eject(player, noLeap, onPurpose)
 	local root = rootOf(player)
 	player:SetAttribute("Body", "")
 	player:SetAttribute("BodyHP", 0)
@@ -583,23 +621,32 @@ function G.eject(player, noLeap)
 	setLook(player, player:GetAttribute("Down") and "ghost" or "normal")
 	setWalk(player)
 	if root and not player:GetAttribute("Down") then
-		-- Bursting out clears nearby enemy bullets and knocks enemies back a little.
+		-- Bursting out clears nearby enemy bullets (not leaving on purpose) and knocks enemies back a little.
 		local now = workspace:GetServerTimeNow()
-		for id, b in pairs(enemyBullets) do
-			if ((bulletAt(b, now - b.t0) - root.Position) * flat).Magnitude < Shared.EJECT_RADIUS then
-				enemyBullets[id] = nil
+		if not onPurpose then
+			for id, b in pairs(enemyBullets) do
+				if ((bulletAt(b, now - b.t0) - root.Position) * flat).Magnitude < Shared.EJECT_RADIUS then
+					enemyBullets[id] = nil
+				end
 			end
 		end
+		local reach = 10
 		for _, e in ipairs(enemies) do
-			if not e.dead and ((e.pos - root.Position) * flat).Magnitude < 10 then
+			if not e.dead and ((e.pos - root.Position) * flat).Magnitude < reach then
 				damageEnemy(e, 4 * (player:GetAttribute("EjectPower") or 1))
 			end
 		end
 		-- Soul Siphon cards heal you as you come out.
 		local heal = player:GetAttribute("EjectHeal") or 0
 		if heal > 0 then player:SetAttribute("HP", math.min(player:GetAttribute("MaxHP"), player:GetAttribute("HP") + heal)) end
-		fx("eject", root.Position, Shared.EJECT_RADIUS)
-		info[player].invulnUntil = os.clock() + 1
+		if onPurpose then
+			-- ("leave", not "eject": the screens' eject clears their bullets. Its ring is the blast's real reach.)
+			fx("leave", root.Position, reach)
+			info[player].invulnUntil = math.max(info[player].invulnUntil, os.clock() + Shared.SPIRIT.leaveSafe)
+		else
+			fx("eject", root.Position, Shared.EJECT_RADIUS)
+			info[player].invulnUntil = os.clock() + 1
+		end
 	end
 	special.leftBody(player, noLeap) -- (a Graftvine's leap into your graft)
 end
@@ -686,6 +733,12 @@ local function resetPlayer(player, spot)
 	special.reset(player)
 	player:SetAttribute("Down", false)
 	player:SetAttribute("Flawless", nil)
+	-- A run starts with SPIRIT.startPips, and a player who has never possessed anything (or the test switch
+	-- EnterTestNewPlayer) with SPIRIT.freeFirst free possessions. Out of a run, both are empty.
+	local inRun = player:GetAttribute("InRun") == true
+	setSpirit(player, inRun and Shared.SPIRIT.startPips or 0)
+	local newbie = testSwitch("EnterTestNewPlayer") == true or not Shared.hasPossessed(player:GetAttribute("Collected"))
+	player:SetAttribute("SpiritFree", inRun and newbie and Shared.SPIRIT.freeFirst or 0)
 	if player:GetAttribute("Body") ~= nil and player:GetAttribute("Body") ~= "" and player.Character and player.Character:FindFirstChild("BodyLook") then
 		player.Character.BodyLook:Destroy()
 	end
@@ -1153,6 +1206,7 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 		end
+		local by = special.gunner(b) -- (whose spirit meter its hits fill, if anyone's)
 		for _, e in ipairs(enemies) do
 			if not e.dead and not b.hits[e] and segDist(e.pos, from, to) < e.radius + b.radius then
 				-- A Shield Knight's shield stops shots that hit its front (unless it's dazed, or it's the Hedgewarden with
@@ -1162,7 +1216,7 @@ RunService.Heartbeat:Connect(function(dt)
 						e.lastBlockFx = now
 						fx("block", e.pos + e.face * e.radius)
 					end
-					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield) end
+					if e.def.shield > 0 then damageEnemy(e, b.damage * e.def.shield, by) end
 					dead = true
 					break
 				end
@@ -1171,7 +1225,7 @@ RunService.Heartbeat:Connect(function(dt)
 					b.graft = nil
 				end
 				e.shotBy = typeof(b.owner) == "Instance" and b.owner or nil -- (whose shot style plays if it dies, see killEnemy)
-				damageEnemy(e, b.damage)
+				damageEnemy(e, b.damage, by)
 				e.shotBy = nil
 				if b.split then special.split(b, from, to, e) end -- (a Rose Window shard shatters)
 				if b.chain then

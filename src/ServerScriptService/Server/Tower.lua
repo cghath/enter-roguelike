@@ -152,6 +152,7 @@ function tower.landing()
 		if p:GetAttribute("Down") then revive(p) end
 		G.party.checkpoint(p, f, tower.tier) -- (what they arrive with, before the landing's heal and card: see Party)
 		p:SetAttribute("HP", math.min(p:GetAttribute("MaxHP"), p:GetAttribute("HP") + Shared.LANDING_HEAL))
+		G.floorSpirit(p) -- (topped up to SPIRIT.floorPips, never lowered; a continued saved run starts its floor here too)
 	end
 	fx("landing", f, Shared.FLOORS[f].name, Shared.LANDING_HEAL / 2)
 	tower.clearBelow(f)

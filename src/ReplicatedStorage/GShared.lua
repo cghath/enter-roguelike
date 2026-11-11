@@ -72,6 +72,39 @@ function Shared.spiritGain(dealt, max, worth)
 	if type(max) ~= "number" or max <= 0 or type(dealt) ~= "number" then return 0 end
 	return math.max(0, dealt / max * (worth or 1) / Shared.SPIRIT.perPip)
 end
+-- An enemy's worth for spiritGain, set when it appears: the players in the run then (at least 1), times
+-- SPIRIT.bossWorth for a boss or the mini boss, times SPIRIT.partyFill on the Possession Party twist.
+function Shared.spiritWorth(players, boss, party)
+	local worth = math.max(1, tonumber(players) or 1)
+	if boss then worth *= Shared.SPIRIT.bossWorth end
+	if party then worth *= Shared.SPIRIT.partyFill end
+	return worth
+end
+-- A meter kept between empty and full (anything past full is lost; not a number counts as empty).
+function Shared.spiritClamp(pips)
+	pips = tonumber(pips) or 0
+	if pips ~= pips then return 0 end
+	return math.clamp(pips, 0, Shared.SPIRIT.maxPips)
+end
+-- The meter as the Spirit attribute shows it: rounded to 0.01.
+function Shared.spiritShown(pips)
+	return math.floor(Shared.spiritClamp(pips) * 100 + 0.5) / 100
+end
+-- Arriving on a new floor: topped up to at least SPIRIT.floorPips, never lowered.
+function Shared.spiritFloor(pips)
+	return Shared.spiritClamp(math.max(Shared.spiritClamp(pips), Shared.SPIRIT.floorPips))
+end
+-- Paying for a possession with pips on the meter and free possessions left (SpiritFree). A kneeling mini boss is
+-- free; else a free one is used if there is one; else SPIRIT.cost pips (a meter that shows full, to 0.01, is enough).
+-- Returns whether it's paid, and the pips and free possessions after.
+function Shared.spiritPay(pips, free, kneeling)
+	pips, free = Shared.spiritClamp(pips), math.max(0, math.floor(tonumber(free) or 0))
+	if kneeling then return true, pips, free end
+	if free > 0 then return true, pips, free - 1 end
+	local cost = Shared.SPIRIT.cost
+	if pips < cost - 0.005 then return false, pips, free end
+	return true, math.max(0, pips - cost), free
+end
 
 -- Attacks: your guns, plus the attack you get inside each kind of enemy.
 -- angles are degrees either side of where you aim; ring fires evenly all the way round;

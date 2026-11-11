@@ -96,6 +96,7 @@ local function spawnEnemy(kind, room, pos, golden)
 		kind = kind, def = def, model = model, pos = pos, room = room, radius = def.radius,
 		hp = def.hp * scale * Shared.FLOORS[room.floor].hp * Shared.DIFFICULTY[tower.tier].hp, timer = 1 + math.random() * 1.2, mode = "walk", modeT = 0,
 		strafe = math.random() < 0.5 and 1 or -1, face = Vector3.new(0, 0, 1), dazedUntil = 0,
+		worth = Shared.spiritWorth(crew, def.boss or def.mini, twistIs("party")), -- (for the spirit meter, see damageEnemy)
 	}
 	e.max = e.hp
 	e.animated = model:FindFirstChild("Anim", true) ~= nil -- a rigged model: move only its Core
@@ -223,8 +224,15 @@ function special.pathGap(b, age, dt, pos)
 	local t = len2 > 0 and math.clamp(to:Dot(seg) / len2, 0, 1) or 0
 	return (to - seg * t).Magnitude
 end
+-- The player whose own gun fired bullet b (it fills their spirit meter, see damageEnemy), or nil: a body's attack, a
+-- phantom's or a prop's.
+function special.gunner(b)
+	local attack = b.kind and Shared.ATTACKS[b.kind]
+	return typeof(b.owner) == "Instance" and attack and attack.gun and b.owner or nil
+end
 
-local function damageEnemy(e, amount)
+-- by: the player whose own gun did it (or nil). They're given spirit for the health it really took (G.creditSpirit).
+local function damageEnemy(e, amount, by)
 	if e.dead or G.runOver then return end -- (nothing more to hurt once the run is lost or won)
 	if e.stone then
 		-- A Gargoyle sitting as stone: everything bounces off.
@@ -237,11 +245,14 @@ local function damageEnemy(e, amount)
 	-- A Windup Soldier standing run down takes extra damage, and so does the Heartwood once its heart is open.
 	if e.mode == "unwound" then amount *= 1.6 end
 	if e.heartOpen then amount *= Shared.HEARTWOOD.heartDamage end
+	local before = e.hp
 	e.hp -= amount
 	-- While a new player is learning, a dazed weak enemy can't be shot dead by accident.
 	if e.learning and os.clock() < e.dazedUntil then e.hp = math.max(e.hp, 1) end
 	-- ...and one with a grace (the Thistle) can't be, by anyone, for a moment after it turns weak.
 	if e.weak and os.clock() < (e.graceUntil or 0) then e.hp = math.max(e.hp, 1) end
+	-- (Only the health really taken: none past its last point.)
+	if by then G.creditSpirit(by, math.max(0, before - math.max(e.hp, 0)), e) end
 	-- (At most one hit flash per enemy every 0.08 s: fast guns would otherwise flood every screen with them.)
 	if os.clock() - (e.lastHitFx or 0) > 0.08 then
 		e.lastHitFx = os.clock()
@@ -293,7 +304,8 @@ end
 
 -- A bomb lobbed from one spot to another. Every screen draws the arc and a warning circle where it will land.
 -- When it lands, an enemy's bomb bursts into a ring of bullets; a player's bomb hurts enemies in the blast.
-local function lobBomb(from, to, flight, byEnemy, damage, blast)
+-- by: the player whose own gun lobbed it (it fills their spirit meter, see damageEnemy), or nil.
+local function lobBomb(from, to, flight, byEnemy, damage, blast, by)
 	fx("bomb", from, to, flight, byEnemy, blast)
 	local myRun = G.runId
 	task.delay(flight, function()
@@ -310,7 +322,7 @@ local function lobBomb(from, to, flight, byEnemy, damage, blast)
 		else
 			for _, e in ipairs(enemies) do
 				if not e.dead and ((e.pos - to) * flat).Magnitude < blast + e.radius then
-					damageEnemy(e, damage)
+					damageEnemy(e, damage, by)
 				end
 			end
 		end

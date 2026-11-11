@@ -81,7 +81,7 @@ function special.updateCrows(now)
 				fx("crowdive", player.UserId, target.model, C.out)
 				local myRun, damage = G.runId, C.damage * (player:GetAttribute("DmgMult") or 1)
 				task.delay(C.out, function()
-					if myRun == G.runId and not target.dead then damageEnemy(target, damage) end
+					if myRun == G.runId and not target.dead then damageEnemy(target, damage, player) end
 				end)
 			end
 		end
@@ -255,7 +255,7 @@ function special.arc(b, e)
 		if not best then break end
 		touched[best] = true
 		table.insert(points, best.pos)
-		damageEnemy(best, damage)
+		damageEnemy(best, damage, special.gunner(b))
 		special.shock(best, attack)
 		from = best
 	end
@@ -310,7 +310,7 @@ function special.updateFields(now)
 		elseif now >= pd.nextTick then
 			pd.nextTick = now + Shared.PUDDLE.tick
 			for _, e in ipairs(enemies) do
-				if not e.dead and ((e.pos - pd.pos) * flat).Magnitude < Shared.PUDDLE.radius + e.radius * 0.5 then damageEnemy(e, pd.damage) end
+				if not e.dead and ((e.pos - pd.pos) * flat).Magnitude < Shared.PUDDLE.radius + e.radius * 0.5 then damageEnemy(e, pd.damage, pd.owner) end
 			end
 		end
 	end
@@ -372,7 +372,7 @@ function special.updateWhirls(now, dt)
 			if cut then wh.nextTick += w.tick end
 			for _, e in ipairs(enemies) do
 				if not e.dead and e.room == wh.room then
-					if cut and ((e.pos - wh.pos) * flat).Magnitude < w.radius + e.radius * 0.5 then damageEnemy(e, wh.damage) end
+					if cut and ((e.pos - wh.pos) * flat).Magnitude < w.radius + e.radius * 0.5 then damageEnemy(e, wh.damage, o) end
 					-- (Not one just swapped by a Changeling, until its daze ends: it would be dragged straight back onto you.)
 					if special.movable(e) and now >= (e.swapReady or 0) then
 						local to = Shared.whirlStep(e.pos, wh.pos, w, dt)
@@ -605,7 +605,14 @@ function special.leftBody(player, noLeap)
 	local e = special.grafts[player]
 	if noLeap or not e or not root or not Shared.ATTACKS.graft.graft.leap then return end
 	if G.runOver or not player:GetAttribute("InRun") or player:GetAttribute("Down") or (player:GetAttribute("Body") or "") ~= "" then return end
-	if special.graftCan(player, e, root) and special.spotFree(e.room, e.pos, PLAYER_SPOT, e) then special.possess(player, e, root, "leap") end
+	if special.graftCan(player, e, root) and special.spotFree(e.room, e.pos, PLAYER_SPOT, e) then
+		-- (The leap costs spirit like any possession. Too little: no leap, and their screen is told it was the leap.)
+		if not G.paySpirit(player, e) then
+			FxRemote:FireClient(player, "nopossess", "spirit", "leap")
+			return
+		end
+		special.possess(player, e, root, "leap")
+	end
 end
 
 -- Co-op: two players' bullets that meet this frame (each moved in a straight line from fx0, fz0 to lx, lz) pop
@@ -697,7 +704,7 @@ ShootRemote.OnServerEvent:Connect(function(player, origin, dir, charge)
 		local land = root.Position + dir.Unit * math.clamp(dir.Magnitude, 6, attack.range)
 		local damage = attack.damage + (attack.gun and player:GetAttribute("PistolDmg") - Shared.ATTACKS.pistol.damage or 0)
 		local mult = attack.gun and player:GetAttribute("GunMult") or player:GetAttribute("HostDmg") or 1
-		lobBomb(root.Position, Vector3.new(land.X, Y, land.Z), attack.flight, false, damage * (player:GetAttribute("DmgMult") or 1) * mult, attack.blast)
+		lobBomb(root.Position, Vector3.new(land.X, Y, land.Z), attack.flight, false, damage * (player:GetAttribute("DmgMult") or 1) * mult, attack.blast, attack.gun and player or nil)
 		local look = player.Character and player.Character:FindFirstChild("BodyLook")
 		if look then look:SetAttribute("ShotN", (look:GetAttribute("ShotN") or 0) + 1) end
 		return
@@ -805,7 +812,7 @@ PossessRemote.OnServerEvent:Connect(function(player)
 	local root = rootOf(player)
 	if not root or G.runOver or player:GetAttribute("Down") then return end
 	if player:GetAttribute("Body") ~= "" then
-		G.eject(player)
+		G.eject(player, nil, true) -- (leaving on purpose)
 		return
 	end
 	-- The nearest weak enemy in reach (a Graftvine graft's reach is longer: special.graftCan; and from afar you're moved
@@ -820,6 +827,11 @@ PossessRemote.OnServerEvent:Connect(function(player)
 	end
 	if not best or not info[player] then
 		FxRemote:FireClient(player, "nopossess")
+		return
+	end
+	-- (It costs spirit, from afar too: see G.paySpirit. Too little, and nothing happens.)
+	if not G.paySpirit(player, best) then
+		FxRemote:FireClient(player, "nopossess", "spirit")
 		return
 	end
 	special.possess(player, best, root, far and "far" or nil)

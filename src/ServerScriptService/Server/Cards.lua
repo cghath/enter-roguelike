@@ -50,15 +50,16 @@ cards.effects = {
 	end,
 	berserk = function(p) add(p, "PistolDmg", 2) add(p, "RollDelay", 0.5) end,
 	hungry = function(p) mult(p, "HostDmg", 2, 3) mult(p, "DecayMult", 2) end, -- (bodies hit at most 3x as hard, see brutal)
-	triple = function(p) add(p, "ExtraShots", 2) end,
+	double = function(p) add(p, "ExtraShots", 1) end,
+	-- (At least 2: a saved landing hand can still hold Triple Barrel for someone without Double Barrel.)
+	triple = function(p) p:SetAttribute("ExtraShots", math.max((p:GetAttribute("ExtraShots") or 0) + 1, 2)) end,
 	phoenix = function(p) p:SetAttribute("Phoenix", true) end,
 	everlasting = function(p) p:SetAttribute("DecayMult", 0) end,
 }
 
 -- Whether a card can be dealt to this player right now.
 function cards.allowed(player, card)
-	local taken = "," .. (player:GetAttribute("Cards") or "") .. ","
-	if card.once and string.find(taken, "," .. card.id .. ",", 1, true) then return false end
+	if not Shared.cardFitsHeld(card, player:GetAttribute("Cards")) then return false end -- (once, and the barrel chain)
 	if card.id == "mend" then return player:GetAttribute("HP") < player:GetAttribute("MaxHP") end
 	if card.id == "cracked" then return player:GetAttribute("MaxHP") > 2 end
 	if card.id == "phoenix" then return not player:GetAttribute("Phoenix") end

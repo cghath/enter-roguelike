@@ -1422,6 +1422,71 @@ test("bounceBullet mirrors a bullet off a wall", function(bad)
 	if Shared.bounceBullet(flat, { Normal = Vector3.new(0, 1, 0), Position = Vector3.zero }, 1) then bad("it bounced off the floor") end
 end)
 
+test("spiritGain: a share of the enemy's health times its worth, a pip every SPIRIT.perPip enemies", function(bad)
+	local per = Shared.SPIRIT.perPip
+	if not near(Shared.spiritGain(10, 10, 1), 1 / per) then bad("a whole solo enemy gives %g, not %g", Shared.spiritGain(10, 10, 1), 1 / per) end
+	if not near(Shared.spiritGain(5, 10, 1), 0.5 / per) then bad("half a solo enemy gives %g", Shared.spiritGain(5, 10, 1)) end
+	-- Four players: the enemy has 1 + 0.35 x 3 times the health, and a quarter of it is worth a solo enemy's quarter x 4.
+	local hp4 = 10 * (1 + 0.35 * 3)
+	if not near(Shared.spiritGain(hp4 / 4, hp4, 4), 1 / per) then bad("a quarter of a four-player enemy gives %g, not %g", Shared.spiritGain(hp4 / 4, hp4, 4), 1 / per) end
+	local boss = Shared.SPIRIT.bossWorth
+	if not near(Shared.spiritGain(300, 300, boss), boss / per) then bad("a whole solo boss gives %g, not %g", Shared.spiritGain(300, 300, boss), boss / per) end
+	if Shared.spiritGain(5, 0, 1) ~= 0 or Shared.spiritGain(5, nil, 1) ~= 0 or Shared.spiritGain(5, -3, 1) ~= 0 then bad("a zero, missing or negative max doesn't give 0") end
+	if Shared.spiritGain(-4, 10, 1) ~= 0 then bad("negative damage gives %g", Shared.spiritGain(-4, 10, 1)) end
+	-- (Overkill is the caller's: it passes only the health really taken, so this is just the sum.)
+	if not near(Shared.spiritGain(3, 10, 1) + Shared.spiritGain(7, 10, 1), Shared.spiritGain(10, 10, 1)) then bad("two hits don't add up to one") end
+	local s = Shared.SPIRIT
+	if not (s.maxPips >= s.startPips and s.startPips >= s.cost and s.floorPips <= s.maxPips and s.leaveSafe > 0 and s.leaveSafe < Shared.HIT_INVULN) then bad("SPIRIT's numbers don't fit together") end
+	if not Shared.TIPS.spirit or not Shared.cleanTips({ "roll", "spirit" }).spirit then bad("the spirit tip isn't a kept tip id") end
+	if not deepEqual(Shared.cleanTips({ "roll", "ward", "forge", "leap" }), { roll = true, ward = true, forge = true, leap = true }) then bad("an old save's tips don't load as they were") end
+end)
+
+test("shotStats: Double Barrel splits the middle shot by DOUBLE_BARREL_SPLIT, Triple Barrel is as before", function(bad)
+	local function fake(attrs)
+		return { GetAttribute = function(_, name) return attrs[name] end }
+	end
+	local d = Shared.DOUBLE_BARREL_SPLIT
+	if d ~= 3 then bad("the split is %g, not the plan's 3", d) end
+	local want = {
+		pistol = { [0] = { 0 }, [1] = { -3, 3 }, [2] = { 0, 14, -14 } },
+		buster = { [0] = { -16, -8, 0, 8, 16 }, [1] = { -16, -8, -3, 3, 8, 16 }, [2] = { -16, -8, 0, 8, 16, 14, -14 } },
+		boomerang = { [0] = { -26 }, [1] = { -29, -23 }, [2] = { -26, 14, -14 } },
+	}
+	for id, byExtra in pairs(want) do
+		local a = Shared.ATTACKS[id]
+		for extra, angles in pairs(byExtra) do
+			local got = Shared.shotStats(a, fake({ ExtraShots = extra }))
+			if not deepEqual(got, angles) then bad("%s with ExtraShots %d fires %s", id, extra, table.concat(got, ", ")) end
+		end
+		if not deepEqual(a.angles, byExtra[0]) then bad("%s's own angles were changed", id) end
+	end
+	-- (No attribute at all is the same as none.)
+	if not deepEqual(Shared.shotStats(Shared.ATTACKS.pistol, fake({})), { 0 }) then bad("a player without ExtraShots doesn't fire one shot") end
+end)
+
+test("the barrel cards: Triple Barrel only after Double Barrel, and no Double Barrel once you hold either", function(bad)
+	local C = Shared.CARD_BY_ID
+	local double, triple = C.double, C.triple
+	if not (double and triple) then bad("a barrel card is missing") return end
+	if not (double.once and triple.once and double.rarity == "legendary" and triple.rarity == "legendary" and triple.needs == "double") then bad("the barrel cards aren't the plan's") end
+	if table.find(Shared.CARDS, double) ~= table.find(Shared.CARDS, triple) - 1 then bad("Double Barrel isn't just before Triple Barrel") end
+	if not Shared.cardFitsHeld(double, "") or not Shared.cardFitsHeld(double, nil) or not Shared.cardFitsHeld(double, "heart,hot") then bad("Double Barrel can't be dealt to a fresh hand") end
+	if Shared.cardFitsHeld(double, "heart,double") then bad("Double Barrel can be dealt twice") end
+	if Shared.cardFitsHeld(double, "triple") then bad("Double Barrel can be dealt to someone with Triple Barrel (an old save)") end
+	if Shared.cardFitsHeld(triple, "") or Shared.cardFitsHeld(triple, "heart,hot") then bad("Triple Barrel can be dealt without Double Barrel") end
+	if not Shared.cardFitsHeld(triple, "heart,double") then bad("Triple Barrel can't be dealt after Double Barrel") end
+	if Shared.cardFitsHeld(triple, "double,triple") then bad("Triple Barrel can be dealt twice") end
+	-- Every other card keeps today's rule: a once card only once, the rest any number of times.
+	for _, c in ipairs(Shared.CARDS) do
+		if c.needs and not C[c.needs] then bad("%s needs %s, which is no card", c.id, c.needs) end
+		if c ~= double and c ~= triple then
+			if not Shared.cardFitsHeld(c, "") then bad("%s can't be dealt to a fresh hand", c.id) end
+			local again = Shared.cardFitsHeld(c, "heart," .. c.id)
+			if again ~= not c.once then bad("%s already held: can be dealt again is %s", c.id, tostring(again)) end
+		end
+	end
+end)
+
 -- Run them --------------------------------------------------------------------------------------------------------
 local failed, passed, expected = 0, 0, 0
 for _, t in ipairs(tests) do

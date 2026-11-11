@@ -51,6 +51,28 @@ Shared.ENEMY_BULLET_RADIUS = 0.6
 Shared.CONTACT_REACH = 1.2 -- a charging enemy hurts a player whose middle comes within its radius plus this
 Shared.EMPTY_FIGHT = 4 -- seconds a fight can go on with nobody up inside its room before it starts over (see checkRooms)
 
+-- Spirit: the meter that pays for possessing (shown as pips; never called souls, which are the money). It fills from
+-- the damage your own gun does while you're not in a body, as a share of each enemy's health (Shared.spiritGain).
+-- The two dials to turn first: perPip (too stingy: 2 -> 1.5, too generous: 2 -> 2.5), then startPips (stingy: up to
+-- 2) or maxPips (generous: down to 2).
+Shared.SPIRIT = {
+	perPip = 2, -- enemies' worth of your gun's damage for one pip
+	maxPips = 3, -- most pips you can bank (anything past a full meter is lost)
+	startPips = 1, -- pips at the start of a run
+	floorPips = 1, -- arriving on a new floor tops you up to at least this (never lowers it)
+	cost = 1, -- pips one possession costs
+	bossWorth = 6, -- a whole boss or mini boss counts as this many enemies
+	partyFill = 2, -- fill multiplier on the daily's Possession Party days
+	freeFirst = 3, -- free possessions for a player who has never possessed anything
+	leaveSafe = 0.3, -- seconds of safety after leaving a body on purpose
+}
+-- Pips gained for taking dealt health off an enemy that started with max, worth enemies (the players in the run when
+-- it appeared; bosses SPIRIT.bossWorth times that). Damage past its last health point is the caller's to leave out.
+function Shared.spiritGain(dealt, max, worth)
+	if type(max) ~= "number" or max <= 0 or type(dealt) ~= "number" then return 0 end
+	return math.max(0, dealt / max * (worth or 1) / Shared.SPIRIT.perPip)
+end
+
 -- Attacks: your guns, plus the attack you get inside each kind of enemy.
 -- angles are degrees either side of where you aim; ring fires evenly all the way round;
 -- pierce shots go through enemies, hitting each one once.
@@ -1221,8 +1243,9 @@ end
 
 -- Tutorial tips each player sees once for good (the profile keeps the ones they've seen, as tips; their screen
 -- tells the server through the TipSeen remote). Only these ids are kept. (forge: they've stood at the Soul Forge
--- while the lobby's gold line led there, so the returning player's guide is done. leap: their first Graftvine leap.)
-Shared.TIPS = { roll = true, ward = true, forge = true, leap = true }
+-- while the lobby's gold line led there, so the returning player's guide is done. leap: their first Graftvine leap.
+-- spirit: their first possession that spends a pip of Shared.SPIRIT.)
+Shared.TIPS = { roll = true, ward = true, forge = true, leap = true, spirit = true }
 -- The saved list of seen tips as a set: known ids only (an old save without one is an empty set).
 function Shared.cleanTips(list)
 	local set = {}
@@ -1350,14 +1373,28 @@ Shared.CARDS = {
 	{ id = "cracked", rarity = "rare", risky = true, icon = "💀", name = "Cracked Skull", text = "All your damage x1.5, but -1 max heart", once = true },
 	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Your gun does +2 damage, but rolls recharge 0.5s slower" },
 	{ id = "hungry", rarity = "rare", risky = true, icon = "🍖", name = "Hungry Hosts", text = "Bodies hit twice as hard, but wear out twice as fast", once = true },
-	-- Legendary
-	{ id = "triple", rarity = "legendary", icon = "≡", name = "Triple Barrel", text = "Your gun fires two extra shots", once = true },
+	-- Legendary (needs = only dealt once you hold that card; and a card isn't dealt once you hold one that needs it)
+	{ id = "double", rarity = "legendary", icon = "=", name = "Double Barrel", text = "Your gun fires two shots side by side", once = true },
+	{ id = "triple", rarity = "legendary", icon = "≡", name = "Triple Barrel", text = "Your Double Barrel gets a third shot", once = true, needs = "double" },
 	{ id = "phoenix", rarity = "legendary", icon = "🕊", name = "Phoenix Feather", text = "The next time you'd go down, you get back up with a heart" },
 	{ id = "everlasting", rarity = "legendary", icon = "♾", name = "Everlasting Host", text = "Possessed bodies never wear out (only hits hurt them)", once = true },
 }
 Shared.CARD_BY_ID = {}
 for _, c in ipairs(Shared.CARDS) do
 	Shared.CARD_BY_ID[c.id] = c
+end
+-- Whether the cards someone holds (their Cards list, "heart,double") let this card be dealt: a once card only if they
+-- don't hold it, a card that needs another only once they hold that, and never a card they've already gone past
+-- (one they hold needs it: no Double Barrel for someone with Triple Barrel).
+function Shared.cardFitsHeld(card, held)
+	local list = string.split(held or "", ",")
+	if card.once and table.find(list, card.id) then return false end
+	if card.needs and not table.find(list, card.needs) then return false end
+	for _, id in ipairs(list) do
+		local had = Shared.CARD_BY_ID[id]
+		if had and had.needs == card.id then return false end
+	end
+	return true
 end
 Shared.CARD_ODDS = { common = 62, rare = 32, legendary = 6 } -- how likely each card in a hand is to be each rarity
 Shared.CARD_ODDS_MASTER = { common = 40, rare = 42, legendary = 18 } -- ...after a room cleared without a hit
@@ -1370,6 +1407,8 @@ Shared.CARD_STATS = {
 	BodyMult = 1, Reach = 0, EjectHeal = 0, EjectPower = 1, HostDmg = 1, DecayMult = 1, Phoenix = false,
 	GunMult = 1, -- (Hot Rounds: +20% gun damage each, so it helps a shotgun no more than a rifle)
 }
+-- Double Barrel (ExtraShots = 1): the shot nearest straight ahead becomes two, this many degrees either side of it.
+Shared.DOUBLE_BARREL_SPLIT = 3
 
 -- How an attack's shots come out once a player's cards are counted: the angles, bullet size, whether they
 -- pierce, and how many wall bounces. The gun cards only change guns, not possessed bodies' attacks.
@@ -1380,7 +1419,17 @@ function Shared.shotStats(attack, player)
 		return angles, attack.radius, attack.pierce == true, 0
 	end
 	local extra = player:GetAttribute("ExtraShots") or 0
-	if extra > 0 then
+	if extra == 1 and #angles > 0 then
+		-- (Double Barrel: the shot nearest straight ahead splits in two, in its place in the list.)
+		local best = 1
+		for k, a in ipairs(angles) do
+			if math.abs((a + 180) % 360 - 180) < math.abs((angles[best] + 180) % 360 - 180) then best = k end
+		end
+		local mid = angles[best]
+		angles = table.clone(angles)
+		angles[best] = mid - Shared.DOUBLE_BARREL_SPLIT
+		table.insert(angles, best + 1, mid + Shared.DOUBLE_BARREL_SPLIT)
+	elseif extra > 0 then
 		angles = table.clone(angles)
 		for k = 1, extra do
 			table.insert(angles, (k % 2 == 1 and 1 or -1) * (14 + 7 * math.floor((k - 1) / 2)))

@@ -611,6 +611,7 @@ end
 
 -- noLeap: going down (no Graftvine leap, see special.leftBody). onPurpose: the player's own LEAVE (the possess
 -- remote), which clears no enemy bullets and gives only SPIRIT.leaveSafe of safety; a body that breaks keeps both.
+-- Only a leave on purpose can leap: a body that breaks or wears out never does, so never spends spirit on one.
 function G.eject(player, noLeap, onPurpose)
 	local root = rootOf(player)
 	player:SetAttribute("Body", "")
@@ -648,7 +649,7 @@ function G.eject(player, noLeap, onPurpose)
 			info[player].invulnUntil = os.clock() + 1
 		end
 	end
-	special.leftBody(player, noLeap) -- (a Graftvine's leap into your graft)
+	special.leftBody(player, noLeap or not onPurpose) -- (a Graftvine's leap into your graft: only when leaving on purpose)
 end
 
 -- Players ---------------------------------------------------------------------------
@@ -734,10 +735,11 @@ local function resetPlayer(player, spot)
 	player:SetAttribute("Down", false)
 	player:SetAttribute("Flawless", nil)
 	-- A run starts with SPIRIT.startPips, and a player who has never possessed anything (or the test switch
-	-- EnterTestNewPlayer) with SPIRIT.freeFirst free possessions. Out of a run, both are empty.
+	-- EnterTestNewPlayer) with SPIRIT.freeFirst free possessions. Out of a run, both are empty. (Only a save that
+	-- loaded can show they've never possessed: one that failed to load shows nothing, every run.)
 	local inRun = player:GetAttribute("InRun") == true
 	setSpirit(player, inRun and Shared.SPIRIT.startPips or 0)
-	local newbie = testSwitch("EnterTestNewPlayer") == true or not Shared.hasPossessed(player:GetAttribute("Collected"))
+	local newbie = testSwitch("EnterTestNewPlayer") == true or prof ~= nil and prof.loaded and not Shared.hasPossessed(player:GetAttribute("Collected"))
 	player:SetAttribute("SpiritFree", inRun and newbie and Shared.SPIRIT.freeFirst or 0)
 	if player:GetAttribute("Body") ~= nil and player:GetAttribute("Body") ~= "" and player.Character and player.Character:FindFirstChild("BodyLook") then
 		player.Character.BodyLook:Destroy()

@@ -593,8 +593,9 @@ function special.possess(player, best, root, how)
 	setWalk(player)
 	info[player].invulnUntil = how and math.max(info[player].invulnUntil, os.clock() + 0.6) or os.clock() + 0.6
 end
--- A player just came out of a body (G.eject). If they'd taken it through their graft, the gap starts. Then, unless
--- they're going down (noLeap), the leap: straight into their graft if it can be possessed through it from here.
+-- A player just came out of a body (G.eject). If they'd taken it through their graft, the gap starts. Then, if they
+-- left on purpose (noLeap is set for every other way out: going down, a body that breaks or wears out, a new
+-- character), the leap: straight into their graft if it can be possessed through it from here.
 function special.leftBody(player, noLeap)
 	local i, root = info[player], rootOf(player)
 	if not i then return end
@@ -807,11 +808,16 @@ BlankRemote.OnServerEvent:Connect(function(player)
 	fx("blank", root.Position)
 end)
 
-PossessRemote.OnServerEvent:Connect(function(player)
+-- want: what the player's screen showed at the press, "leave" (in a body) or "possess" (not). One that no longer fits
+-- (the body broke or wore out just before the press arrived) does nothing at all. With no word (an older screen), the
+-- press does whichever fits now.
+PossessRemote.OnServerEvent:Connect(function(player, want)
 	if not player:GetAttribute("InRun") then return end
 	local root = rootOf(player)
 	if not root or G.runOver or player:GetAttribute("Down") then return end
-	if player:GetAttribute("Body") ~= "" then
+	local inBody = (player:GetAttribute("Body") or "") ~= ""
+	if want ~= nil and want ~= (inBody and "leave" or "possess") then return end
+	if inBody then
 		G.eject(player, nil, true) -- (leaving on purpose)
 		return
 	end

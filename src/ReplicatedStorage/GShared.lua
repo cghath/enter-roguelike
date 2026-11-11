@@ -65,6 +65,7 @@ Shared.SPIRIT = {
 	partyFill = 2, -- fill multiplier on the daily's Possession Party days
 	freeFirst = 3, -- free possessions for a player who has never possessed anything
 	leaveSafe = 0.3, -- seconds of safety after leaving a body on purpose
+	near = 0.005, -- a pip this close to full counts as full, to pay with (spiritPay) and on screen (spiritPip)
 }
 -- Pips gained for taking dealt health off an enemy that started with max, worth enemies (the players in the run when
 -- it appeared; bosses SPIRIT.bossWorth times that). Damage past its last health point is the caller's to leave out.
@@ -95,15 +96,21 @@ function Shared.spiritFloor(pips)
 	return Shared.spiritClamp(math.max(Shared.spiritClamp(pips), Shared.SPIRIT.floorPips))
 end
 -- Paying for a possession with pips on the meter and free possessions left (SpiritFree). A kneeling mini boss is
--- free; else a free one is used if there is one; else SPIRIT.cost pips (a meter that shows full, to 0.01, is enough).
--- Returns whether it's paid, and the pips and free possessions after.
+-- free; else a free one is used if there is one; else SPIRIT.cost pips (a meter within SPIRIT.near of that, so one
+-- that shows full to 0.01, is enough). Returns whether it's paid, and the pips and free possessions after.
 function Shared.spiritPay(pips, free, kneeling)
 	pips, free = Shared.spiritClamp(pips), math.max(0, math.floor(tonumber(free) or 0))
 	if kneeling then return true, pips, free end
 	if free > 0 then return true, pips, free - 1 end
 	local cost = Shared.SPIRIT.cost
-	if pips < cost - 0.005 then return false, pips, free end
+	if pips < cost - Shared.SPIRIT.near then return false, pips, free end
 	return true, math.max(0, pips - cost), free
+end
+-- How full pip k (from 1) of a meter at pips is drawn, 0 to 1: one within SPIRIT.near of full is full, as spiritPay
+-- counts it.
+function Shared.spiritPip(pips, k)
+	local full = math.clamp(Shared.spiritClamp(pips) - (k - 1), 0, 1)
+	return full >= 1 - Shared.SPIRIT.near and 1 or full
 end
 
 -- Attacks: your guns, plus the attack you get inside each kind of enemy.
@@ -207,7 +214,7 @@ Shared.ATTACKS = {
 	-- boss, the mini boss, nor anything that can't be possessed; a shield that stops the shot, or stone it bounces off,
 	-- stops the graft). A grafted enemy turns weak at graft.weakAt of its health instead of Shared.WEAK_AT, for
 	-- everyone. Once it's weak you can possess it from graft.reach studs (in the same room), and with graft.leap, leaving
-	-- a body (or one wearing out) jumps you straight into it. gap: risk 2 of docs/FLOOR5-PLAN.md, so chained leaps can't
+	-- a body on purpose (not one breaking or wearing out) jumps you straight into it. gap: risk 2 of docs/FLOOR5-PLAN.md, so chained leaps can't
 	-- keep you in bodies: for gap seconds after you come out of a body you took that way (leaping, or from beyond an
 	-- ordinary reach), your graft can only be possessed up close. See special.graftCan on the server.
 	graft = { name = "Graftvine", gun = true, floor = 5, cooldown = 0.3, speed = 80, damage = 2.5, radius = 0.45, angles = { 0 },

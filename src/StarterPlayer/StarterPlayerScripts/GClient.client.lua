@@ -333,17 +333,21 @@ round(hud.bodyFill, 6)
 hud.bodyHint = text(hud.body, { Position = UDim2.new(0, 12, 0, 50), Size = UDim2.new(1, -24, 0, 16), Text = "[E] leave the body early", TextColor3 = Color3.fromRGB(180, 170, 200) })
 
 -- Your spirit (Shared.SPIRIT), bottom centre just above the body panel: a diamond a pip, filling purple from the bottom
--- up (see hud.spiritUpdate). Each pip: its dark diamond, the fill (clipped to how full it is), a white flash for when
--- it's spent, and a scale for its pop.
+-- up (see hud.spiritUpdate). Each pip: its dark diamond with a light outline (edge), the fill (clipped to how full it
+-- is), a white flash for when it's spent, and a scale for its pop. The row sits on a dark plate, so it reads on a
+-- bright floor or the red carpet: 24 px diamonds, 4 apart, on a 92 by 32 plate, 6 px above the PC body panel. (On
+-- phones it's moved 40 px left, clear of the aim stick's ring and its label: see hud.spiritUpdate.)
 hud.spirit = { pips = {}, last = nil :: number?, lastBody = "", since = 0, shakeUntil = 0, dropAt = -10, held = false,
-	frame = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -124), Size = UDim2.new(0, Shared.SPIRIT.maxPips * 24 - 6, 0, 18), BackgroundTransparency = 1, Visible = false }, gui) }
-make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 6) }, hud.spirit.frame)
+	frame = make("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -124), Size = UDim2.new(0, Shared.SPIRIT.maxPips * 28 + 8, 0, 32), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, Visible = false }, gui) }
+round(hud.spirit.frame, 10)
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 4) }, hud.spirit.frame)
 for i = 1, Shared.SPIRIT.maxPips do
-	local back = text(hud.spirit.frame, { Size = UDim2.new(0, 18, 0, 18), Text = "◆", TextColor3 = Color3.fromRGB(40, 30, 55), TextStrokeColor3 = Color3.fromRGB(150, 120, 185), TextStrokeTransparency = 0.1, LayoutOrder = i })
+	local back = text(hud.spirit.frame, { Size = UDim2.new(0, 24, 0, 24), Text = "◆", TextColor3 = Color3.fromRGB(40, 30, 55), LayoutOrder = i })
+	local edge = make("UIStroke", { Color = Color3.fromRGB(235, 225, 255), Thickness = 2 }, back)
 	local clip = make("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, ClipsDescendants = true }, back)
-	local fill = text(clip, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(0, 18, 0, 18), Text = "◆", TextColor3 = PURPLE })
+	local fill = text(clip, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(0, 24, 0, 24), Text = "◆", TextColor3 = PURPLE })
 	local flash = text(back, { Size = UDim2.new(1, 0, 1, 0), Text = "◆", TextColor3 = WHITE, TextTransparency = 1, ZIndex = 2 })
-	hud.spirit.pips[i] = { back = back, clip = clip, fill = fill, flash = flash, scale = make("UIScale", {}, back) }
+	hud.spirit.pips[i] = { back = back, edge = edge, clip = clip, fill = fill, flash = flash, scale = make("UIScale", {}, back) }
 end
 
 -- The boss's health, top centre.
@@ -4588,6 +4592,11 @@ local function useWard()
 	hud.glow.ward = false -- (pressed: the ward tip's glow is done)
 	if (player:GetAttribute("Blanks") or 0) > 0 then BlankRemote:FireServer() end
 end
+-- E, Y or the POSSESS / LEAVE button. It says what the screen showed at the press, so a LEAVE that reaches the server
+-- after the body already broke doesn't become a possession (the server ignores a word that no longer fits).
+local function pressPossess()
+	PossessRemote:FireServer((player:GetAttribute("Body") or "") ~= "" and "leave" or "possess")
+end
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
@@ -4603,7 +4612,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		useWard()
 	elseif input.KeyCode == Enum.KeyCode.E then
-		PossessRemote:FireServer()
+		pressPossess()
 	-- Controller buttons (see Controllers below).
 	elseif input.KeyCode == Enum.KeyCode.ButtonR2 then
 		shooting = true
@@ -4612,7 +4621,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	elseif input.KeyCode == Enum.KeyCode.ButtonL1 then
 		useWard()
 	elseif input.KeyCode == Enum.KeyCode.ButtonY then
-		PossessRemote:FireServer()
+		pressPossess()
 	end
 end)
 UserInputService.InputEnded:Connect(function(input)
@@ -4679,9 +4688,7 @@ touch.roll.Activated:Connect(startRoll)
 touch.reload.Activated:Connect(function()
 	ammo.reload()
 end)
-touch.possess.Activated:Connect(function()
-	PossessRemote:FireServer()
-end)
+touch.possess.Activated:Connect(pressPossess)
 touch.blank.Activated:Connect(useWard)
 
 local function isStickInput(input)
@@ -6315,7 +6322,7 @@ end
 function tip.leap()
 	if tip.leapt or tip.seen("leap") then return end
 	tip.leapt = true
-	hud.showToast("Vine leap! Leaving a body jumps you into your graft", Shared.ATTACKS.graft.color, 4, function()
+	hud.showToast("Vine leap! Leaving a body on purpose jumps you into your graft", Shared.ATTACKS.graft.color, 4, function()
 		if not tip.fighting() then
 			tip.leapt = false
 			return false
@@ -6361,7 +6368,7 @@ function hud.spiritUpdate(inRun)
 	if last == nil then
 		last, s.since, s.lastBody = pips, now, body -- (a run's first moment: its starting pip isn't a fill)
 	end
-	local whole, was = math.floor(pips + 0.005), math.floor(last + 0.005)
+	local whole, was = math.floor(pips + Shared.SPIRIT.near), math.floor(last + Shared.SPIRIT.near) -- (as Shared.spiritPip counts full)
 	local spent = pips <= last - Shared.SPIRIT.cost + 0.02
 	if spent then
 		s.dropAt = now
@@ -6392,13 +6399,15 @@ function hud.spiritUpdate(inRun)
 	end
 	s.frame.Visible = not s.held
 	local shaking = now < s.shakeUntil
-	s.frame.Position = UDim2.new(0.5, shaking and math.sin(now * 70) * (prefs.calm and 1.5 or 4) or 0, 1, -124)
+	-- (On a phone, 40 px left: on a 667 by 375 screen the plate then ends 12 px short of the aim ring's label and 20 px
+	-- short of the ring itself, and sits 42 px above the phone's body panel.)
+	s.frame.Position = UDim2.new(0.5, (touch.active and -40 or 0) + (shaking and math.sin(now * 70) * (prefs.calm and 1.5 or 4) or 0), 1, -124)
 	for k, p in ipairs(s.pips) do
-		local full = math.clamp(pips - (k - 1), 0, 1)
-		p.clip.Size = UDim2.new(1, 0, full >= 0.995 and 1 or full, 0)
-		p.fill.TextColor3 = shaking and RED or full >= 0.995 and PURPLE or Color3.fromRGB(150, 95, 210)
+		local full = Shared.spiritPip(pips, k)
+		p.clip.Size = UDim2.new(1, 0, full, 0)
+		p.fill.TextColor3 = shaking and RED or full >= 1 and PURPLE or Color3.fromRGB(150, 95, 210)
 		p.back.TextColor3 = shaking and Color3.fromRGB(90, 20, 35) or Color3.fromRGB(40, 30, 55)
-		p.back.TextStrokeColor3 = shaking and RED or Color3.fromRGB(150, 120, 185)
+		p.edge.Color = shaking and RED or Color3.fromRGB(235, 225, 255)
 	end
 end
 FxRemote.OnClientEvent:Connect(function(kind, a, _b, c, d)

@@ -1467,6 +1467,13 @@ test("spirit meter: worth, clamping, the Spirit attribute's rounding, the floor 
 	if not ok or pips ~= 0 then bad("a meter that shows a full pip couldn't pay (left %g)", pips) end
 	ok, pips, free = Shared.spiritPay(0, nil, false)
 	if ok or pips ~= 0 or free ~= 0 then bad("no free possessions and no spirit still paid") end
+	-- The pip row: a pip within SPIRIT.near of full draws full, the same line spiritPay pays at.
+	if Shared.spiritPip(2.996, 3) ~= 1 or Shared.spiritPip(1 - s.near, 1) ~= 1 then bad("a pip within SPIRIT.near of full doesn't draw full") end
+	if not near(Shared.spiritPip(2.5, 3), 0.5) or Shared.spiritPip(1.5, 3) ~= 0 or Shared.spiritPip(3, 1) ~= 1 or Shared.spiritPip(nil, 1) ~= 0 then bad("a pip doesn't draw as full as the meter") end
+	if not near(Shared.spiritPip(0.99, 1), 0.99) then bad("a pip 0.01 short of full draws %g", Shared.spiritPip(0.99, 1)) end
+	for _, x in ipairs({ 0.98, 0.99, 0.994, 0.995, 0.996, 1, 1.5 }) do
+		if (Shared.spiritPip(x, 1) == 1) ~= (Shared.spiritPay(x, 0, false)) then bad("a meter at %g draws its first pip %s but %s pay", x, Shared.spiritPip(x, 1) == 1 and "full" or "not full", Shared.spiritPay(x, 0, false) and "can" or "can't") end
+	end
 end)
 
 test("shotStats: Double Barrel splits the middle shot by DOUBLE_BARREL_SPLIT, Triple Barrel is as before", function(bad)

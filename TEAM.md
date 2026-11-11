@@ -212,6 +212,11 @@ The team's first day built the new-player fixes and floor 5. These are the thing
 they don't happen twice. Read your own name and "Everyone".
 
 **Everyone**
+- Studio can stop drawing frames while a playtest runs unattended (2026-11-11: twice within six minutes, even
+  with the display held on), and screenshots from a running game often fail. When the frame count reads 0, stop:
+  report what was seen, and put the rest on `PLAYTEST.md` for the user. Don't keep sending Piper back.
+- Rojo is started by `Documents\Roblox	ools\start-rojo.ps1` (a session-start hook runs it), never in a terminal
+  tab. After Rojo restarts, the user has to click Connect in Studio.
 - Rojo is usually live: a saved file reaches Studio at once. A file that doesn't compile, even for a minute, can
   break someone else's playtest. Save only code that compiles.
 - Numbers in a plan drift once testing starts. If you change a number the plan gives, say so in your report, so the

@@ -76,6 +76,57 @@ what happened instead. A screenshot or a short clip helps a lot.
 
 ---
 
+---
+
+## Spirit meter and barrel cards (branch `soul-meter`), added 2026-11-11
+
+Possessing now costs a "spirit" diamond, filled by shooting enemies with your own gun. Piper checked the rules in
+Studio alone. What's left is whether it's any good, which only you can say, and what needs a second player.
+
+### By yourself (about 15 minutes)
+
+- [ ] **Is it still fun?** Play two or three floors. Does being yourself about half the time feel like a good change
+  of pace, or like being kept out of the fun part?
+- [ ] **Stingy or generous?** Roughly how many enemies could you possess in a normal fight room? The design aims at
+  about two. Say if you were often stuck at "no spirit" with purple enemies around, or never short at all.
+- [ ] **Leaving a body on purpose** no longer wipes bullets (a body that breaks still does). Fair, or a trap?
+- [ ] **The three diamonds** at the bottom centre: can you read them at a glance mid-fight? Too big, too small?
+- [ ] **Double Barrel, then Triple Barrel.** If you're dealt Double Barrel (two shots side by side), does it feel
+  worth a legendary? Triple Barrel should only ever be offered after it.
+- [ ] **The name.** The meter is called "spirit" because "souls" is already the money. Keep it?
+- [ ] **Graftvine.** The leap into your graft now only happens when you leave a body on purpose, and costs a diamond.
+
+### Not seen working by anyone yet (Studio stopped drawing during Piper's re-check)
+
+These were built and read through, but nobody has watched them happen. Each takes a minute.
+
+- [ ] **Press E next to a purple enemy, and E again inside the body.** It should possess, then leave, as before.
+  (Piper proved the rule by sending the commands directly, but her real key presses landed as Studio froze.)
+- [ ] **The kneeling Hedgewarden with no spirit.** Spend your diamonds, then bring the Hedgewarden to its knees:
+  you can still possess it, and it costs nothing.
+- [ ] **No spirit.** With an empty meter, press possess next to a purple enemy: the diamonds shake with red outlines
+  and a message tells you to shoot enemies to fill it. Fill one diamond: the enemy's tag goes back to purple.
+- [ ] **Graftvine, body wears out.** Graft an enemy, weaken it, possess a different one and let that body wear out:
+  no leap, no diamond spent, and nearby bullets are still cleared.
+- [ ] **How the diamonds look** on a bright floor (floor 2's Cloister has a yellow mosaic). Piper measured them but
+  couldn't take a picture.
+
+### On a real phone
+
+- [ ] Are the diamonds clear of your thumbs, RELOAD and the aim ring? (On phones the row sits a little left of
+  centre to miss the aim ring.)
+- [ ] With no spirit, does POSSESS stay dim next to a purple enemy, and does the enemy's tag read "no spirit"?
+
+### With a second player
+
+- [ ] **Each of you has your own diamonds**, and each fills only from your own shooting.
+- [ ] **Both press possess on the same purple enemy at once.** One gets it; the other loses nothing.
+- [ ] **Press LEAVE just as a body wears out**, a few times. You should end up out of a body with your diamonds
+  unchanged, never in a new body you didn't ask for.
+- [ ] **A friend joins a run already going.** They start with one diamond.
+
+---
+
 ### Hits (asked by Nico, 2026-11-11, before any hit-effect work)
 
 - [ ] At the lowest graphics setting with sound off, can you tell that you hit an enemy?

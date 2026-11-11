@@ -89,8 +89,13 @@ The files are the source, and Studio follows them.
    `--accept` takes the current findings as the new baseline (for when a new one is a false alarm too). The tools
    live outside the repo, in `~/tools/roblox-dev` (see the top of `check.py`).
 3. Get the changes into Studio, either way:
-   - **Rojo (live):** from this folder run `~/tools/roblox-dev/rojo/rojo.exe serve` (it listens on port 34872),
-     then in Studio open **Plugins → Rojo** and press **Connect**. Every save syncs at once, even GClient at over
+   - **Rojo (live):** run `powershell -ExecutionPolicy Bypass -File "..\tools\start-rojo.ps1"` (the starter sits
+     one folder up, in `Documents\Roblox\tools`, outside this repo so switching branches can't remove it). It starts
+     `~/tools/roblox-dev/rojo/rojo.exe serve` as its own hidden program on port 34872, and does nothing if Rojo is
+     already up. Claude sessions opened in `Documents\Roblox` run it by themselves (a session-start hook in
+     `Documents\Roblox\.claude\settings.json`). Don't start Rojo in a terminal tab of the Claude app: those tabs
+     close when a session is resumed, and Rojo with them. Stop it with `Stop-Process -Name rojo`.
+     Then in Studio open **Plugins → Rojo** and press **Connect**. Every save syncs at once, even GClient at over
      200,000 characters (tested 2026-10-27, both ways). `default.project.json` names only the scripts and tells
      Rojo to leave everything else alone, so it can't touch the models or maps. While connected, Rojo keeps an
      `__Rojo_SessionLock` marker in ServerStorage; it goes when you disconnect.

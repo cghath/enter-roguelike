@@ -78,8 +78,9 @@ what happened instead. A screenshot or a short clip helps a lot.
 
 ## Tap-to-flip tables and the safe batch (branch `safe-batch`), added 2026-11-12
 
-Built, reviewed by Quinn and Nico, and **not seen running by anyone**. Nothing here is in the game until the
-branch is merged and you publish.
+Built, reviewed by Quinn and Nico, and merged. The Manager saw this much work in Studio on PC: the table outline
+and "F" label, F flipping a table, the label surviving the start of a run, the FPS READOUT plate, and floor 5's
+new walls. Everything on a phone, with a controller or with a second player is still unseen.
 
 ### On a real phone (about 10 minutes)
 

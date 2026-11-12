@@ -310,7 +310,8 @@ end
 
 -- The HUD lives in one table to keep the number of local names down.
 -- (The read card's, made with Things to read further down, but used by the effects before then.)
-local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any }
+-- (possessedUntil: when your "You possessed ...!" toast ends, so a room's "cleared!" waits for it: see "clear".)
+local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any, possessedUntil = 0 }
 
 -- Hearts and blanks, top left.
 hud.heartRow = make("Frame", { Position = UDim2.new(0, 20, 0, 60), Size = UDim2.new(0, 400, 0, 36), BackgroundTransparency = 1 }, gui)
@@ -1794,8 +1795,9 @@ do
 		-- Bone Buster and Bone Gatling: chips of bone (the Buster's lie where they land too, bulletLook.splat).
 		buster = function(at) hitFx.bits(at, C(240, 232, 205), 3, 0.3, "block", 2.4, 0.35) spark(at, C(255, 245, 220), 2) end,
 		vulcan = function(at) spark(at, C(240, 230, 200), 2) end,
-		-- Grave Lance: a ring of spirit light.
-		lance = function(at) hitFx.ring(at, C(165, 105, 255), 5, 0.3) spark(at, C(220, 190, 255), 4) end,
+		-- Grave Lance: a ring of old bone. (Not purple, though the spear is: a purple ring means "turning weak, take it",
+		-- see weakMoment. Nor sky blue, the colour of a table you can flip, see Table flips.)
+		lance = function(at) hitFx.ring(at, C(220, 210, 185), 5, 0.3) spark(at, C(220, 190, 255), 4) end,
 		-- Coffin Nailer: a shower of sparks off iron.
 		nailer = function(at) spark(at, C(255, 230, 160), 8) end,
 		-- Wisp Seeker: the little ghost bursts into a pale puff.
@@ -1835,10 +1837,10 @@ do
 		secondhand = function(at) spark(at, C(255, 215, 120), 4) end,
 		clockhand = function(at) spark(at, C(170, 180, 255), 4) end,
 		gear = function(at) spark(at, C(255, 225, 150), 9) end,
-		-- The garden's. Whirligig: bits of seed-wing (the whirl it becomes is sent by the server); Changeling: a violet
-		-- ring; Hummingbird: a prick of green sparks.
+		-- The garden's. Whirligig: bits of seed-wing (the whirl it becomes is sent by the server); Changeling: a ring of
+		-- fey green (not purple, which means "turning weak, take it": see weakMoment); Hummingbird: a prick of green sparks.
 		whirligig = function(at) hitFx.bits(at, C(190, 235, 140), 3, 0.25, "block", 2, 0.3) spark(at, C(240, 255, 200), 2) end,
-		changeling = function(at) hitFx.ring(at, C(235, 150, 255), 4, 0.3, 16) spark(at, C(250, 230, 255), 3) end,
+		changeling = function(at) hitFx.ring(at, C(120, 230, 170), 4, 0.3, 16) spark(at, C(250, 230, 255), 3) end,
 		hummingbird = function(at) spark(at, C(150, 255, 190), 3) end,
 		-- Graftvine: a burst of leaves.
 		graft = function(at) hitFx.bits(at, C(130, 210, 95), 4, 0.22, "block", 2, 0.35) spark(at, C(220, 180, 255), 2) end,
@@ -2489,6 +2491,9 @@ end
 local lob = {
 	watch = { on = false, index = 1, startedAt = 0 },
 	leftUntil = 0, -- (the Leave run message stays up till then)
+	-- (The newer-save message, for a saved run only a newer server can continue: told once in the lobby when it's
+	-- carried, and again on the portal pad, see lob.refresh.)
+	NEWER_WORDS = "Your saved run needs the new update. It's safe: rejoin soon to continue it.", newerTold = false, newerPadAt = -math.huge,
 	always = { leftrun = true, unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
@@ -2718,7 +2723,11 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("possess")
 		local who = Players:GetPlayerByUserId(b or 0)
 		if who then cosmetic.possess(who:GetAttribute("PossessFx"), a) end
-		if b == player.UserId then hud.showToast("You possessed " .. Shared.aName(c) .. "!", PURPLE, 1.6) end
+		if b == player.UserId then
+			local words = "You possessed " .. Shared.aName(c) .. "!"
+			hud.showToast(words, PURPLE, 1.6)
+			hud.possessedUntil = os.clock() + hud.readTime(1.6, words)
+		end
 	elseif kind == "nopossess" then
 		-- (a: "spirit", too little to pay for it, see Shared.spiritPay: your pip row shakes red, with a dull note; b: "leap",
 		-- a Graftvine leap that couldn't be paid for, and then no toast, as you've just landed in a fight.)
@@ -2744,7 +2753,21 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		playSound("door")
 		if a == true and hud.readClose then hud.readClose() end -- (a fight starts: nothing to read now)
 	elseif kind == "clear" then
-		hud.showToast(a .. " cleared!", GOLD, 2)
+		-- (Possessing a room's last enemy, as the Hedgewarden always is, clears it a moment later: the "cleared!" waits
+		-- until the "You possessed ...!" has been read, rather than replacing it, and is skipped if you've left the run by
+		-- then. Behind a tutorial tip it joins their line, so it shows in turn rather than being dropped; and one that waited
+		-- always does, as a first possession's follow-up tip, see tip.update, comes due at that same moment.)
+		local words, wait = a .. " cleared!", hud.possessedUntil - os.clock()
+		local function show(late)
+			if late and player:GetAttribute("InRun") ~= true then return end
+			local queued = late or hud.held == "tutorial"
+			hud.showToast(words, GOLD, 2, queued and function() return not late or player:GetAttribute("InRun") == true end or nil)
+		end
+		if wait > 0 then
+			task.delay(wait, show, true)
+		else
+			show(false)
+		end
 		playSound("pickup", 1.2)
 	elseif kind == "cards" then
 		cards.show(a, b, c)
@@ -2915,7 +2938,8 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		hud.mustToast("Back in the graveyard", Color3.fromRGB(180, 200, 255), 2.5)
 	elseif kind == "leftrun" then
 		local saved = b > 0 and ("Run saved: continue from floor " .. b .. " at the portal")
-			or c > 0 and ("This run wasn't saved. Your save on floor " .. c .. " is still there") or "This run wasn't saved"
+			or c > 0 and ("This run wasn't saved. Your save on floor " .. c .. " is still there" .. (player:GetAttribute("SavedNewer") and " (rejoin later to continue it)" or ""))
+			or "This run wasn't saved"
 		hud.mustToast(saved .. (a > 0 and ("  ·  Left during a fight: -" .. a .. " souls") or ""), GOLD, 5)
 		lob.leftUntil = os.clock() + 5
 	elseif kind == "dailydone" then
@@ -4756,7 +4780,8 @@ end
 -- A small bar over your head while you reload.
 function gunFx.reloadBar(root)
 	if not gunFx.bar then
-		gunFx.bar = make("BillboardGui", { Name = "ReloadBar", Size = UDim2.new(4, 0, 0.45, 0), StudsOffset = Vector3.new(0, 4.4, 0), AlwaysOnTop = true, LightInfluence = 0, Enabled = false }, player:WaitForChild("PlayerGui"))
+		-- (ResetOnSpawn off: it's made once, in the lobby, and entering a run respawns you.)
+		gunFx.bar = make("BillboardGui", { Name = "ReloadBar", Size = UDim2.new(4, 0, 0.45, 0), StudsOffset = Vector3.new(0, 4.4, 0), AlwaysOnTop = true, LightInfluence = 0, Enabled = false, ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
 		local back = make("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = DARK, BackgroundTransparency = 0.2, BorderSizePixel = 0 }, gunFx.bar)
 		round(back, 6)
 		gunFx.barFill = make("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, back)
@@ -4859,7 +4884,7 @@ local camFocus
 -- you fire while holding, with a little aim assist. Roll, possess, ward and reload buttons sit by the right thumb
 -- (the column kept short enough for a landscape phone, and the map moved left of it, see nav.update).
 -- (Test switch: the workspace attribute EnterTestTouch shows these on a PC and lets the mouse drag the stick.)
-local touch = { active = false }
+local touch = { active = false, onTable = nil :: any } -- (onTable: see Table flips)
 touch.ui = make("Frame", { Name = "Touch", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, gui)
 touch.zone = make("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0), Size = UDim2.new(0.5, 0, 0.7, 0), BackgroundTransparency = 1, Active = true, ZIndex = 2 }, touch.ui)
 -- The stick: a ring that jumps to where your thumb lands, and a knob that follows it.
@@ -4899,7 +4924,12 @@ local function isStickInput(input)
 		or (testSwitch("EnterTestTouch") == true and input.UserInputType == Enum.UserInputType.MouseButton1)
 end
 touch.zone.InputBegan:Connect(function(input)
-	if touch.input or not isStickInput(input) then return end
+	if not isStickInput(input) then return end
+	-- (A tap on the glowing table, not a shot: see Table flips. Asked even while another thumb aims, so a second touch
+	-- can still flip one, but then it never takes the aim: inZone is false.)
+	local free = touch.input == nil
+	if touch.onTable and touch.onTable(input, free) then return end
+	if not free then return end
 	touch.input = input
 	touch.origin = Vector2.new(input.Position.X, input.Position.Y)
 	touch.pos = touch.origin
@@ -5147,6 +5177,8 @@ function hud.readCard(id, n)
 	hud.read.title.Text = title
 	hud.read.body.Text = words
 	hud.read.close.Text = touch.active and "X" or pad.active and "B  X" or "Esc  X"
+	-- (Reading again after the last page starts over at the first: see the server's Secrets.)
+	hud.read.more.Text = (piece.pages and n >= #piece.pages) and "Read again to start from page 1" or "Read again for the next page"
 	hud.readPlace(piece.pages ~= nil and #piece.pages > 1)
 	hud.toast.Position = UDim2.new(0.5, 0, 0.12, -20) -- (just above the card, while it's up)
 	hud.read.frame.Visible = true
@@ -5280,13 +5312,55 @@ for i, item in ipairs({
 	b.Activated:Connect(item[2])
 	dev.style[item[1]] = b
 end
+-- A frame-rate and bullet-count readout, for testing on a real phone (off until its button here is pressed, and only
+-- for this session): a small plate at the top in the middle, between Roblox's own buttons and above the boss bar. Frames
+-- are counted every frame; the words are written twice a second (frames a second over the last second, the lowest
+-- of those in the last 10 seconds, live enemy and player bullets, live enemies), so it costs next to nothing.
+dev.stats = { on = false, frames = 0, time = 0, lastFrames = 0, lastTime = 0, lows = {} :: { number } }
+dev.stats.button = make("TextButton", { Position = UDim2.new(0.5, 4, 1, -190), Size = UDim2.new(0.5, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(50, 42, 66), Text = "", Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = WHITE, ZIndex = 31 }, dev.panel)
+round(dev.stats.button, 8)
+make("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }, dev.stats.button)
+dev.stats.plate = text(gui, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.new(0, 330, 0, 38), BackgroundColor3 = DARK, BackgroundTransparency = 0.35,
+	TextScaled = false, TextSize = 13, Font = Enum.Font.RobotoMono, Text = "", Visible = false, ZIndex = 30 })
+round(dev.stats.plate, 6)
+dev.stats.button.Activated:Connect(function()
+	local s = dev.stats
+	s.on = not s.on
+	s.frames, s.time, s.lastFrames, s.lastTime = 0, 0, 0, 0
+	table.clear(s.lows)
+	s.plate.Text = "..."
+end)
+-- Every frame while it's on (dt: this frame's length).
+function dev.stats.update(dt)
+	local s = dev.stats
+	s.frames += 1
+	s.time += dt
+	if s.time < 0.5 then return end
+	-- (Each half second: the frame rate over it and the half before, so about a second's average.)
+	local fps = (s.frames + s.lastFrames) / (s.time + s.lastTime)
+	s.lastFrames, s.lastTime, s.frames, s.time = s.frames, s.time, 0, 0
+	table.insert(s.lows, fps)
+	if #s.lows > 20 then table.remove(s.lows, 1) end
+	local low = math.huge
+	for _, f in ipairs(s.lows) do low = math.min(low, f) end
+	local enemyShots, playerShots = 0, 0
+	for _, b in ipairs(bullets) do
+		if not b.dead then
+			if b.enemy then enemyShots += 1 else playerShots += 1 end
+		end
+	end
+	s.plate.Text = string.format("%d FPS   low %d (10 s)\nshots: enemy %d  player %d   enemies %d", math.floor(fps + 0.5), math.floor(low + 0.5),
+		enemyShots, playerShots, #enemyFolder:GetChildren())
+end
 
--- Every frame: show the button to devs, and mark the chosen gun and god mode.
-function dev.update()
+-- Every frame: show the button to devs, and mark the chosen gun and god mode (dt: this frame's length, for the readout).
+function dev.update(dt)
 	local on = player:GetAttribute("Dev") == true
 	dev.button.Visible = on
-	if not on then dev.open = false end
+	if not on then dev.open, dev.stats.on = false, false end
 	dev.panel.Visible = dev.open
+	dev.stats.plate.Visible = dev.stats.on
+	if dev.stats.on then dev.stats.update(dt) end
 	if dev.open then
 		dev.scale.Scale = math.min(1, (camera.ViewportSize.Y - 84 - 70) / dev.panel.Size.Y.Offset)
 		local chosen = player:GetAttribute("DevGun") or "pistol"
@@ -5302,6 +5376,8 @@ function dev.update()
 		dev.style.skin.Text = "GUN SKIN: " .. (skin and string.upper(skin.name) or "NONE")
 		dev.style.vip.Text = player:GetAttribute("VIP") and "VIP: ON" or "VIP: OFF"
 		dev.style.play.Text = "PLAY POSSESS FX"
+		dev.stats.button.Text = dev.stats.on and "FPS READOUT: ON" or "FPS READOUT: OFF"
+		dev.stats.button.BackgroundColor3 = dev.stats.on and Color3.fromRGB(60, 130, 80) or Color3.fromRGB(50, 42, 66)
 	end
 end
 
@@ -6326,7 +6402,9 @@ prefs.leave.Activated:Connect(function()
 	local floor = gameState:GetAttribute("Floor") or 1
 	local saved = player:GetAttribute("SavedFloor")
 	prefs.leave.Text = (gameState:GetAttribute("RunMode") == "daily" and "SURE? A daily can't be continued." or saved == floor and "SURE? You'll continue from the start of this floor."
-		or saved and ("SURE? This run isn't saved, but your save on floor " .. saved .. " stays.") or "SURE? This run isn't saved yet.") .. " Leaving in a fight costs half this run's souls."
+		or saved and ("SURE? This run isn't saved, but your save on floor " .. saved .. " stays.")
+		or player:GetAttribute("SavedNewer") and "SURE? This run isn't saved, but your newer save is safe."
+		or "SURE? This run isn't saved yet.") .. " Leaving in a fight costs half this run's souls."
 	task.delay(5, function()
 		if prefs.leaveArmed then prefs.leaveReset() end
 	end)
@@ -6403,7 +6481,7 @@ end)
 -- Test switch: the workspace attribute EnterTestNewPlayer = true shows it even if you've possessed before.
 -- (fight: fight rooms started this run; lesson: the one a tip was last taught in, so it's one lesson a room. The rest
 -- are for the roll and ward tips and the lobby's guide, below.)
-local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, spirited = false, shielded = false, arrived = true, atForge = false }
+local tip = { stage = "intro", guide = false, welcomed = false, fight = 0, lesson = 0, rolled = false, warded = false, leapt = false, spirited = false, shielded = false, tabled = false, arrived = true, atForge = false }
 -- Drawn on the screen (not a billboard) so walls never hide it; it's moved over the enemy every frame.
 tip.arrow = make("Frame", { Name = "PossessTip", AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.new(0, 200, 0, 66), BackgroundTransparency = 1, Visible = false, ZIndex = 6 }, gui)
 tip.words = text(tip.arrow, { Size = UDim2.new(1, 0, 0, 30), Text = "GET CLOSE!", Font = Enum.Font.GothamBlack, TextStrokeTransparency = 0, ZIndex = 6 })
@@ -6430,6 +6508,9 @@ function tip.update(root)
 		tip.arrow.Visible = false
 		local def = Shared.ENEMIES[body]
 		task.delay(1.7, function()
+			-- (Not before "You possessed ...!" has been read: hud.possessedUntil, set by the possession's effect.)
+			local left = hud.possessedUntil - os.clock()
+			if left > 0 then task.wait(left) end
 			if not tip.inRun() then return end
 			hud.showToast("You have the " .. Shared.bareName(def.name) .. "'s attack now! Its body wears out over time.", PURPLE, 3.2, tip.inRun)
 			task.delay(3.4, function()
@@ -6565,6 +6646,217 @@ function tip.shield()
 		return true
 	end)
 end
+-- The first time a table near you glows to be flipped (see Table flips), in a run: how to flip it, once for good, for
+-- the way you're playing (key: the prompt's key or button). One lesson a room, as the ward tip: not in a room another
+-- tip taught in, nor the roll tip's room while it's still to come, nor before the second fight while you're still
+-- learning to possess. (Not kept as seen if its turn comes once you're down or out of the run.)
+function tip.flipTable(key)
+	if tip.tabled or player:GetAttribute("InRun") ~= true or tip.seen("table") then return end
+	local rollRoom = tip.fight == 2 and not tip.rolled and not tip.seen("roll")
+	if tip.lesson == tip.fight or rollRoom or (tip.learning() and tip.fight < 2) then return end
+	tip.tabled = true
+	tip.lesson = tip.fight
+	local how = touch.active and "Tap a glowing table" or ("Press " .. key .. " at a glowing table")
+	hud.showToast(how .. " to flip it for cover.", Color3.fromRGB(150, 210, 255), 4, function()
+		if not tip.inRun() then
+			tip.tabled = false
+			return false
+		end
+		local remote = remotes:FindFirstChild("TipSeen")
+		if remote then remote:FireServer("table") end
+		return true
+	end)
+end
+
+-- Table flips ---------------------------------------------------------------------------------------
+-- A table's prompt (FlipPrompt, made in Props on the server) draws no Roblox bubble. While it's showing (Roblox shows
+-- only the nearest of the prompts that share a key), that table gets one outline, on your screen only: sky blue, a
+-- colour nothing else uses for a thing in the room (purple is a weak enemy, red and pink danger, gold loot, teal
+-- souls), with a faint fill so it reads on a small screen. Over it sits a small key cap: F on a keyboard, the prompt's
+-- button on a controller, TAP on a phone until your first flip by a tap this session (flipped). F and that button flip
+-- it through Roblox as before; a mouse click never does (it shoots). On a phone a tap on the outlined table flips it: a
+-- touch that starts on it (its box on screen, padded to at least MIN pixels) and not on a button, the move stick or the
+-- aim ring where it rests, and lifts within HOLD seconds having moved under SLOP pixels. One that started in the aim
+-- zone and drags or stays down aims instead, as it would have anywhere there. The tap presses the prompt, so the server
+-- still decides (in reach, in the run, not down). The outline goes when the prompt hides or is gone (the table flipped,
+-- broke or its room was cleared), when you're down and when you're out of the run. The first time it shows, the table
+-- tip (tip.flipTable).
+local flip = { prompts = {}, prompt = nil :: any, tap = nil :: any, tapFrom = Vector2.zero, tapPos = Vector2.zero, tapAt = 0, tapZone = false, flipped = false,
+	HOLD = 0.4, SLOP = 20, PAD = 8, MIN = 80, COLOR = Color3.fromRGB(90, 205, 255) }
+flip.glow = make("Highlight", { Name = "FlipGlow", FillColor = flip.COLOR, FillTransparency = 0.8, OutlineColor = flip.COLOR, OutlineTransparency = 0,
+	DepthMode = Enum.HighlightDepthMode.Occluded, Enabled = false }, fxFolder)
+-- (ResetOnSpawn off, or entering a run, which respawns you, would destroy it.)
+flip.cap = make("BillboardGui", { Name = "FlipKey", Size = UDim2.fromOffset(26, 26), StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0), AlwaysOnTop = true, LightInfluence = 0, Enabled = false,
+	ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
+flip.capBack = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = DARK, BackgroundTransparency = 0.35 }, flip.cap)
+round(flip.capBack, 6)
+make("UIStroke", { Color = flip.COLOR, Transparency = 0.3, Thickness = 1.5 }, flip.capBack)
+flip.capKey = text(flip.capBack, { Size = UDim2.fromScale(1, 1), Text = "F", Font = Enum.Font.GothamBlack })
+flip.capImage = make("ImageLabel", { Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), BackgroundTransparency = 1, Visible = false }, flip.capBack)
+local promptService = game:GetService("ProximityPromptService")
+promptService.PromptShown:Connect(function(prompt)
+	if prompt.Name == "FlipPrompt" then flip.prompts[prompt] = true end
+end)
+promptService.PromptHidden:Connect(function(prompt)
+	flip.prompts[prompt] = nil
+end)
+
+-- The prompt's key for words: "F", or a controller's button ("X").
+function flip.keyName(prompt)
+	if pad.active then return (prompt.GamepadKeyCode.Name:gsub("^Button", "")) end
+	return prompt.KeyboardKeyCode.Name
+end
+
+-- The table's box on the screen (counted as a touch's Position is, from under the top bar), padded to a finger's width.
+function flip.box(model)
+	local cf, size = model:GetBoundingBox()
+	local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
+	for _, sx in ipairs({ -0.5, 0.5 }) do
+		for _, sy in ipairs({ -0.5, 0.5 }) do
+			for _, sz in ipairs({ -0.5, 0.5 }) do
+				local p = camera:WorldToScreenPoint((cf * CFrame.new(size.X * sx, size.Y * sy, size.Z * sz)).Position)
+				x1, y1, x2, y2 = math.min(x1, p.X), math.min(y1, p.Y), math.max(x2, p.X), math.max(y2, p.Y)
+			end
+		end
+	end
+	local mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+	local hx, hy = math.max((x2 - x1) / 2 + flip.PAD, flip.MIN / 2), math.max((y2 - y1) / 2 + flip.PAD, flip.MIN / 2)
+	return mx - hx, my - hy, mx + hx, my + hy
+end
+
+-- Whether a screen point (as a touch's Position) is on one of the phone buttons, or on Roblox's move stick or jump
+-- button: those never flip a table.
+function flip.onControl(pos)
+	local inset = GuiService:GetGuiInset()
+	local function inside(g)
+		if not (g and g:IsA("GuiObject") and g.Visible) then return false end
+		local screen = g:FindFirstAncestorWhichIsA("ScreenGui")
+		local at = g.AbsolutePosition - ((screen and screen.IgnoreGuiInset) and inset or Vector2.zero)
+		return pos.X >= at.X and pos.Y >= at.Y and pos.X <= at.X + g.AbsoluteSize.X and pos.Y <= at.Y + g.AbsoluteSize.Y
+	end
+	if touch.ui.Visible then
+		for _, b in ipairs({ touch.roll, touch.possess, touch.blank, touch.reload }) do
+			if inside(b) then return true end
+		end
+	end
+	local pads = player.PlayerGui:FindFirstChild("TouchGui")
+	for _, name in ipairs({ "DynamicThumbstickFrame", "ThumbstickFrame", "JumpButton" }) do
+		if pads and inside(pads:FindFirstChild(name, true)) then return true end
+	end
+	-- (And where Roblox's own stick takes a touch, should its frame not be found: the left 40% of the screen's lower two
+	-- thirds, or its lower 40% held upright.)
+	local view = camera.ViewportSize
+	if view.X >= view.Y then return pos.X < view.X * 0.4 and pos.Y + inset.Y > view.Y / 3 end
+	return pos.Y + inset.Y > view.Y * 0.6
+end
+
+-- A touch has started (inZone: in the aim zone, see touch.zone): true if it's on the outlined table, kept as a
+-- possible tap. (Asked twice for the same touch, it stays the same tap.)
+function touch.onTable(input, inZone)
+	if flip.tap == input then
+		flip.tapZone = flip.tapZone or inZone
+		return true
+	end
+	local top = flip.prompt and flip.prompt.Parent
+	if not (top and top.Parent) or flip.tap or not touch.active then return false end
+	local pos = Vector2.new(input.Position.X, input.Position.Y)
+	local x1, y1, x2, y2 = flip.box(top.Parent)
+	if pos.X < x1 or pos.Y < y1 or pos.X > x2 or pos.Y > y2 or flip.onControl(pos) then return false end
+	-- (Nor in the aim ring's own circle where it rests, touch.home: that aims at once, however big the table's box.)
+	local size, home = touch.ui.AbsoluteSize, touch.home
+	local rest = touch.ui.AbsolutePosition + Vector2.new(home.X.Scale * size.X + home.X.Offset, home.Y.Scale * size.Y + home.Y.Offset) - GuiService:GetGuiInset()
+	if (pos - rest).Magnitude <= touch.ring.Size.X.Offset / 2 then return false end
+	flip.tap, flip.tapFrom, flip.tapPos, flip.tapAt, flip.tapZone = input, pos, pos, os.clock(), inZone
+	return true
+end
+-- Not a tap after all (it dragged, stayed down, or the table's outline moved on): if it started in the aim zone, it
+-- aims from where it started, as any touch there does.
+function flip.toAim()
+	local input = flip.tap
+	flip.tap = nil
+	if input and flip.tapZone and not touch.input then
+		touch.input = input
+		touch.origin = flip.tapFrom
+		touch.pos = flip.tapPos
+	end
+end
+UserInputService.InputBegan:Connect(function(input, processed)
+	-- (Outside the aim zone. A touch on a button or the zone itself comes here as processed.)
+	if not processed and isStickInput(input) then touch.onTable(input, false) end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	local tap = flip.tap
+	if tap and (input == tap or (tap.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)) then
+		flip.tapPos = Vector2.new(input.Position.X, input.Position.Y)
+		if (flip.tapPos - flip.tapFrom).Magnitude > flip.SLOP then flip.toAim() end
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	local tap = flip.tap
+	if not tap or not (input == tap or (input.UserInputType == tap.UserInputType and input.UserInputType == Enum.UserInputType.MouseButton1)) then return end
+	flip.tap = nil
+	local prompt = flip.prompt
+	if prompt and prompt.Parent and os.clock() - flip.tapAt <= flip.HOLD then
+		prompt:InputHoldBegin()
+		prompt:InputHoldEnd()
+		-- (The server takes a flipped table's prompt away: gone within 2 s of the tap, it flipped, and the TAP cap is done.)
+		local at = os.clock()
+		local conn
+		conn = prompt.AncestryChanged:Connect(function()
+			if prompt.Parent then return end
+			conn:Disconnect()
+			if os.clock() - at <= 2 then flip.flipped = true end
+		end)
+		task.delay(2.1, function() conn:Disconnect() end)
+	end
+end)
+
+-- Every frame: which table is outlined (the nearest showing prompt's, while you're up and in the run), its key cap,
+-- and a held tap that's become a hold.
+RunService.RenderStepped:Connect(function()
+	local root = getRoot()
+	local best, bestD
+	for prompt in pairs(flip.prompts) do
+		local top = prompt.Parent
+		if not (top and top:IsA("BasePart") and top.Parent and top.Parent.Parent) then
+			flip.prompts[prompt] = nil -- (gone: flipped, broken or its room cleared)
+		elseif root and prompt.Enabled then
+			local d = (top.Position - root.Position).Magnitude
+			if not bestD or d < bestD then best, bestD = prompt, d end
+		end
+	end
+	if player:GetAttribute("InRun") ~= true or player:GetAttribute("Down") then best = nil end
+	if best ~= flip.prompt then
+		if flip.tap then flip.toAim() end
+		flip.prompt = best
+	end
+	local model = best and best.Parent.Parent
+	flip.glow.Adornee = model
+	flip.glow.Enabled = model ~= nil
+	flip.cap.Adornee = best and best.Parent
+	flip.cap.Enabled = best ~= nil and not (touch.active and flip.flipped)
+	if best then
+		local key = flip.keyName(best)
+		if touch.active then
+			flip.capImage.Visible = false
+			flip.capKey.Visible = true
+			flip.capKey.Text = "TAP"
+		else
+			-- (A controller's button as Roblox draws it for that pad, or its name if there's no picture.)
+			local image = ""
+			if pad.active then
+				local ok, got = pcall(function() return UserInputService:GetImageForKeyCode(best.GamepadKeyCode) end)
+				image = ok and type(got) == "string" and got or ""
+			end
+			flip.capImage.Image = image
+			flip.capImage.Visible = image ~= ""
+			flip.capKey.Visible = image == ""
+			flip.capKey.Text = key
+		end
+		tip.flipTable(key)
+	end
+	if flip.tap and os.clock() - flip.tapAt > flip.HOLD then flip.toAim() end
+end)
 
 -- Every frame, the pip row (hud.spirit): yours only, in a run. A pip fills: it pops, with the soul sound pitched up. A
 -- pip is spent (Spirit drops by a pip, which in a run only a possession does): that one flashes white and empties, and
@@ -7279,6 +7571,14 @@ function lob.refresh()
 				local mine = player:GetAttribute("SavedFloor")
 				prompt.Enabled = mine ~= nil
 				if mine then prompt.ActionText = (continueFloor > 0 and gameState:GetAttribute("ContinueName") == player.DisplayName) and "Start a new run instead" or ("Continue: " .. Shared.FLOORS[mine].name) end
+				-- (A saved run only a newer server can continue, SavedNewer: no Continue here, so standing on this pad
+				-- says why, at most every 20 s.)
+				local root = getRoot()
+				if not mine and lob.newerTold and player:GetAttribute("InRun") ~= true and root
+					and ((root.Position - portal.Pad.Position) * flat).Magnitude < Shared.PORTAL_RADIUS and os.clock() - lob.newerPadAt >= 20 then
+					lob.newerPadAt = os.clock()
+					hud.mustToast(lob.NEWER_WORDS, GOLD, 5)
+				end
 			end
 			label.Title.Text = isDaily and ("DAILY: " .. string.upper(d.twist.name))
 				or "INTO THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
@@ -7315,6 +7615,12 @@ function lob.refresh()
 		g.Reset.Text = string.format("New challenge in %dh %02dm", left // 3600, (left % 3600) // 60)
 	end
 	local inRun = player:GetAttribute("InRun") == true
+	if not player:GetAttribute("SavedNewer") then
+		lob.newerTold = false
+	elseif not inRun and not lob.newerTold then
+		lob.newerTold, lob.newerPadAt = true, os.clock()
+		hud.mustToast(lob.NEWER_WORDS, GOLD, 5)
+	end
 	if lob.watch.on and (inRun or #lob.watchTargets() == 0) then lob.watch.on = false end
 	if player:GetAttribute("Watcher") and not inRun and not lob.watch.on and #lob.watchTargets() > 0 then lob.watch.on = true end
 	-- The server only sends a run's bullets and effects to its players and its watchers, so tell it.
@@ -7323,6 +7629,8 @@ function lob.refresh()
 		WatchRemote:FireServer(lob.watch.on)
 	end
 	lob.watchBtn.Visible = not inRun and not lob.watch.on
+	-- (On phones, left of Roblox's jump button.)
+	lob.watchBtn.Position = touch.active and UDim2.new(1, -110, 1, -16) or UDim2.new(1, -20, 1, -16)
 	-- The invite button: only while you wait alone in a portal circle.
 	local alone = false
 	local myRoot = getRoot()
@@ -7386,15 +7694,32 @@ RunService.RenderStepped:Connect(function(dt)
 	range.update(root, inRun, watchRoot)
 	local playing = inRun or range.on
 	local lobbyCam = not playing and not watchRoot
-	dev.update()
+	dev.update(dt)
 	book.update()
 	UserInputService.MouseIconEnabled = not playing or cards.open or dev.open or book.open or wardrobe.open or prefs.panel.Visible
 	hud.cross.Visible = playing and not touch.active and not cards.open and not dev.open and not book.open and not wardrobe.open and not prefs.panel.Visible
 	touch.ui.Visible = touch.active and playing
 	book.button.Visible = not (inRun and touch.active)
 	music.button.Visible = book.button.Visible
+	-- (On phones in the lobby GUNS, ♪, STYLE and ⚙ sit in a row at the top left, under Roblox's top bar and above the
+	-- move stick's reach, or on the Firing Range just under its gun bar: no key letters, and ♪ and ⚙ a finger wide.
+	-- Elsewhere, bottom left as they always were.)
+	local phoneTop = touch.active and not inRun
+	local topY = range.on and range.bar.AbsolutePosition.Y + range.bar.AbsoluteSize.Y + 30 or 64
+	local small = phoneTop and UDim2.fromOffset(44, 44) or UDim2.fromOffset(32, 32)
+	book.button.AnchorPoint = phoneTop and Vector2.zero or Vector2.new(0, 1)
+	book.button.Position = phoneTop and UDim2.fromOffset(20, topY) or UDim2.new(0, 20, 1, -44)
+	book.button.Text = phoneTop and "GUNS" or "GUNS [G]"
+	music.button.AnchorPoint = book.button.AnchorPoint
+	music.button.Position = phoneTop and UDim2.fromOffset(124, topY) or UDim2.new(0, 20, 1, -84)
+	music.button.Size = small
+	wardrobe.button.AnchorPoint = book.button.AnchorPoint
+	wardrobe.button.Position = phoneTop and UDim2.fromOffset(176, topY) or UDim2.new(0, 60, 1, -84)
+	wardrobe.button.Text = phoneTop and "STYLE" or "STYLE [C]"
 	-- (On phones in a run the ⚙ moves up beside the minimap, out of the left thumb's way.)
-	prefs.button.Position = (inRun and touch.active) and UDim2.new(1, -290, 0, 96) or UDim2.new(0, 20, 1, -124)
+	prefs.button.AnchorPoint = book.button.AnchorPoint
+	prefs.button.Position = phoneTop and UDim2.fromOffset(272, topY) or (inRun and touch.active) and UDim2.new(1, -290, 0, 96) or UDim2.new(0, 20, 1, -124)
+	prefs.button.Size = small
 	wardrobe.button.Visible = not inRun
 	if inRun and wardrobe.open then wardrobe.toggle(false) end
 	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
@@ -7744,7 +8069,7 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.blanks.Visible = inRun
 	hud.gun.Visible = inRun
 	if pad.active then
-		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  D-pad ◀ ▶ switch gun  ·  D-pad up map  ·  View settings"
+		hud.hint.Text = inRun and "Left stick move  ·  Right stick aim + shoot  ·  RB reload  ·  LT roll  ·  LB ward  ·  Y possess  ·  X flip a table  ·  D-pad ◀ ▶ switch gun  ·  D-pad up map  ·  View settings"
 			or "Left stick move  ·  A jump  ·  LB guns  ·  RB style  ·  View settings  ·  D-pad up: watch a run  ·  Stand in a glowing circle to start a run"
 	else
 		hud.hint.Text = inRun and lob.hintRun or "WASD move  ·  Shift sprint  ·  Space jump  ·  Right-drag to look  ·  Stand in a glowing circle to start a run"

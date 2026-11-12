@@ -1,7 +1,7 @@
 # Spire of Souls: your playtest checklist
 
 The things only real people can test: two players, real teleports, a real phone. The Manager adds to this when a
-change can't be checked in Studio, and clears items once you've reported on them. Last updated 2026-11-10.
+change can't be checked in Studio, and clears items once you've reported on them. Last updated 2026-11-12.
 
 **Before you start**
 
@@ -75,6 +75,60 @@ what happened instead. A screenshot or a short clip helps a lot.
   Nico, who thinks a new player wouldn't.)
 
 ---
+
+## Tap-to-flip tables and the safe batch (branch `safe-batch`), added 2026-11-12
+
+Built, reviewed by Quinn and Nico, and **not seen running by anyone**. Nothing here is in the game until the
+branch is merged and you publish.
+
+### On a real phone (about 10 minutes)
+
+- [ ] **A table glows.** Walk up to a table in a fight room. *You should see:* a sky-blue outline on the nearest
+  table and a small "TAP" label above it, and no Roblox "Flip Table" bubble.
+- [ ] **Tap flips it.** Tap the glowing table. *You should see:* it flips, and no shot is fired. The "TAP" label
+  doesn't come back on later tables.
+- [ ] **Tap it while shooting.** Hold your aim thumb down and tap a table with your other thumb, once with the
+  table left of you and once right of you. *You should see:* it flips both times.
+- [ ] **Sticks and buttons don't flip.** With a table glowing, use the move stick, ROLL, WARD and POSSESS.
+  *You should see:* the table stays up.
+- [ ] **Dragging from the table aims.** Put a thumb on the glowing table and drag, or hold it. *You should see:*
+  you aim and shoot as usual; nothing flips.
+- [ ] **Is the tap easy to reach?** The table is always near the middle of the screen. Tell the Manager if it's
+  a stretch, or if you flip tables by accident when you meant to shoot.
+- [ ] **The tip.** In your second fight room or later you should once see "Tap a glowing table to flip it for
+  cover." Did it come at a calm moment?
+- [ ] **Can you see the glow** on floor 3 and on floor 5's pale stone? And in a crowded room, does the glow or an
+  enemy's purple glow ever fail to draw?
+- [ ] **Lobby buttons.** *You should see:* GUNS, ♪, STYLE and ⚙ in one row at the top left, clear of your left
+  thumb, in both ways of holding the phone, and WATCH A RUN clear of the jump button. On the Firing Range the row
+  sits under the gun bar.
+- [ ] **Frame rate.** DEV (bottom left) → FPS READOUT. *You should see:* a small plate at the top centre with the
+  frame rate, the lowest in the last 10 seconds, and bullet and enemy counts. Note the numbers in the busiest
+  room of floors 4 and 5.
+
+### On PC (about 5 minutes)
+
+- [ ] **F still flips,** with a small "F" above the glowing table. **A mouse click does not flip.**
+- [ ] **The "F" is still there after you die and start another run.**
+- [ ] **Possess the last enemy in a room** (and the Hedgewarden). *You should see:* "You possessed ...!" in full,
+  then "... cleared!".
+- [ ] **Grave Lance and Changeling hits** on the Firing Range: the rings are bone-coloured and green, not purple.
+- [ ] **Floor 5's journal:** the last page says "Read again to start from page 1".
+- [ ] **Floor 5's walls** (after the Manager has rebuilt the map in Studio): hedges, corner pillars, the
+  Glasshouse panels, the Long Pergola arches and corridor lanterns are Blender pieces now. Shots and players stop
+  exactly where they did. Does anything hide your character or look out of place? The bramble wall secret in the
+  Mourners' Garden is still a plain block: does it give itself away now?
+
+### With a controller, if you have one
+
+- [ ] **X flips,** with the button's picture above the table.
+
+### Only during a real update, with old and new servers running at once
+
+- [ ] A player with a saved run from the new version joins an old server. *You should see:* no Continue offer,
+  and the message "Your saved run needs the new update. It's safe: rejoin soon to continue it." After rejoining
+  a new server the run continues.
+- [ ] A gun or skin bought on a new server is still owned after a visit to an old server's lobby.
 
 ---
 

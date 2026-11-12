@@ -1320,8 +1320,9 @@ end
 -- Tutorial tips each player sees once for good (the profile keeps the ones they've seen, as tips; their screen
 -- tells the server through the TipSeen remote). Only these ids are kept. (forge: they've stood at the Soul Forge
 -- while the lobby's gold line led there, so the returning player's guide is done. leap: their first Graftvine leap.
--- spirit: their first possession that spends a pip of Shared.SPIRIT. shield: the first of their shots a shield stops.)
-Shared.TIPS = { roll = true, ward = true, forge = true, leap = true, spirit = true, shield = true }
+-- spirit: their first possession that spends a pip of Shared.SPIRIT. shield: the first of their shots a shield stops.
+-- table: the first time a table near them glows to be flipped.)
+Shared.TIPS = { roll = true, ward = true, forge = true, leap = true, spirit = true, shield = true, table = true }
 -- The saved list of seen tips as a set: known ids only (an old save without one is an empty set).
 function Shared.cleanTips(list)
 	local set = {}
@@ -1345,6 +1346,8 @@ function Shared.gunStats(id)
 end
 
 -- Guns taken out of the game, and what they cost: anyone who had bought one gets the souls back when they load.
+-- Removing a gun from ATTACKS means adding it here. A gun in a save that's in neither is taken for one from a newer
+-- version: kept aside in the profile, never refunded, and a saved run holding it can't be continued on any server.
 Shared.RETIRED_GUNS = { siphon = 60, puppet = 65 }
 -- Guns that aren't for sale (found = true): the chest sometimes holds one you haven't found yet, which
 -- unlocks it for good.
@@ -1741,6 +1744,64 @@ function Shared.cleanCheckpoint(s)
 	return { floor = math.floor(s.floor), tier = math.floor(s.tier), cards = s.cards, hp = math.min(s.hp, s.maxHp), maxHp = s.maxHp, blanks = s.blanks,
 		pistolDmg = s.pistolDmg, fireRate = s.fireRate, dmgMult = s.dmgMult, gun = s.gun, belt = s.belt, stats = stats,
 		hand = strings(s.hand, Shared.CARD_BY_ID), bought = strings(s.bought) }
+end
+-- A checkpoint made by a newer version of the game (a floor, difficulty or gun this server doesn't know yet), sound in
+-- every other way. While an update rolls out, older servers stay up for a while: one of those can't run it, but mustn't
+-- lose it either. A gun taken out of the game (RETIRED_GUNS) isn't a newer one, and anything else unsound is nonsense.
+function Shared.newerCheckpoint(s)
+	if type(s) ~= "table" then return false end
+	local function count(v, lo, hi) return type(v) == "number" and v == v and v >= lo and v <= hi and v == math.floor(v) end
+	local function gunId(v) return type(v) == "string" and #v <= 40 and string.match(v, "^[%w_]+$") ~= nil end
+	local function known(id) return (Shared.ATTACKS[id] and Shared.ATTACKS[id].gun) and true or false end
+	if not (count(s.floor, 2, 99) and count(s.tier, 1, 20) and gunId(s.gun) and type(s.belt) == "string") or Shared.RETIRED_GUNS[s.gun] then return false end
+	local newer = s.floor > #Shared.FLOORS or s.tier > #Shared.DIFFICULTY or not known(s.gun)
+	for id in string.gmatch(s.belt, "[^,]+") do
+		if not gunId(id) then return false end
+		if not known(id) and not Shared.RETIRED_GUNS[id] then newer = true end
+	end
+	if not newer then return false end
+	-- (Everything else must be as sound as a checkpoint this server could run.)
+	local probe = table.clone(s)
+	probe.floor, probe.tier, probe.gun = math.min(s.floor, #Shared.FLOORS), math.min(s.tier, #Shared.DIFFICULTY), "pistol"
+	return Shared.cleanCheckpoint(probe) ~= nil
+end
+-- A save's checkpoint, as loaded: the one this server can run (or nil), and one from a newer version that it only
+-- carries (or nil). The carried one is the save's own table, untouched, written back while there's no other (see Saves).
+-- It's never continued here: only the first is ever played.
+function Shared.loadCheckpoint(raw)
+	if Shared.newerCheckpoint(raw) then return nil, raw end
+	return Shared.cleanCheckpoint(raw), nil
+end
+-- The same for a save's lists of guns, found guns and soul-bought skins (and its starting gun): ids a newer version
+-- wrote, which this server doesn't know (a gun or skin bought on an updated server), are kept aside as they are and
+-- written back with the list (idList), so landing on an older server during an update never loses them. They're never
+-- owned, shown or sent to anyone's screen here. known(id): this server knows the id, kept or not (a retired gun is
+-- known: refunded, not carried). Only what looks like an id is carried, each once, 200 at most.
+function Shared.newerIds(list, known)
+	local out, seen = {}, {}
+	if type(list) ~= "table" then return out end
+	for _, id in ipairs(list) do
+		if #out >= 200 then break end
+		if type(id) == "string" and #id <= 40 and string.match(id, "^[%w_]+$") and not seen[id] and not known(id) then
+			seen[id] = true
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+-- Whether a save's gun id (in guns, found or start) is one this server knows: a gun or attack in the game, or retired.
+function Shared.knownGunId(id)
+	return Shared.ATTACKS[id] ~= nil or Shared.RETIRED_GUNS[id] ~= nil
+end
+-- A set of ids as a save's list, sorted, with the ones carried for a newer version (newerIds) put back.
+function Shared.idList(set, newer)
+	local list = {}
+	for id in pairs(set) do table.insert(list, id) end
+	for _, id in ipairs(newer or {}) do
+		if not set[id] then table.insert(list, id) end
+	end
+	table.sort(list)
+	return list
 end
 -- Does a save stay as it is when a run reaches this floor? A run the save doesn't belong to (a new one, or a friend's
 -- you've joined) only replaces it by getting at least as far.

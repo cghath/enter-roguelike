@@ -924,6 +924,139 @@ test("a saved run survives the save and bad ones are refused", function(bad)
 	if Shared.cleanCheckpoint("nope") ~= nil then bad("a non-table got through") end
 end)
 
+test("a saved run from a newer version is carried as it is, never continued, and nonsense is still dropped", function(bad)
+	local function good()
+		return { floor = 3, tier = 2, cards = "heart,hot", hp = 6, maxHp = 8, blanks = 2, pistolDmg = 2, fireRate = 1, dmgMult = 1,
+			gun = "repeater", belt = "pistol,repeater", stats = { GunMult = 1.2, NewStat = 3 }, hand = { "a_new_card" }, bought = { "heart" } }
+	end
+	local function copy(v: any): any
+		if type(v) ~= "table" then return v end
+		local t = {}
+		for k, x in pairs(v) do t[k] = copy(x) end
+		return t
+	end
+	local function same(a: any, b: any): boolean
+		if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+		for k, x in pairs(a) do if not same(x, b[k]) then return false end end
+		for k in pairs(b) do if a[k] == nil then return false end end
+		return true
+	end
+	-- (A normal one loads exactly as cleanCheckpoint has it, and nothing is carried.)
+	local saved, carried = Shared.loadCheckpoint(good())
+	if not saved or carried ~= nil or not same(saved, Shared.cleanCheckpoint(good())) then bad("a normal checkpoint loaded differently") end
+	local newer = {
+		top = function(c) c.floor = #Shared.FLOORS + 1 end,
+		gun = function(c) c.gun = "a_new_gun" end,
+		belt = function(c) c.belt = "pistol,a_new_gun" end,
+		tier = function(c) c.tier = #Shared.DIFFICULTY + 1 end,
+	}
+	for name, change in pairs(newer) do
+		local raw = good()
+		change(raw)
+		local before = copy(raw)
+		local s, keep = Shared.loadCheckpoint(raw)
+		-- (What Saves writes back: saved = p.saved or p.savedNewer.)
+		local written = s or keep
+		if s ~= nil then bad("%s: a newer checkpoint was made continuable here", name) end
+		if keep ~= raw or not same(written, before) then bad("%s: a newer checkpoint didn't survive the round trip unchanged", name) end
+		-- A fresh run here (party.checkpoint) keeps it unless it gets as far, so one above this server's top floor stays.
+		if keep and keep.floor > #Shared.FLOORS and not Shared.saveStays(keep, nil, #Shared.FLOORS) then bad("%s: a run here replaced a save on a higher floor", name) end
+	end
+	-- Nonsense is still dropped, newer or not: wrong types, not-a-number, negative, past any floor, or stats piled up.
+	local nonsense = {
+		nan = function(c) c.floor, c.hp = #Shared.FLOORS + 1, 0 / 0 end,
+		negative = function(c) c.gun, c.blanks = "a_new_gun", -1 end,
+		hearts = function(c) c.floor, c.maxHp, c.hp = #Shared.FLOORS + 1, 5000, 5000 end,
+		damage = function(c) c.gun, c.dmgMult = "a_new_gun", 1e9 end,
+		far = function(c) c.floor = 1000 end,
+		fraction = function(c) c.floor = #Shared.FLOORS + 0.5 end,
+		strange = function(c) c.gun = "<b>" end,
+		belt = function(c) c.belt = 5 end,
+		stats = function(c) c.floor, c.stats = #Shared.FLOORS + 1, "lots" end,
+		retired = function(c) c.gun = next(Shared.RETIRED_GUNS) end,
+	}
+	for name, change in pairs(nonsense) do
+		local raw = good()
+		change(raw)
+		local s, keep = Shared.loadCheckpoint(raw)
+		if s ~= nil or keep ~= nil then bad("%s: a nonsense checkpoint was kept", name) end
+	end
+	local s, keep = Shared.loadCheckpoint("nope")
+	if s ~= nil or keep ~= nil then bad("a non-table was kept") end
+	-- A gun taken out of the game still sitting in an old belt is no newer: that save plays on as before.
+	local old = good()
+	old.belt = "pistol,repeater," .. next(Shared.RETIRED_GUNS)
+	s, keep = Shared.loadCheckpoint(old)
+	if not s or keep ~= nil then bad("an old belt with a retired gun stopped being continuable") end
+end)
+
+test("guns, found guns and skins from a newer version are carried through a load and save, never owned, and junk is dropped", function(bad)
+	local shopGun, retired = Shared.GUN_SHOP[1].id, next(Shared.RETIRED_GUNS)
+	local floorGun
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.gun and a.floor then floorGun = id break end
+	end
+	local soulSkin
+	for _, c in ipairs(Shared.GUN_SKINS) do
+		if c.souls then soulSkin = c.id break end
+	end
+	if not (floorGun and soulSkin) then bad("no floor gun or soul-bought skin to test with") return end
+	local function knownSkin(id) return Shared.COSMETIC_BY_ID[id] ~= nil end
+	-- What Saves does: loadProfile keeps the known ones (as before) and carries the rest; saveProfile writes both.
+	local function roundTrip(data)
+		local guns, found, skins, start = {}, {}, {}, nil
+		for _, id in ipairs(Shared.DEFAULT_GUNS) do guns[id] = true end
+		for _, id in ipairs(data.guns or {}) do
+			if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then guns[id] = true end
+		end
+		for _, id in ipairs(data.found or {}) do
+			if Shared.ATTACKS[id] then found[id] = true end
+		end
+		if type(data.start) == "string" and guns[data.start] and Shared.canStartWith(data.start) then start = data.start end
+		for _, id in ipairs(data.skins or {}) do
+			local c = Shared.COSMETIC_BY_ID[id]
+			if c and c.souls then skins[id] = true end
+		end
+		local gunsNewer, foundNewer = Shared.newerIds(data.guns, Shared.knownGunId), Shared.newerIds(data.found, Shared.knownGunId)
+		local skinsNewer, startNewer = Shared.newerIds(data.skins, knownSkin), Shared.newerIds({ data.start }, Shared.knownGunId)[1]
+		local owned = { guns = guns, found = found, skins = skins, start = start }
+		return { guns = Shared.idList(guns, gunsNewer), found = Shared.idList(found, foundNewer), skins = Shared.idList(skins, skinsNewer), start = start or startNewer }, owned
+	end
+	-- A normal profile writes back exactly what it did before (sorted known ids, its own starting gun).
+	local normal = { guns = { shopGun, "repeater" }, found = { floorGun }, skins = { soulSkin }, start = shopGun }
+	local written, owned = roundTrip(normal)
+	local before = { guns = { shopGun, "repeater" }, found = { floorGun }, skins = { soulSkin }, start = shopGun }
+	table.sort(before.guns)
+	if not deepEqual(written, before) then bad("a normal profile is written back differently") end
+	if owned.start ~= shopGun or not owned.guns[shopGun] or not owned.found[floorGun] or not owned.skins[soulSkin] then bad("a normal profile lost something it owns") end
+	-- One of each from a newer version survives, and is never owned here.
+	local newer = { guns = { "repeater", "a_new_gun", shopGun }, found = { floorGun, "a_new_found" }, skins = { soulSkin, "a_new_skin" }, start = "a_new_gun" }
+	written, owned = roundTrip(newer)
+	if not table.find(written.guns, "a_new_gun") or not table.find(written.guns, shopGun) or not table.find(written.guns, "repeater") then bad("a gun was lost: %s", table.concat(written.guns, ",")) end
+	if not table.find(written.found, "a_new_found") or not table.find(written.found, floorGun) then bad("a found gun was lost: %s", table.concat(written.found, ",")) end
+	if not table.find(written.skins, "a_new_skin") or not table.find(written.skins, soulSkin) then bad("a skin was lost: %s", table.concat(written.skins, ",")) end
+	if written.start ~= "a_new_gun" then bad("the newer starting gun was lost") end
+	if owned.guns.a_new_gun or owned.found.a_new_found or owned.skins.a_new_skin or owned.start ~= nil then bad("something from a newer version counts as owned here") end
+	-- Written back again, it's still the same (nothing doubles up).
+	local again = roundTrip(written)
+	if not deepEqual(again, written) then bad("a second load and save changed the lists") end
+	-- Junk isn't carried: not strings, not id-like, too long, repeats, known ids (a retired gun is refunded, not carried).
+	local junk = Shared.newerIds({ 5, "<b>", "a b", string.rep("x", 41), "a_new_gun", "a_new_gun", retired, shopGun, "pistol", {} }, Shared.knownGunId)
+	if not deepEqual(junk, { "a_new_gun" }) then bad("junk was carried: %s", table.concat(junk, ",")) end
+	if #Shared.newerIds({ shopGun }, Shared.knownGunId) ~= 0 or #Shared.newerIds({ soulSkin, "bats" }, knownSkin) ~= 0 then bad("a known id was carried") end
+	if #Shared.newerIds("a_new_gun", Shared.knownGunId) ~= 0 or #Shared.newerIds(nil, Shared.knownGunId) ~= 0 then bad("a list that isn't one got through") end
+	local many = {}
+	for k = 1, 500 do many[k] = "new_" .. k end
+	if #Shared.newerIds(many, Shared.knownGunId) ~= 200 then bad("more than 200 were carried") end
+end)
+
+test("no gun is both in the game and retired (removing a gun means adding it to RETIRED_GUNS)", function(bad)
+	for id, souls in pairs(Shared.RETIRED_GUNS) do
+		if Shared.ATTACKS[id] then bad("%s is both in ATTACKS and in RETIRED_GUNS", id) end
+		if type(souls) ~= "number" or souls <= 0 then bad("RETIRED_GUNS: %s has no refund", id) end
+	end
+end)
+
 test("cleanTips keeps known tip ids only, and an old save without any is an empty set", function(bad)
 	local set = Shared.cleanTips({ "roll", "nonsense", 5, "ward", "roll", "forge", "leap" })
 	if not set.roll or not set.ward or not set.forge or not set.leap then bad("a known tip was dropped") end
@@ -940,6 +1073,9 @@ test("cleanTips keeps known tip ids only, and an old save without any is an empt
 	-- The shield tip (the first of your shots a shield stops): kept, and a save from before it loads unchanged.
 	if not Shared.TIPS.shield or not Shared.cleanTips({ "roll", "shield" }).shield then bad("the shield tip isn't a kept tip id") end
 	if not deepEqual(Shared.cleanTips({ "roll", "ward", "forge", "leap", "spirit" }), { roll = true, ward = true, forge = true, leap = true, spirit = true }) then bad("a save from before the shield tip doesn't load as it was") end
+	-- The table tip (the first time a table glows to be flipped): kept, and a save from before it loads unchanged.
+	if not Shared.TIPS.table or not Shared.cleanTips({ "roll", "table" }).table then bad("the table tip isn't a kept tip id") end
+	if not deepEqual(Shared.cleanTips({ "roll", "ward", "forge", "leap", "spirit", "shield" }), { roll = true, ward = true, forge = true, leap = true, spirit = true, shield = true }) then bad("a save from before the table tip doesn't load as it was") end
 end)
 
 test("the Hall of Arms and the Soul Forge have room for every gun, a few more, and no two too close", function(bad)

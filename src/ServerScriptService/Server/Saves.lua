@@ -33,7 +33,8 @@ local function withRetries(f)
 	return false, result
 end
 local profiles = {} -- player -> { souls, guns = {id = true}, seen = {key = true}, found = {id = true} (higher floors' guns
--- they've come across, now for sale), tips = {id = true} (Shared.TIPS seen), start (starting gun), loaded, dirty }
+-- they've come across, now for sale), tips = {id = true} (Shared.TIPS seen), start (starting gun), loaded, dirty, and gunsNewer, foundNewer, skinsNewer,
+-- startNewer: ids from a newer version, only carried (Shared.newerIds) }
 local runSouls = {} -- player -> souls picked up this run
 
 local function listOf(set)
@@ -58,6 +59,7 @@ local function syncProfile(player)
 	player:SetAttribute("DailyStreak", (p.dailyDay or 0) >= today - 1 and (p.streak or 0) or 0)
 	player:SetAttribute("DailyDone", p.dailyDay == today)
 	player:SetAttribute("SavedFloor", p.saved and p.saved.floor or nil)
+	player:SetAttribute("SavedNewer", p.savedNewer and true or nil) -- (a saved run only a newer server can continue)
 	if shop.refresh then shop.refresh(player) end
 end
 
@@ -73,7 +75,8 @@ function shop.cleanPrefs(t)
 		assist = t.assist ~= false, shake = math.clamp(math.floor(tonumber(t.shake) or 2), 0, 2) }
 end
 local function loadProfile(player)
-	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, tips = {}, tipAt = 0, loaded = false, dirty = false }
+	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, tips = {}, tipAt = 0, loaded = false, dirty = false,
+		gunsNewer = {}, foundNewer = {}, skinsNewer = {}, startNewer = nil :: any }
 	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
 	profiles[player] = p
 	if saveStore then
@@ -119,6 +122,12 @@ local function loadProfile(player)
 					if Shared.ATTACKS[id] then p.found[id] = true end
 				end
 				if type(data.start) == "string" and p.guns[data.start] and Shared.canStartWith(data.start) then p.start = data.start end
+				-- (Guns, found guns, skins and a starting gun from a newer version: kept aside, never used here, and written
+				-- back as they were, so landing on an older server during an update doesn't lose them. See Shared.newerIds.)
+				p.gunsNewer = Shared.newerIds(data.guns, Shared.knownGunId)
+				p.foundNewer = Shared.newerIds(data.found, Shared.knownGunId)
+				p.skinsNewer = Shared.newerIds(data.skins, function(id) return Shared.COSMETIC_BY_ID[id] ~= nil end)
+				p.startNewer = Shared.newerIds({ data.start }, Shared.knownGunId)[1]
 				p.dailyDay = tonumber(data.dailyDay) or 0
 				p.streak = tonumber(data.streak) or 0
 				p.trail = type(data.trail) == "string" and data.trail or nil
@@ -130,7 +139,9 @@ local function loadProfile(player)
 				end
 				p.tips = Shared.cleanTips(data.tips)
 				p.prefs = shop.cleanPrefs(data.prefs)
-				p.saved = Shared.cleanCheckpoint(data.saved)
+				-- (A run saved by a newer version, on a floor or with a gun this server doesn't know: carried as it
+				-- is, never continued here, so landing on an older server during an update doesn't lose it.)
+				p.saved, p.savedNewer = Shared.loadCheckpoint(data.saved)
 			end
 		else
 			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
@@ -172,8 +183,10 @@ function G.saveProfile(player, final)
 		if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
 			p.dirty = false
 			local release = p.final
-			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
-				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved }
+			-- (With what's carried for a newer version put back: see loadProfile.)
+			local data = { souls = p.souls, guns = Shared.idList(p.guns, p.gunsNewer), seen = listOf(p.seen), found = Shared.idList(p.found, p.foundNewer),
+				start = p.start or p.startNewer, dailyDay = p.dailyDay or 0, streak = p.streak or 0, trail = p.trail, possess = p.possess, skin = p.skin,
+				skins = Shared.idList(p.skins, p.skinsNewer), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved or p.savedNewer }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)

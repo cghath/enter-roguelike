@@ -466,13 +466,15 @@ party.inSavedRun = {} -- player -> true if this run is the one their save belong
 function party.checkpoint(p, floor, tier)
 	local prof = profiles[p]
 	if not prof or not prof.loaded or G.runMode ~= "normal" then return end
-	local old, ours = prof.saved, party.inSavedRun[p]
+	-- (A save from a newer version this server only carries stays the same way: a new run here replaces it only by
+	-- getting as far, so one on a floor this server hasn't got always stays.)
+	local old, ours = prof.saved or prof.savedNewer, party.inSavedRun[p]
 	if Shared.saveStays(old, ours, floor) then return end
 	local new = Shared.cleanCheckpoint(Shared.checkpointFrom(function(name) return p:GetAttribute(name) end, floor, tier))
 	if not new then return end
 	if old and ours and old.floor == floor then new.hand, new.bought = old.hand, old.bought end -- (continuing: the same landing)
 	if old and not ours then FxRemote:FireClient(p, "pickup", "This run is now your saved run", Color3.fromRGB(255, 210, 120)) end
-	prof.saved = new
+	prof.saved, prof.savedNewer = new, nil
 	party.inSavedRun[p] = true
 	prof.dirty = true
 	syncProfile(p)
@@ -570,7 +572,7 @@ remote("LeaveRun").OnServerEvent:Connect(function(player)
 		player:SetAttribute("DmgMult", 1)
 	end
 	FxRemote:FireClient(player, "lobby")
-	local saved = prof and prof.saved
+	local saved = prof and (prof.saved or prof.savedNewer)
 	FxRemote:FireClient(player, "leftrun", lost, saved and party.inSavedRun[player] and saved.floor or 0, saved and saved.floor or 0)
 	if party.isRunServer then
 		FxRemote:FireClient(player, "partyhome")

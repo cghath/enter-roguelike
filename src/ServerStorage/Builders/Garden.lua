@@ -1,10 +1,16 @@
 -- Builds floor 5, the Dawnlit Garden, into Workspace.Dungeon from GShared's room list (rooms on floor 5): the roof of
 -- the spire, open to the first daylight in the game. Terraces of pale stone walled by clipped hedges with white and
 -- rose blooms on top, set in a lawn that runs between the rooms, with flowering trees and bushes out on it.
--- Everything is plain parts for now: the garden kit made in Blender (art/blender/garden_kit.py) isn't imported yet,
--- so each piece here is a stand-in that a kit piece can replace later. The things worth stopping for (Shared.LORE and
+-- Each piece is plain parts unless ServerStorage.GardenKit holds the Blender room piece made for it (a MeshPart named
+-- Kit_<piece>, anywhere inside, as art/blender/garden_kit.py names them): then that piece is laid over it instead,
+-- stretched to fit, and any solid part under it is kept but made invisible, so what stops players and bullets is the
+-- same either way. The walls are the hedge blocks (the Glasshouse's, the glasshouse panels), the hedge arches over the
+-- doorways a flattened hedge block, the corner columns and the Crown's pillars the hedge pillar, the flags the
+-- flagstone, the bushes the rose bush, the Long Pergola's posts its arches and beams; the corridors get lantern posts
+-- and the Crown's roots tangles. (Not the balustrade, yet: a low stone rail in a room would look like cover that shots
+-- fly through, and the walls must stay as tall as what they stop.) The things worth stopping for (Shared.LORE and
 -- the plan's part 6: the sundial, the topiaries, the slate, the specimen cases, the tool wall, the fountain, the desk
--- and journal, the seed drawers) already swap in: each is the Blender prop when ServerStorage.GardenKit holds it (a
+-- and journal, the seed drawers) swap in the same way: each is the Blender prop when ServerStorage.GardenKit holds it (a
 -- MeshPart named Prop_<piece> or <piece>, anywhere inside, as garden_props.py names them), and plain parts when not.
 -- The Long Pergola's mosaics are the uploaded pictures when GardenKit holds a Decal named mosaic_<picture> (skull,
 -- bell, moon, clock, tree). Words the models don't carry (the top step's, the tool wall's chalk, the Seed Vault's)
@@ -12,7 +18,7 @@
 -- The daylight itself is set on each player's screen while their camera is over this floor (GClient's
 -- lob.setLighting, from the floor's daylight in Shared.FLOORS), so in Edit mode the garden looks as dark as the rest.
 -- It also makes ServerStorage.PillarTemplate5, the clipped hedge each run's cover is cut from, unless one that wasn't
--- made here (a Blender one) is already there.
+-- made here (a Blender one, with the kit's hedge pillar) is already there; its own stand-in stays plain parts.
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). It first deletes what it
 -- built before (the folders named after floor 5's rooms, Corridors5 and Grounds5, and floor 5's doors), so it can be
 -- run again after changes. It touches nothing on the other floors or in the lobby.
@@ -96,6 +102,64 @@ local function kitProp(parent, name, cf, scale)
 	return p
 end
 
+-- The Blender room pieces (garden_kit.py: a MeshPart named Kit_<piece>, anywhere inside GardenKit), laid over the
+-- plain parts they stand in for. A solid stand-in (a wall, a post, a pillar) stays where it is, only unseen, so it
+-- stops players and bullets exactly as before. Each piece's own size is read from the mesh, and it's stretched to
+-- the span it covers.
+local HEDGE_STRETCH = 2 -- (a hedge block is stretched up to this many times its own length: fewer parts per wall)
+local FLAGSTONES = false -- (true: each floor flag becomes the kit's Flagstone. Off for now: 744 of them at 664 triangles
+-- each is about 490,000 triangles on the floor, and floor 5's frame rate on a phone hasn't been measured yet.)
+local HEDGES = { "HedgeBlockL", "HedgeBlockM", "HedgeBlockS" }
+-- The size of the kit's piece called name, or nil if GardenKit doesn't hold it.
+local function kitSize(name)
+	local src = KIT and KIT:FindFirstChild("Kit_" .. name, true)
+	if not (src and src:IsA("BasePart")) then return nil end
+	return src.Size
+end
+-- The kit's piece called name, size studs, its middle at cf; nil (and nothing made) if GardenKit doesn't hold it.
+local function kitPiece(parent, name, size, cf, shadow)
+	local src = KIT and KIT:FindFirstChild("Kit_" .. name, true)
+	if not (src and src:IsA("BasePart")) then return nil end
+	local p = src:Clone()
+	p.Name = name
+	p.Size = size
+	p.CFrame = cf
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, shadow ~= false
+	p.Parent = parent
+	return p
+end
+-- A solid stand-in a kit piece now covers: it still stops players and bullets, unseen.
+local function hide(p)
+	p.Transparency, p.CastShadow = 1, false
+end
+-- Kit pieces laid end to end along a run len long, its middle at c, along dir: the first of names the kit holds that
+-- isn't much longer than the run, each stretched up to stretch times its own length, h high and t thick (its own
+-- thickness if t is nil). With face, each piece's front turns that way, and the run stands just behind c (c is then
+-- on the face it stands against). False (and nothing made) if the kit holds none of them.
+local function kitRun(parent, names, stretch, c, dir, len, h, t, face)
+	local name, size
+	for _, piece in ipairs(names) do
+		local s = kitSize(piece)
+		if s then
+			name, size = piece, s
+			if len >= s.X * 0.75 then break end
+		end
+	end
+	if not size then return false end
+	t = t or size.Z
+	if face then
+		dir = face:Cross(Vector3.yAxis) -- (so the piece's -Z, its front, turns to face)
+		c -= face * (t / 2)
+	end
+	local n = math.max(1, math.floor(len / (size.X * stretch) + 0.5))
+	local lap = n > 1 and 0.2 or 0 -- (neighbours overlap a little, so no seam shows; the run's ends stay where they are)
+	local each = (len + lap * (n - 1)) / n
+	for k = 0, n - 1 do
+		kitPiece(parent, name, Vector3.new(each, h, t), CFrame.fromMatrix(c + dir * (-len / 2 + each / 2 + k * (each - lap)), dir, Vector3.yAxis))
+	end
+	return true
+end
+
 -- Turns a thin part (X across, Y up its words, a hair thick in Z) to lie flat with its Front face to the sky: words on
 -- that face then read left to right (east) for the camera, which looks down from the south, their tops to the north
 -- (-Z). (A Top face's SurfaceGui lies across the other way: its words ran north to south on screen.)
@@ -164,8 +228,20 @@ end
 local function bloom(parent, pos, size)
 	part(parent, "Bloom", Vector3.one * size, CFrame.new(pos), BLOOMS[rng:NextInteger(1, #BLOOMS)], M.SmoothPlastic, { shape = BALL })
 end
--- A clipped bush (a ball of hedge) with a few blooms on top.
+-- A clipped bush (a ball of hedge) with a few blooms on top: the kit's rose bush, size across, when it's there.
 local function bush(parent, pos, size)
+	local rose = kitSize("RoseBush")
+	if rose then
+		local s = rose * (size / rose.X)
+		kitPiece(parent, "RoseBush", s, CFrame.new(pos + Vector3.new(0, s.Y / 2, 0)) * CFrame.Angles(0, (pos.X * 0.37 + pos.Z * 0.61) % (math.pi * 2), 0))
+		-- (The same draws as the plain bush below, so everything placed after it lands where it always did.)
+		rng:NextNumber(0, 0.6)
+		for _ = 1, 3 do
+			rng:NextNumber(0, math.pi * 2)
+			rng:NextInteger(1, #BLOOMS)
+		end
+		return
+	end
 	part(parent, "Bush", Vector3.new(size, size * 0.8, size), CFrame.new(pos + Vector3.new(0, size * 0.4, 0)), PAL.hedge:Lerp(PAL.hedgeLight, rng:NextNumber(0, 0.6)), M.Grass, { shape = BALL, shadow = true })
 	for _ = 1, 3 do
 		local a = rng:NextNumber(0, math.pi * 2)
@@ -232,26 +308,47 @@ local function buildFloor(f, room, style)
 			elseif grass then
 				part(f.floors, "Grass", Vector3.new(tw, 0.1, td), CFrame.new(x, 0.05, z), PAL.lawn:Lerp(PAL.lawnDark, rng:NextNumber(0, 0.5)), M.Grass)
 			else
-				part(f.floors, "Flag", Vector3.new(tw - 0.2, 0.1, td - 0.2), CFrame.new(x, 0.05, z), PAL.stone:Lerp(PAL.stoneDark, rng:NextNumber(0, 0.5)), M.Limestone)
+				local tint = rng:NextNumber(0, 0.5)
+				-- (Every other one turned half round, so the kit's flagstones don't repeat in rows.)
+				if not (FLAGSTONES and kitPiece(f.floors, "Flagstone", Vector3.new(tw - 0.2, 0.1, td - 0.2), CFrame.new(x, 0.05, z) * CFrame.Angles(0, math.pi * ((i + j) % 2), 0), false)) then
+					part(f.floors, "Flag", Vector3.new(tw - 0.2, 0.1, td - 0.2), CFrame.new(x, 0.05, z), PAL.stone:Lerp(PAL.stoneDark, tint), M.Limestone)
+				end
 			end
 		end
 	end
 end
 
 -- Walls ----------------------------------------------------------------------------------------
--- A clipped hedge, its top a lighter green dotted with blooms (seen from above), on a pale stone kerb.
-local function hedge(f, size, cf, axisLen)
-	part(f.solid, "Wall", size, cf, PAL.hedge, M.Grass, { solid = true })
+-- A clipped hedge, its top a lighter green dotted with blooms (seen from above), on a pale stone kerb: the kit's hedge
+-- blocks when it holds them. With inward (the way into a room), the kit's glasshouse panels instead, set against the
+-- wall's room side, without blooms.
+local function hedge(f, size, cf, axisLen, inward)
+	local wall = part(f.solid, "Wall", size, cf, PAL.hedge, M.Grass, { solid = true })
 	local top = cf.Position + Vector3.new(0, size.Y / 2, 0)
 	local thin = size.X < size.Z and "x" or "z"
-	part(f.decor, "HedgeTop", Vector3.new(size.X + 0.2, 0.6, size.Z + 0.2), CFrame.new(top + Vector3.new(0, 0.1, 0)), PAL.hedgeLight, M.Grass)
+	local foot = Vector3.new(cf.Position.X, 0, cf.Position.Z)
+	local dir = thin == "x" and Vector3.zAxis or Vector3.xAxis
+	local depth = math.min(size.X, size.Z)
+	local glass = inward ~= nil and kitRun(f.decor, { "GlasshousePanel" }, 1, foot + Vector3.new(0, size.Y / 2, 0) + inward * (depth / 2), dir, axisLen, size.Y, nil, inward)
+	local meshed = glass or kitRun(f.decor, HEDGES, HEDGE_STRETCH, foot + Vector3.new(0, (size.Y + 0.3) / 2, 0), dir, axisLen, size.Y + 0.3, depth + 0.3)
+	if meshed then
+		hide(wall)
+	else
+		part(f.decor, "HedgeTop", Vector3.new(size.X + 0.2, 0.6, size.Z + 0.2), CFrame.new(top + Vector3.new(0, 0.1, 0)), PAL.hedgeLight, M.Grass)
+	end
 	part(f.decor, "Kerb", Vector3.new(size.X + 0.6, 0.8, size.Z + 0.6), CFrame.new(cf.Position.X, 0.4, cf.Position.Z), PAL.stone, M.Limestone)
 	for k = 1, math.floor(axisLen / 3.5) do
 		if rng:NextNumber() < 0.6 then
 			local o = -axisLen / 2 + axisLen * (k - 0.5) / math.floor(axisLen / 3.5)
 			local across = rng:NextNumber(-0.6, 0.6)
 			local off = thin == "x" and Vector3.new(across, 0, o) or Vector3.new(o, 0, across)
-			bloom(f.decor, top + off + Vector3.new(0, 0.5, 0), rng:NextNumber(0.7, 1.1))
+			local s = rng:NextNumber(0.7, 1.1)
+			if glass then
+				rng:NextInteger(1, #BLOOMS) -- (the draw bloom makes, so what comes after lands where it always did)
+			else
+				-- (Sunk a little into the kit's hedge top, which is lumpier and lower than the plain one.)
+				bloom(f.decor, top + off + Vector3.new(0, meshed and 0.2 or 0.5, 0), s)
+			end
 		end
 	end
 end
@@ -263,13 +360,14 @@ local function buildWalls(f, room, secretSides)
 	local doors = {}
 	for _, s in ipairs(room.doors) do doors[s] = true end
 	for _, side in ipairs({ "N", "S", "E", "W" }) do
-		local c, axis, len = sideInfo(room, side)
+		local c, axis, len, inward = sideInfo(room, side)
 		local function sz(l, h, t) return axis == "x" and Vector3.new(l, h, t) or Vector3.new(t, h, l) end
 		local gap = doors[side] and Shared.DOOR_WIDTH or secretSides[side] and Shared.SECRET_GAP or nil
 		local function seg(from, to)
 			local L = to - from
 			if L <= 0.05 then return end
-			hedge(f, sz(L, WALL_H, 2), CFrame.new(along(axis, c, (from + to) / 2, WALL_H / 2)), L)
+			-- (The Glasshouse's walls are the kit's glass panels, when it holds them: hedges everywhere else.)
+			hedge(f, sz(L, WALL_H, 2), CFrame.new(along(axis, c, (from + to) / 2, WALL_H / 2)), L, room.base == "glasshouse" and inward or nil)
 		end
 		if gap then
 			seg(-len / 2, -gap / 2)
@@ -281,9 +379,11 @@ local function buildWalls(f, room, secretSides)
 					part(f.decor, "PostCap", Vector3.new(3.6, 0.6, 3.6), CFrame.new(pos + Vector3.new(0, 9.8, 0)), PAL.stoneDark, M.Limestone)
 					part(f.decor, "Finial", Vector3.one * 1.6, CFrame.new(pos + Vector3.new(0, 10.9, 0)), PAL.stone, M.Limestone, { shape = BALL })
 				end
-				-- The arch over the doorway: a beam of hedge thick with roses.
+				-- The arch over the doorway: a beam of hedge thick with roses (one of the kit's hedge blocks, flattened).
 				local arch = along(axis, c, 0, 10.4)
-				part(f.decor, "Arch", sz(gap + 4, 1.2, 2.2), CFrame.new(arch), PAL.hedgeLight, M.Grass)
+				if not kitRun(f.decor, HEDGES, math.huge, arch, axis == "x" and Vector3.xAxis or Vector3.zAxis, gap + 4, 1.2, 2.2) then
+					part(f.decor, "Arch", sz(gap + 4, 1.2, 2.2), CFrame.new(arch), PAL.hedgeLight, M.Grass)
+				end
 				for k = -2, 2 do
 					bloom(f.decor, along(axis, c, k * (gap / 5), 11.1), 1)
 				end
@@ -297,8 +397,13 @@ local function buildWalls(f, room, secretSides)
 	for _, sx in ipairs({ -1, 1 }) do
 		for _, sz in ipairs({ -1, 1 }) do
 			local p = Vector3.new(room.x + sx * (room.w / 2 + 1), 0, room.z + sz * (room.d / 2 + 1))
-			part(f.solid, "Post", Vector3.new(3.4, 10, 3.4), CFrame.new(p + Vector3.new(0, 5, 0)), PAL.hedgeDark, M.Grass, { solid = true })
-			part(f.decor, "Topiary", Vector3.one * 3.8, CFrame.new(p + Vector3.new(0, 11.4, 0)), PAL.hedge, M.Grass, { shape = BALL })
+			local post = part(f.solid, "Post", Vector3.new(3.4, 10, 3.4), CFrame.new(p + Vector3.new(0, 5, 0)), PAL.hedgeDark, M.Grass, { solid = true })
+			-- (The kit's hedge pillar, drawn up to the column's height with its crown where the ball was.)
+			if kitPiece(f.decor, "HedgePillar", Vector3.new(3.8, 12.4, 3.8), CFrame.new(p + Vector3.new(0, 6.2, 0))) then
+				hide(post)
+			else
+				part(f.decor, "Topiary", Vector3.one * 3.8, CFrame.new(p + Vector3.new(0, 11.4, 0)), PAL.hedge, M.Grass, { shape = BALL })
+			end
 		end
 	end
 end
@@ -572,13 +677,25 @@ end
 
 function DECOR.pergola(f, room) -- the Long Pergola
 	buildFloor(f, room, "flags")
-	-- Pergola posts along both long walls, wound with vines and roses (the beams overhead would hide the fight).
+	-- Pergola posts along both long walls, wound with vines and roses (the beams overhead would hide the fight). With the
+	-- kit: its pergola arches instead, at their own size, standing along each wall (not across the walk), facing in, and
+	-- its beams laid along the wall from each arch's post to the next's.
+	local arch, beam = kitSize("PergolaArch"), kitSize("PergolaBeam")
 	for _, s in ipairs({ -1, 1 }) do
+		local x = room.x + s * (room.w / 2 - 1.1)
+		local function facing(z, y) return CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(x - s, y, z)) end
 		for k = -3, 3 do
 			local p = Vector3.new(room.x + s * (room.w / 2 - 1.4), 0, room.z + k * 12)
-			part(f.decor, "PergolaPost", Vector3.new(0.9, 7.6, 0.9), CFrame.new(p + Vector3.new(0, 3.8, 0)), PAL.white, M.Wood, { shadow = true })
-			part(f.decor, "Vine", Vector3.new(1.3, 5, 1.3), CFrame.new(p + Vector3.new(0, 3.4, 0)), PAL.hedge, M.Grass, { t = 0.2 })
-			bloom(f.decor, p + Vector3.new(0, 6.2, 0), 0.9)
+			if arch then
+				kitPiece(f.decor, "PergolaArch", arch, facing(p.Z, arch.Y / 2))
+				rng:NextInteger(1, #BLOOMS) -- (the draw the bloom below makes, so what comes after lands where it always did)
+				-- (Each arch's post caps are 0.736 of its height up: garden_kit.py's 6.92 of 9.41.)
+				if beam and k < 3 then kitPiece(f.decor, "PergolaBeam", beam, facing(p.Z + 6, arch.Y * 0.736 + beam.Y / 2)) end
+			else
+				part(f.decor, "PergolaPost", Vector3.new(0.9, 7.6, 0.9), CFrame.new(p + Vector3.new(0, 3.8, 0)), PAL.white, M.Wood, { shadow = true })
+				part(f.decor, "Vine", Vector3.new(1.3, 5, 1.3), CFrame.new(p + Vector3.new(0, 3.4, 0)), PAL.hedge, M.Grass, { t = 0.2 })
+				bloom(f.decor, p + Vector3.new(0, 6.2, 0), 0.9)
+			end
 		end
 	end
 	-- Five mosaics set in the path, one for each floor, met in the order of the climb: a skull (the Crypt), a bell (the
@@ -647,21 +764,31 @@ function DECOR.crypt(f, room) -- The Crown: the Heartwood's terrace (the boss ro
 	local c = Vector3.new(room.x, 0, room.z)
 	part(f.decor, "CrownRing", Vector3.new(0.06, 76, 76), CFrame.new(c + Vector3.new(0, 0.11, 0)) * UP, PAL.stone, M.Limestone, { shape = CYL })
 	part(f.decor, "CrownGrass", Vector3.new(0.07, 72, 72), CFrame.new(c + Vector3.new(0, 0.12, 0)) * UP, PAL.lawn, M.Grass, { shape = CYL })
-	-- Roots running out across the lawn from where the Heartwood stands.
+	-- Roots running out across the lawn from where the Heartwood stands (with the kit, every other one ends in its
+	-- tangle of roots diving back into the ground).
 	local root = c + Vector3.new(0, 0, -14)
+	local tangle = kitSize("RootTangle")
 	for k = 0, 9 do
 		local a = k * math.pi / 5 + rng:NextNumber(-0.2, 0.2)
 		local len = rng:NextNumber(14, 24)
 		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
 		part(f.decor, "Root", Vector3.new(1.2, 0.3, len), CFrame.lookAt(root + dir * (len / 2 + 5) + Vector3.new(0, 0.2, 0), root + dir * (len + 5) + Vector3.new(0, 0.2, 0)), PAL.bark:Lerp(PAL.woodDark, 0.25), M.Wood)
+		if tangle and k % 2 == 0 then
+			kitPiece(f.decor, "RootTangle", tangle, CFrame.new(root + dir * (len + 5) + Vector3.new(0, tangle.Y / 2, 0)) * CFrame.Angles(0, -a, 0), false)
+		end
 	end
-	-- Its four hedge pillars (the room's own, kept in every fight here).
+	-- Its four hedge pillars (the room's own, kept in every fight here): the kit's hedge pillar when it's there, as the
+	-- cover each run's layout is cut from has.
 	for _, p in ipairs(room.pillars) do
 		local x, z = room.x + p[1], room.z + p[2]
 		local size = p[3] or 4
-		part(f.solid, "Pillar", Vector3.new(size, 8, size), CFrame.new(x, 4, z), PAL.hedge, M.Grass, { solid = true })
-		part(f.decor, "PillarKerb", Vector3.new(size + 1, 0.8, size + 1), CFrame.new(x, 0.4, z), PAL.stone, M.Limestone)
-		part(f.decor, "Topiary", Vector3.one * (size * 0.9), CFrame.new(x, 8 + size * 0.4, z), PAL.hedgeLight, M.Grass, { shape = BALL })
+		local pillar = part(f.solid, "Pillar", Vector3.new(size, 8, size), CFrame.new(x, 4, z), PAL.hedge, M.Grass, { solid = true })
+		if kitPiece(f.decor, "HedgePillar", Vector3.new(size, 8, size), CFrame.new(x, 4, z)) then
+			hide(pillar)
+		else
+			part(f.decor, "PillarKerb", Vector3.new(size + 1, 0.8, size + 1), CFrame.new(x, 0.4, z), PAL.stone, M.Limestone)
+			part(f.decor, "Topiary", Vector3.one * (size * 0.9), CFrame.new(x, 8 + size * 0.4, z), PAL.hedgeLight, M.Grass, { shape = BALL })
+		end
 	end
 	corners(f, room, 3.5)
 end
@@ -714,7 +841,22 @@ local function walk(f, from, to, width, name)
 	local n = math.max(1, math.floor(len / 3))
 	for k = 0, n - 1 do
 		local o = -len / 2 + (k + 0.5) * len / n
-		part(f.floors, "Flag", sz(len / n - 0.2, width - 4.4, 0.1), CFrame.new(at(o, 0.05)), PAL.stone:Lerp(PAL.stoneDark, rng:NextNumber(0, 0.5)), M.Limestone)
+		local tint = rng:NextNumber(0, 0.5)
+		if not (FLAGSTONES and kitPiece(f.floors, "Flagstone", sz(len / n - 0.2, width - 4.4, 0.1), CFrame.new(at(o, 0.05)) * CFrame.Angles(0, math.pi * (k % 2), 0), false)) then
+			part(f.floors, "Flag", sz(len / n - 0.2, width - 4.4, 0.1), CFrame.new(at(o, 0.05)), PAL.stone:Lerp(PAL.stoneDark, tint), M.Limestone)
+		end
+	end
+	-- With the kit, lantern posts along a corridor (not a hidden passage), on alternate sides, on the grass by the hedge,
+	-- facing across the walk. (Lower than the hedges, so they hide nothing from the camera the hedges don't.)
+	local lantern = name == "Corridor" and kitSize("LanternPost")
+	if lantern then
+		local count = math.max(1, math.floor(len / 18))
+		for k = 1, count do
+			local s = k % 2 == 0 and 1 or -1
+			local out = alongX and Vector3.new(0, 0, s) or Vector3.new(s, 0, 0)
+			local p = at(-len / 2 + len * (k - 0.5) / count, lantern.Y / 2) + out * (width / 2 - 0.6)
+			kitPiece(f.decor, "LanternPost", lantern, CFrame.lookAt(p, p - out))
+		end
 	end
 	for _, s in ipairs({ -1, 1 }) do
 		local edge = alongX and Vector3.new(0, 0, s * (width / 2 - 1.1)) or Vector3.new(s * (width / 2 - 1.1), 0, 0)

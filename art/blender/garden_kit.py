@@ -5,16 +5,27 @@
 # texture), standing on z = 0, its front to -Y (Roblox's -Z); anything flat lies flat.
 # Run: blender -b --factory-startup -P art/blender/garden_kit.py -- <out dir>
 #      then blender -b <out dir>/garden_kit.blend -P art/blender/export_pieces.py -- art/export garden_kit
+# (2026-11-12: the hedge blocks, the pillar's column and the root tangle were remade smooth: one soft leafy skin each
+# instead of a box with balls stuck on, and roots grown as one fused mesh. Their sizes were kept: see KEEP below.)
 import math
 import os
 import random
 import sys
+
+import bmesh
+import bpy
+from mathutils import Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gunkit import *  # noqa: E402,F403
 from garden_common import *  # noqa: E402,F403
 
 X = [0.0]  # where the next piece goes along X (pieces sit apart so they don't shade each other in the bake)
+
+# The sizes (Blender x, y, z: wide, deep, high) the pieces had when they were first imported (2026-11-10). The map
+# builder reads each piece's size, so the remade ones are fitted back to exactly these.
+KEEP = {"HedgeBlockS": (4.211, 2.219, 3.143), "HedgeBlockM": (8.194, 2.667, 4.167), "HedgeBlockL": (12.208, 3.297, 6.235),
+        "RootTangle": (5.929, 5.689, 1.130)}
 
 
 def next_spot(width):
@@ -23,11 +34,105 @@ def next_spot(width):
     return (x, 0, 0)
 
 
+def _apply(obj, mod):
+    bpy.context.view_layer.objects.active = obj
+    for o in scene.objects:
+        o.select_set(o == obj)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def _tris(obj):
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+def _cut_bottom(obj, z=0.0):
+    """Everything below z pressed flat onto it, and the flat underside taken away (it sits on the ground, never seen)."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    for v in bm.verts:
+        if v.co.z < z:
+            v.co.z = z
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v.co.z <= z + 1e-4 for v in f.verts)], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def _decimate(obj, tris):
+    have = _tris(obj)
+    if have > tris:
+        mod = obj.modifiers.new("Decimate", "DECIMATE")
+        mod.ratio = tris / have
+        _apply(obj, mod)
+
+
+def _fit(obj, size):
+    """Stretches the mesh (a few percent at most) so its box is exactly size, centred on x = y = 0, bottom kept."""
+    cs = [v.co for v in obj.data.vertices]
+    lo = Vector([min(c[i] for c in cs) for i in range(3)])
+    hi = Vector([max(c[i] for c in cs) for i in range(3)])
+    print("FIT", obj.name, "natural", tuple(round(h - l, 3) for h, l in zip(hi, lo)), "to", size)
+    for v in obj.data.vertices:
+        v.co = Vector(((v.co.x - (lo.x + hi.x) / 2) * size[0] / (hi.x - lo.x),
+                       (v.co.y - (lo.y + hi.y) / 2) * size[1] / (hi.y - lo.y),
+                       lo.z + (v.co.z - lo.z) * size[2] / (hi.z - lo.z)))
+
+
+def leafy_block(name, size, bottom, mat, seed=1, clump=0.8, amp=None, tris=600, fit=None):
+    """A clipped hedge as one soft skin: a box with well-rounded edges, its surface raised in small leafy clumps
+    (clump studs across) so the outline from above is broken and soft, more at the edges than on the flat faces.
+    Stands straight on its bottom (bottom: the middle of its underside), no underside. Brought down to about tris
+    triangles; fit: an exact (x, y, z) size to stretch it to afterwards."""
+    sx, sy, sz = size
+    amp = amp if amp is not None else min(sx, sy, sz) * 0.1
+    r = min(sx, sy, sz) * 0.24
+    rng = random.Random(seed)
+    off = Vector((rng.uniform(0, 100), rng.uniform(0, 100), rng.uniform(0, 100)))
+    # (Made r taller and r lower, so the rounded bottom edge is cut away and the sides meet the ground square.)
+    h = sz - amp + r
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, h / 2 - r))
+    obj = bpy.context.object
+    obj.name = name
+    obj.scale = (sx - 2 * amp, sy - 2 * amp, h)
+    bpy.ops.object.transform_apply(location=True, scale=True)
+    bev = obj.modifiers.new("Round", "BEVEL")
+    bev.width = r
+    bev.segments = 5
+    _apply(obj, bev)
+    # (An even mesh about twice as fine as the triangles allowed, so bringing it down afterwards is gentle: a hard
+    # cut-down folds the skin into dark slivers.)
+    area = sx * sy + 2 * (sx + sy) * sz
+    rem = obj.modifiers.new("Even", "REMESH")
+    rem.mode = "VOXEL"
+    rem.voxel_size = max(0.12, math.sqrt(2 * area / (tris * 2.2)))
+    _apply(obj, rem)
+    for v in obj.data.vertices:
+        n = v.normal.copy()
+        # (Leaf clumps: each cell of a Voronoi pattern a rounded cushion, soft hollows between them. A little more on
+        # the rounded edges, where the outline is; not so much that the skin folds over itself.)
+        d = noise.voronoi(v.co / clump + off, distance_metric="DISTANCE")[0]
+        s = min(1.0, d[0] / 0.75)
+        cushion = 1.0 - s * s * (3 - 2 * s)
+        fine = noise.noise(v.co * (2.4 / clump) + off)
+        edge = 1.0 + 0.6 * (1.0 - max(abs(n.x), abs(n.y), abs(n.z)))
+        v.co += n * amp * edge * (0.85 * cushion + 0.15 * fine)
+    sm = obj.modifiers.new("Soft", "SMOOTH")
+    sm.factor, sm.iterations = 0.4, 1
+    _apply(obj, sm)
+    _cut_bottom(obj)
+    _decimate(obj, tris)
+    if fit:
+        _fit(obj, fit)
+    obj.data.transform(Matrix.Translation(Vector(bottom)))
+    return finish(obj, mat)
+
+
 rng = random.Random(55)
 
-# Clipped hedge blocks: 4 x 2 x 3, 8 x 2.4 x 4 and 12 x 3 x 6 (wide, deep, high) -----------------------------------
-for name, size, seed in (("HedgeBlockS", (4, 2, 3), 3), ("HedgeBlockM", (8, 2.4, 4), 4), ("HedgeBlockL", (12, 3, 6), 5)):
-    hedge_box(name, size, (0, 0, size[2] / 2), LEAF, seed=seed)
+# Clipped hedge blocks: 4 x 2 x 3, 8 x 2.4 x 4 and 12 x 3 x 6 (wide, deep, high), each one soft leafy skin ------------
+for name, size, seed, clump, tris in (("HedgeBlockS", (4, 2, 3), 3, 0.7, 560), ("HedgeBlockM", (8, 2.4, 4), 4, 0.8, 900),
+                                      ("HedgeBlockL", (12, 3, 6), 5, 0.95, 1400)):
+    leafy_block(name, KEEP[name], (0, 0, 0), LEAF, seed=seed, clump=clump, tris=tris, fit=KEEP[name])
     tag(name, next_spot(size[0]))
 
 # The hedge pillar (the cover): 4 x 4 across, 8 high, like the other floors' stone pillars. A pale stone plinth, a
@@ -35,8 +140,8 @@ for name, size, seed in (("HedgeBlockS", (4, 2, 3), 3), ("HedgeBlockM", (8, 2.4,
 # on a square, roses on it) ---------------------------------------------------------------------------------------------
 box("Plinth", (4, 4, 0.7), (0, 0, 0.35), STONE, bevel=0.08)
 box("PlinthLip", (3.7, 3.7, 0.2), (0, 0, 0.8), STONE_DARK, bevel=0.05)
-hedge_box("Column", (3.6, 3.6, 5.4), (0, 0, 3.6), LEAF, seed=11, lumps=False, bevel=0.45)
-box("Band", (3.66, 3.66, 0.5), (0, 0, 1.6), LEAF_DEEP, bevel=0.2)
+leafy_block("Column", (3.6, 3.6, 5.4), (0, 0, 0.9), LEAF, seed=11, clump=0.75, amp=0.11, tris=800)
+leafy_block("Band", (3.78, 3.78, 0.5), (0, 0, 1.35), LEAF_DEEP, seed=13, clump=0.5, amp=0.05, tris=220)
 lump("Crown", (3.0, 3.0, 2.0), (0, 0, 6.95), LEAF_DEEP, seed=12, jitter=0.08, subdiv=2)
 for k in range(6):
     a = 2 * math.pi * k / 6 + 0.3
@@ -159,25 +264,89 @@ for k, p in enumerate(ivy):
     leaf_blade("PostIvy", 0.3, 0.2, p, LEAF_DEEP, angle=k * 1.7, droop=0.3)
 tag("LanternPost", next_spot(1))
 
-# Root tangle: 6 x 6, 1.2 high, lying on the ground: the Heartwood's white roots coming up through the flagstones,
-# twisting over each other and diving back down -----------------------------------------------------------------------
+# Root tangle: 6 x 6, 1.1 high, lying on the ground: the Heartwood's white roots coming up through the flagstones. One
+# fused mesh: a gnarled knot in the middle, five thick roots flaring out of it (melting into it, the way real root
+# flares do), each thinning, forking, diving under the ground and humping up once more before it's gone ------------------
+def _top(keys, t):
+    for (t0, z0), (t1, z1) in zip(keys, keys[1:]):
+        if t <= t1:
+            s = (t - t0) / (t1 - t0)
+            s = s * s * (3 - 2 * s)
+            return z0 + (z1 - z0) * s
+    return keys[-1][1]
+
+
+def _grow(mb, path, rad, steps):
+    """Metaball beads along one root: path(t) -> (x, y, top of the root), rad(t) its thickness."""
+    for j in range(steps + 1):
+        t = j / steps
+        x, y, top = path(t)
+        r = rad(t)
+        el = mb.elements.new()
+        el.co = (x, y, top - r)
+        el.radius = r * 1.35
+
+
 rr = random.Random(9)
-for k in range(6):
-    a = 2 * math.pi * k / 6 + rr.uniform(-0.3, 0.3)
-    pts = []
-    for j in range(6):
-        t = j / 5
-        r = 0.3 + t * 2.6
-        aa = a + 0.5 * math.sin(t * 3 + k)
-        pts.append((math.cos(aa) * r, math.sin(aa) * r, 0.2 + 0.35 * math.sin(t * math.pi) * (0.6 + 0.4 * (k % 2))))
-    pts[-1] = (pts[-1][0], pts[-1][1], -0.1)
-    tube("Root", pts, 0.42 - 0.03 * k, BARK, taper=0.25, smooth=3, round_=1)
-    # (A side root off each.)
-    m = pts[3]
-    tube("Rootlet", [m, (m[0] + math.cos(a + 1.2) * 0.9, m[1] + math.sin(a + 1.2) * 0.9, 0.4), (m[0] + math.cos(a + 1.0) * 1.5, m[1] + math.sin(a + 1.0) * 1.5, -0.05)], 0.13, BARK, taper=0.3, smooth=3, round_=1)
-lump("Knot", (1.8, 1.6, 1.0), (0, 0, 0.35), BARK, seed=77, jitter=0.2)
-for x, y in ((1.2, -0.8), (-1.5, 0.6), (0.4, 1.7)):
-    lump("RootMoss", (0.7, 0.5, 0.25), (x, y, 0.1), MOSS, seed=int(x * 9 + y * 3))
+mb = bpy.data.metaballs.new("Roots")
+mb.resolution = mb.render_resolution = 0.07
+mb.threshold = 0.6
+for p, r in (((0, 0, 0.16), 0.62), ((0.3, -0.2, 0.26), 0.5), ((-0.28, 0.22, 0.2), 0.48), ((0.05, 0.32, 0.02), 0.55)):
+    el = mb.elements.new()
+    el.co, el.radius = p, r * 1.5
+# (Seven roots, thick and thin, not evenly spaced; each bends one way then the other, so neighbours cross and lie
+# over each other.)
+for k, (a, length, r0) in enumerate(((0.3, 2.75, 0.36), (1.15, 2.0, 0.24), (1.85, 2.8, 0.34), (2.75, 2.3, 0.27),
+                                     (3.55, 2.8, 0.35), (4.45, 2.1, 0.25), (5.25, 2.75, 0.32))):
+    a += rr.uniform(-0.12, 0.12)
+    bend = rr.uniform(0.35, 0.6) * (1 if k % 2 else -1)
+    dive = rr.uniform(0.48, 0.6)
+    keys = [(0, 1.1 * r0 / 0.36), (0.3, 0.62), (dive, 0.06), (dive + 0.07, -0.08), (dive + 0.18, rr.uniform(0.18, 0.28)), (0.93, 0.08), (1.0, -0.12)]
+
+    def path(t, a=a, length=length, bend=bend, keys=keys):
+        aa = a + bend * math.sin(t * math.pi * 0.9)
+        d = 0.3 + t * length
+        return (math.cos(aa) * d, math.sin(aa) * d, _top(keys, t))
+
+    def rad(t, r0=r0):
+        return r0 * (1 - 0.72 * t)
+
+    _grow(mb, path, rad, 28)
+    if r0 < 0.3:
+        continue
+    # (The thick ones fork a little before they dive: the fork thinner, turning away, gone into the ground sooner.)
+    tf = 0.38 + rr.uniform(-0.05, 0.05)
+    fx, fy, ft = path(tf)
+    side = -1 if k % 2 else 1
+    fa = a + bend * math.sin(tf * math.pi * 0.9) + side * 0.75
+    fl = rr.uniform(1.0, 1.35)
+    fk = [(0, ft * 0.9), (0.45, 0.16), (0.6, -0.06), (0.78, 0.12), (1.0, -0.1)]
+    fr = rad(tf) * 0.6
+
+    def fpath(t, fx=fx, fy=fy, fa=fa, fl=fl, fk=fk, side=side):
+        aa = fa - side * 0.5 * t
+        return (fx + math.cos(aa) * fl * t, fy + math.sin(aa) * fl * t, _top(fk, t))
+
+    _grow(mb, fpath, lambda t, fr=fr: fr * (1 - 0.6 * t), 14)
+obj = bpy.data.objects.new("Root", mb)
+scene.collection.objects.link(obj)
+bpy.context.view_layer.objects.active = obj
+for o in scene.objects:
+    o.select_set(o == obj)
+bpy.ops.object.convert(target="MESH")
+roots = bpy.context.object
+roots.name = "Root"
+# (A little bark: shallow grain stretched along the roots' way out from the middle.)
+for v in roots.data.vertices:
+    c = v.co
+    ang = math.atan2(c.y, c.x)
+    v.co += v.normal * 0.035 * noise.noise(Vector((ang * 4.0, math.hypot(c.x, c.y) * 0.6, c.z * 3.0)))
+_cut_bottom(roots)
+_decimate(roots, 1700)
+_fit(roots, KEEP["RootTangle"])
+finish(roots, BARK)
+for x, y in ((1.0, -0.75), (-1.2, 0.75), (0.35, 1.35)):
+    lump("RootMoss", (0.7, 0.5, 0.2), (x, y, 0.11), MOSS, seed=int(x * 9 + y * 3), subdiv=2)
 tag("RootTangle", next_spot(6))
 
 # Previews --------------------------------------------------------------------------------------------------------

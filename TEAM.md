@@ -217,6 +217,11 @@ they don't happen twice. Read your own name and "Everyone".
   report what was seen, and put the rest on `PLAYTEST.md` for the user. Don't keep sending Piper back.
 - Rojo is started by `Documents\Roblox	ools\start-rojo.ps1` (a session-start hook runs it), never in a terminal
   tab. After Rojo restarts, the user has to click Connect in Studio.
+- When the user is publishing or playtesting, build in a separate git worktree (2026-11-12:
+  `Documents\Roblox\Enter-safe-batch`), not in `Enter`. Rojo syncs `Enter` live into Studio, so half-built code
+  there can end up in a publish. Every brief names the worktree's full path and says not to touch `Enter`.
+- Several Masons can work at once if each has its own files. Two in the player's screen script worked on
+  2026-11-12 only because both made small exact edits in different sections; say so in the brief.
 - Rojo is usually live: a saved file reaches Studio at once. A file that doesn't compile, even for a minute, can
   break someone else's playtest. Save only code that compiles.
 - Numbers in a plan drift once testing starts. If you change a number the plan gives, say so in your report, so the
@@ -230,6 +235,10 @@ they don't happen twice. Read your own name and "Everyone".
 - A trailing comment once swallowed the end of a table line in the player's screen script, and Studio had a broken
   screen for a minute. Run the check before every save of that file, not just at the end.
 - One job should be two or three steps of a plan at most. Bigger jobs ran out of room.
+- Anything put straight into PlayerGui (a ScreenGui or a BillboardGui) needs `ResetOnSpawn = false`, or it is
+  destroyed the first time the character respawns and then fails without an error (Quinn, 2026-11-12).
+- Removing a gun from the game means adding it to `Shared.RETIRED_GUNS`. An id in neither list is taken for one
+  from a newer version: carried in the save, never refunded, and a saved run holding it can't be continued.
 - A boss's or enemy's attack is only fair if the player can see it coming. The first Hedgewarden drew its warning
   line a third as wide as what the lunge hit, and its follow-up thorns had no warning at all. For every attack,
   write down its tell, and make the drawn warning match the real hit.

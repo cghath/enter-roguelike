@@ -990,6 +990,73 @@ test("a saved run from a newer version is carried as it is, never continued, and
 	if not s or keep ~= nil then bad("an old belt with a retired gun stopped being continuable") end
 end)
 
+test("guns, found guns and skins from a newer version are carried through a load and save, never owned, and junk is dropped", function(bad)
+	local shopGun, retired = Shared.GUN_SHOP[1].id, next(Shared.RETIRED_GUNS)
+	local floorGun
+	for id, a in pairs(Shared.ATTACKS) do
+		if a.gun and a.floor then floorGun = id break end
+	end
+	local soulSkin
+	for _, c in ipairs(Shared.GUN_SKINS) do
+		if c.souls then soulSkin = c.id break end
+	end
+	if not (floorGun and soulSkin) then bad("no floor gun or soul-bought skin to test with") return end
+	local function knownSkin(id) return Shared.COSMETIC_BY_ID[id] ~= nil end
+	-- What Saves does: loadProfile keeps the known ones (as before) and carries the rest; saveProfile writes both.
+	local function roundTrip(data)
+		local guns, found, skins, start = {}, {}, {}, nil
+		for _, id in ipairs(Shared.DEFAULT_GUNS) do guns[id] = true end
+		for _, id in ipairs(data.guns or {}) do
+			if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then guns[id] = true end
+		end
+		for _, id in ipairs(data.found or {}) do
+			if Shared.ATTACKS[id] then found[id] = true end
+		end
+		if type(data.start) == "string" and guns[data.start] and Shared.canStartWith(data.start) then start = data.start end
+		for _, id in ipairs(data.skins or {}) do
+			local c = Shared.COSMETIC_BY_ID[id]
+			if c and c.souls then skins[id] = true end
+		end
+		local gunsNewer, foundNewer = Shared.newerIds(data.guns, Shared.knownGunId), Shared.newerIds(data.found, Shared.knownGunId)
+		local skinsNewer, startNewer = Shared.newerIds(data.skins, knownSkin), Shared.newerIds({ data.start }, Shared.knownGunId)[1]
+		local owned = { guns = guns, found = found, skins = skins, start = start }
+		return { guns = Shared.idList(guns, gunsNewer), found = Shared.idList(found, foundNewer), skins = Shared.idList(skins, skinsNewer), start = start or startNewer }, owned
+	end
+	-- A normal profile writes back exactly what it did before (sorted known ids, its own starting gun).
+	local normal = { guns = { shopGun, "repeater" }, found = { floorGun }, skins = { soulSkin }, start = shopGun }
+	local written, owned = roundTrip(normal)
+	local before = { guns = { shopGun, "repeater" }, found = { floorGun }, skins = { soulSkin }, start = shopGun }
+	table.sort(before.guns)
+	if not deepEqual(written, before) then bad("a normal profile is written back differently") end
+	if owned.start ~= shopGun or not owned.guns[shopGun] or not owned.found[floorGun] or not owned.skins[soulSkin] then bad("a normal profile lost something it owns") end
+	-- One of each from a newer version survives, and is never owned here.
+	local newer = { guns = { "repeater", "a_new_gun", shopGun }, found = { floorGun, "a_new_found" }, skins = { soulSkin, "a_new_skin" }, start = "a_new_gun" }
+	written, owned = roundTrip(newer)
+	if not table.find(written.guns, "a_new_gun") or not table.find(written.guns, shopGun) or not table.find(written.guns, "repeater") then bad("a gun was lost: %s", table.concat(written.guns, ",")) end
+	if not table.find(written.found, "a_new_found") or not table.find(written.found, floorGun) then bad("a found gun was lost: %s", table.concat(written.found, ",")) end
+	if not table.find(written.skins, "a_new_skin") or not table.find(written.skins, soulSkin) then bad("a skin was lost: %s", table.concat(written.skins, ",")) end
+	if written.start ~= "a_new_gun" then bad("the newer starting gun was lost") end
+	if owned.guns.a_new_gun or owned.found.a_new_found or owned.skins.a_new_skin or owned.start ~= nil then bad("something from a newer version counts as owned here") end
+	-- Written back again, it's still the same (nothing doubles up).
+	local again = roundTrip(written)
+	if not deepEqual(again, written) then bad("a second load and save changed the lists") end
+	-- Junk isn't carried: not strings, not id-like, too long, repeats, known ids (a retired gun is refunded, not carried).
+	local junk = Shared.newerIds({ 5, "<b>", "a b", string.rep("x", 41), "a_new_gun", "a_new_gun", retired, shopGun, "pistol", {} }, Shared.knownGunId)
+	if not deepEqual(junk, { "a_new_gun" }) then bad("junk was carried: %s", table.concat(junk, ",")) end
+	if #Shared.newerIds({ shopGun }, Shared.knownGunId) ~= 0 or #Shared.newerIds({ soulSkin, "bats" }, knownSkin) ~= 0 then bad("a known id was carried") end
+	if #Shared.newerIds("a_new_gun", Shared.knownGunId) ~= 0 or #Shared.newerIds(nil, Shared.knownGunId) ~= 0 then bad("a list that isn't one got through") end
+	local many = {}
+	for k = 1, 500 do many[k] = "new_" .. k end
+	if #Shared.newerIds(many, Shared.knownGunId) ~= 200 then bad("more than 200 were carried") end
+end)
+
+test("no gun is both in the game and retired (removing a gun means adding it to RETIRED_GUNS)", function(bad)
+	for id, souls in pairs(Shared.RETIRED_GUNS) do
+		if Shared.ATTACKS[id] then bad("%s is both in ATTACKS and in RETIRED_GUNS", id) end
+		if type(souls) ~= "number" or souls <= 0 then bad("RETIRED_GUNS: %s has no refund", id) end
+	end
+end)
+
 test("cleanTips keeps known tip ids only, and an old save without any is an empty set", function(bad)
 	local set = Shared.cleanTips({ "roll", "nonsense", 5, "ward", "roll", "forge", "leap" })
 	if not set.roll or not set.ward or not set.forge or not set.leap then bad("a known tip was dropped") end

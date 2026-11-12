@@ -1346,6 +1346,8 @@ function Shared.gunStats(id)
 end
 
 -- Guns taken out of the game, and what they cost: anyone who had bought one gets the souls back when they load.
+-- Removing a gun from ATTACKS means adding it here. A gun in a save that's in neither is taken for one from a newer
+-- version: kept aside in the profile, never refunded, and a saved run holding it can't be continued on any server.
 Shared.RETIRED_GUNS = { siphon = 60, puppet = 65 }
 -- Guns that aren't for sale (found = true): the chest sometimes holds one you haven't found yet, which
 -- unlocks it for good.
@@ -1769,6 +1771,37 @@ end
 function Shared.loadCheckpoint(raw)
 	if Shared.newerCheckpoint(raw) then return nil, raw end
 	return Shared.cleanCheckpoint(raw), nil
+end
+-- The same for a save's lists of guns, found guns and soul-bought skins (and its starting gun): ids a newer version
+-- wrote, which this server doesn't know (a gun or skin bought on an updated server), are kept aside as they are and
+-- written back with the list (idList), so landing on an older server during an update never loses them. They're never
+-- owned, shown or sent to anyone's screen here. known(id): this server knows the id, kept or not (a retired gun is
+-- known: refunded, not carried). Only what looks like an id is carried, each once, 200 at most.
+function Shared.newerIds(list, known)
+	local out, seen = {}, {}
+	if type(list) ~= "table" then return out end
+	for _, id in ipairs(list) do
+		if #out >= 200 then break end
+		if type(id) == "string" and #id <= 40 and string.match(id, "^[%w_]+$") and not seen[id] and not known(id) then
+			seen[id] = true
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+-- Whether a save's gun id (in guns, found or start) is one this server knows: a gun or attack in the game, or retired.
+function Shared.knownGunId(id)
+	return Shared.ATTACKS[id] ~= nil or Shared.RETIRED_GUNS[id] ~= nil
+end
+-- A set of ids as a save's list, sorted, with the ones carried for a newer version (newerIds) put back.
+function Shared.idList(set, newer)
+	local list = {}
+	for id in pairs(set) do table.insert(list, id) end
+	for _, id in ipairs(newer or {}) do
+		if not set[id] then table.insert(list, id) end
+	end
+	table.sort(list)
+	return list
 end
 -- Does a save stay as it is when a run reaches this floor? A run the save doesn't belong to (a new one, or a friend's
 -- you've joined) only replaces it by getting at least as far.

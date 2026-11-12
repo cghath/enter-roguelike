@@ -588,6 +588,7 @@ local function buildGunHall()
 				local prof = profiles[p]
 				if not prof or p:GetAttribute("InRun") or not Shared.ownsGun(p, id) then return end
 				prof.start = id ~= "pistol" and id or nil
+				prof.startNewer = nil -- (chosen here, so it wins over one a newer version saved)
 				prof.dirty = true
 				syncProfile(p)
 				task.spawn(G.saveProfile, p)

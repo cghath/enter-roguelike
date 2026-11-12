@@ -487,7 +487,8 @@ local function makeProp(kind, room, x, z, axis)
 		prompt.Parent = top
 		prompt.Triggered:Connect(function(p)
 			local root = rootOf(p)
-			if root and p:GetAttribute("InRun") and not p:GetAttribute("Down") then flipTable(prop, root.Position) end
+			-- (Within 12 studs of it, so the prompt's reach of 8 plus some lag: never from across the room.)
+			if root and p:GetAttribute("InRun") and not p:GetAttribute("Down") and (root.Position - top.Position).Magnitude <= 12 then flipTable(prop, root.Position) end
 		end)
 	end
 	if kind == "urn" or kind == "bones" then

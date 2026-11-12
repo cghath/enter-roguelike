@@ -79,6 +79,28 @@ Not done until the user has: imported the models, played it, and published.
 
 ---
 
+## What the team would do next (asked by the user, 2026-11-11)
+
+Five of the team answered from their own seats. All five said the same thing first: **play what was merged before
+building more on top of it.** Floor 5, the spirit meter and the hit effects have been read but barely played.
+
+1. **You play it** (nothing else moves the game forward as much): about 20 minutes alone on PC, 15 on a real phone,
+   and one run with a friend from floor 1 to floor 5 with Leave and Continue. The lists are in `PLAYTEST.md`.
+2. **A small safe batch while you play** (nothing here changes how the game plays): a dev-only frame-rate readout
+   for the phone test (Mason); items 20, 23 and 32; the lobby's GUNS and music buttons moved off the move stick on
+   phones (Nico); a save from a newer version kept, not dropped, by an older server (Quinn); and the floor 5 room
+   pieces placed so its walls stop being plain boxes (Clay, then Mason: item 25).
+3. **After your playtest:** one tuning pass on the spirit meter and the Hedgewarden (Dana, items 19, 29, 31); then
+   the rest of hit feel (bold sounds by material, a better kill); then the first slice out of the 7,900-line screen
+   script so later changes are safer (Mason).
+4. **Before the game goes public:** the server should decide when a player is hit (today the player's own screen
+   reports it, so a cheat could be unhurtable: large, Quinn and Mason); tell players when saving is down; a real
+   reason to bring a friend, since no card or rule mentions a teammate (Dana); the staging copy (item 3).
+
+Not now, by agreement: floor 6, more guns, more cosmetics, more tutorial tips, the gun review changes (item 15).
+
+---
+
 ## 1. Could cost progress or break a session
 
 | # | What | Why it matters | Who | Status |
@@ -92,13 +114,7 @@ Not done until the user has: imported the models, played it, and published.
 
 | # | What | Why it matters | Who | Status |
 |---|---|---|---|---|
-| 5a | Teach ROLL and WARD in the first fight | Phone players get no controls line at all, and nobody on any device is told that a roll passes through bullets or that a ward wipes them out. These keep a newcomer alive | Mason, then Nico and Piper | Found by Nico 2026-11-10 |
-| 5b | Stop the possession tip being overwritten | The game's one tip about possession shows once, and the "Hit!" message or a room name replaces it within a moment | Mason | Found by Nico 2026-11-10. In Piper's baseline run the tip stayed up its full 4.8 s (the first hit came 3.5 s later), so it can happen but didn't that time |
-| 5c | Say what souls are for, and point newcomers at the Soul Forge | A new player earns souls and is never told to spend them; the welcome also says "start your first run" again after their first run | Mason | Found by Nico 2026-11-10 |
-| 5d | Reword or hide "Hit! Not unscathed in this room" for learners | A word newcomers don't know, shown in red in every room, and it's what buries the tip in 5b | Mason | Found by Nico 2026-11-10 |
-| 5e | Three wording fixes | "You come back when your team clears the room" shows to a solo player; the difficulty message names a boss a newcomer hasn't met; the Hall of Arms says "F to equip" on phones and controllers | Mason | Found by Nico 2026-11-10 |
-| 5g | A solo player who goes down sees no message for several seconds | In Piper's baseline run nothing appeared between going down and "RUN OVER" (roughly 6 to 14 s apart; the exact moment wasn't recorded). Also the welcome banner partly covers the START HERE sign | Mason to check, Piper to re-time | Seen by Piper 2026-11-10 |
-| 5f | Controller and phone gaps | A controller can't open the big map; the Bestiary can't be opened during a run on a phone or controller | Mason | Found by Nico 2026-11-10 |
+| 5f | The guns book can't be opened during a run on a phone or controller | The big map now opens on a controller (D-pad up); the guns book is still hidden in a run on a phone, and a controller only opens it in the lobby. Decide whether that is on purpose or add a way in | Mason | Half done (checked by Nico 2026-11-11) |
 | 6 | Phone and controller check of the new Leave run button and settings panel | Built and tested on PC only | Nico (reading), then you on a real phone | Not started |
 | 7 | Frame rate on a phone in the busiest rooms | Bullet-hell rooms are the heaviest thing the game draws; never measured on a phone | You (real phone), then Mason if it's slow | Not started |
 
@@ -140,6 +156,11 @@ Not done until the user has: imported the models, played it, and published.
 ---
 
 ## Done recently
+
+- 2026-11-11: backlog items 5a, 5b, 5c, 5d, 5e and 5g (teach ROLL and WARD, keep the possession tip from being
+  overwritten, say what souls are for, drop the "Hit!" wording, three wording fixes, the solo "RUN OVER" message).
+  Built on 2026-11-10 in the new-player tips change; Nico confirmed each in the code on 2026-11-11. Not yet seen on a
+  real phone. Still unchecked from 5g: the welcome banner partly covering the START HERE sign.
 
 - 2026-11-10: Nico's first-five-minutes review as a new phone player (was item 5). Joining, the portal, possession
   and the card pick are in good shape; the problems found are items 5a to 5f above. All from reading the code.

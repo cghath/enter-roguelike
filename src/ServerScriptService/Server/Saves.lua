@@ -58,6 +58,7 @@ local function syncProfile(player)
 	player:SetAttribute("DailyStreak", (p.dailyDay or 0) >= today - 1 and (p.streak or 0) or 0)
 	player:SetAttribute("DailyDone", p.dailyDay == today)
 	player:SetAttribute("SavedFloor", p.saved and p.saved.floor or nil)
+	player:SetAttribute("SavedNewer", p.savedNewer and true or nil) -- (a saved run only a newer server can continue)
 	if shop.refresh then shop.refresh(player) end
 end
 
@@ -130,7 +131,9 @@ local function loadProfile(player)
 				end
 				p.tips = Shared.cleanTips(data.tips)
 				p.prefs = shop.cleanPrefs(data.prefs)
-				p.saved = Shared.cleanCheckpoint(data.saved)
+				-- (A run saved by a newer version, on a floor or with a gun this server doesn't know: carried as it
+				-- is, never continued here, so landing on an older server during an update doesn't lose it.)
+				p.saved, p.savedNewer = Shared.loadCheckpoint(data.saved)
 			end
 		else
 			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
@@ -173,7 +176,7 @@ function G.saveProfile(player, final)
 			p.dirty = false
 			local release = p.final
 			local data = { souls = p.souls, guns = listOf(p.guns), seen = listOf(p.seen), found = listOf(p.found), start = p.start, dailyDay = p.dailyDay or 0, streak = p.streak or 0,
-				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved }
+				trail = p.trail, possess = p.possess, skin = p.skin, skins = listOf(p.skins), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved or p.savedNewer }
 			local lost = false
 			local ok, err = withRetries(function()
 				saveStore:UpdateAsync("u" .. player.UserId, function(old)

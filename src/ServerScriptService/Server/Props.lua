@@ -473,7 +473,11 @@ local function makeProp(kind, room, x, z, axis)
 		prop.axis = axis
 		prop.hx, prop.hz = axis == "x" and L / 2 or D / 2, axis == "x" and D / 2 or L / 2
 		prop.solid = false
+		-- (Custom: no Roblox bubble. Each player's screen outlines the table whose prompt is showing and a tap on it
+		-- flips it, see Table flips in GClient; F and the controller's X still trigger it as before.)
 		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "FlipPrompt"
+		prompt.Style = Enum.ProximityPromptStyle.Custom
 		prompt.ActionText = "Flip"
 		prompt.ObjectText = "Table"
 		prompt.KeyboardKeyCode = Enum.KeyCode.F

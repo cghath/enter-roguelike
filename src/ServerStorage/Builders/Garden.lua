@@ -125,6 +125,9 @@ local function kitPiece(parent, name, size, cf, shadow)
 	p.Size = size
 	p.CFrame = cf
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, shadow ~= false
+	-- (A glass panel is a thin sheet with one face. On the wall nearest the camera you'd look at its back and see
+	-- nothing, with a solid wall still there, so it's drawn from both sides.)
+	if name == "GlasshousePanel" and p:IsA("MeshPart") then p.DoubleSided = true end
 	p.Parent = parent
 	return p
 end

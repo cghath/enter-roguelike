@@ -104,7 +104,36 @@ function shop.checkPasses(player)
 		end)
 	end
 end
-remote("Prefs").OnServerEvent:Connect(function(player, t)
+-- A per-player limit for a remote whose every call changes attributes everyone's screen receives: act(player, key,
+-- value) runs at once for a call at least `gap` seconds after the last one it ran for. A sooner call isn't dropped: it
+-- waits, and when the gap is over the newest waiting call for each key runs, so the last change (a setting clicked
+-- through, a style stepped past) always lands. Callers check the key is one of a few known ones first.
+function shop.limited(gap, act)
+	local nextAt, waiting = {}, {}
+	Players.PlayerRemoving:Connect(function(player) nextAt[player], waiting[player] = nil, nil end)
+	return function(player, key, value)
+		local now = os.clock()
+		if now >= (nextAt[player] or 0) then
+			nextAt[player] = now + gap
+			act(player, key, value)
+			return
+		end
+		local w = waiting[player]
+		if not w then
+			w = {}
+			waiting[player] = w
+			task.delay(nextAt[player] - now, function()
+				if waiting[player] ~= w then return end -- (they've left)
+				waiting[player] = nil
+				nextAt[player] = os.clock() + gap
+				for k, v in pairs(w) do act(player, k, v[1]) end
+			end)
+		end
+		w[key] = { value }
+	end
+end
+-- (The ⚙ panel sends once the clicking has stopped for 0.8 s, so a player never meets this limit.)
+local setPrefs = shop.limited(0.5, function(player, _, t)
 	local p = profiles[player]
 	local clean = shop.cleanPrefs(t)
 	if not p or not clean then return end
@@ -112,6 +141,7 @@ remote("Prefs").OnServerEvent:Connect(function(player, t)
 	p.dirty = true
 	player:SetAttribute("Prefs", game:GetService("HttpService"):JSONEncode(clean))
 end)
+remote("Prefs").OnServerEvent:Connect(function(player, t) setPrefs(player, "prefs", t) end)
 -- A tutorial tip has shown on the player's screen: kept so it never shows again. Only Shared.TIPS ids, each once,
 -- and one a second at most.
 remote("TipSeen").OnServerEvent:Connect(function(player, id)
@@ -124,19 +154,17 @@ remote("TipSeen").OnServerEvent:Connect(function(player, id)
 	p.dirty = true
 	syncProfile(player)
 end)
--- Equip one you own (or nil to take it off), or ("buy", id) a gun skin that costs souls.
-shop.remote.OnServerEvent:Connect(function(player, slot, id)
+-- Equip one you own (or nil to take it off), or ("buy", id) a gun skin that costs souls. Equipping and the Firing
+-- Range's gun go through a limit (shop.limited): one change every 0.25 s per player, and a quicker one waits its turn,
+-- so stepping fast through styles or range guns still ends on the last one picked. (A buy isn't limited: it only
+-- answers the buyer, or spends souls, which can't happen often.)
+local setStyle = shop.limited(0.25, function(player, slot, id)
 	local p = profiles[player]
 	if not p then return end
-	if slot == "buy" then
-		shop.buy(player, id)
-		return
-	end
 	if slot == "range" then
 		shop.rangeGun(player, id)
 		return
 	end
-	if not Shared.STYLE_SLOTS[slot] then return end
 	if id ~= nil then
 		local c = type(id) == "string" and Shared.COSMETIC_BY_ID[id]
 		if not c or not table.find(Shared.STYLE_SLOTS[slot], c) or not shop.owns(player, c) then return end
@@ -145,6 +173,14 @@ shop.remote.OnServerEvent:Connect(function(player, slot, id)
 	p.dirty = true
 	if slot == "trail" then player:SetAttribute("DevTrail", nil) end -- (wearing one for real ends a dev's try-on)
 	shop.refresh(player)
+end)
+shop.remote.OnServerEvent:Connect(function(player, slot, id)
+	if not profiles[player] then return end
+	if slot == "buy" then
+		shop.buy(player, id)
+	elseif slot == "range" or Shared.STYLE_SLOTS[slot] then
+		setStyle(player, slot, id)
+	end
 end)
 -- The Firing Range's gun (Shared.RANGE): one you own goes in your hand while you stand on the range, so the muzzle
 -- flashes where everyone sees it; nil (stepping off) hands back your starting gun. Runs set their own gun anyway.
@@ -181,7 +217,21 @@ function shop.buy(player, id)
 	task.spawn(G.saveProfile, player)
 end
 shop.market.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
-	if not bought then return end
+	if not bought or type(passId) ~= "number" then return end
+	-- Granted only once Roblox says they own it, not on the purchase signal alone. A fresh purchase can take a moment
+	-- to show, so it's asked up to four times over about 12 s. (Studio's test purchases don't really buy anything, so
+	-- there the signal is taken as it is.) Not confirmed: nothing now, and checkPasses finds it when they rejoin.
+	local owns = RunService:IsStudio()
+	for attempt = 1, 4 do
+		if owns or not player.Parent then break end
+		local ok, has = pcall(function() return shop.market:UserOwnsGamePassAsync(player.UserId, passId) end)
+		owns = ok and has == true
+		if not owns and attempt < 4 then task.wait(attempt * 2) end
+	end
+	if not owns or not player.Parent then
+		if not owns then warn("Enter: couldn't confirm " .. player.Name .. " owns Game Pass " .. passId .. "; it'll show when they rejoin") end
+		return
+	end
 	-- (Bought before Roblox has said what else they own: kept, and added to that answer when it comes.)
 	local passes = shop.passes[player] or { unsure = true }
 	shop.passes[player] = passes
@@ -210,6 +260,7 @@ Players.PlayerRemoving:Connect(function(player) shop.passes[player] = nil end)
 for _, player in ipairs(Players:GetPlayers()) do task.spawn(shop.checkPasses, player) end
 
 Players.PlayerAdded:Connect(function(player)
+	player:SetAttribute("SaveLoading", true) -- (as early as can be: loadProfile clears it when the load is over)
 	if RunService:IsStudio() or DEV_USERS[player.UserId] or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then
 		player:SetAttribute("Dev", true)
 		player:SetAttribute("DevTrail", "none") -- (a dev starts on plain shots; the dev panel steps through the trails)
@@ -262,7 +313,9 @@ task.spawn(function()
 	while true do
 		task.wait(60)
 		for _, p in ipairs(Players:GetPlayers()) do
-			G.saveProfile(p)
+			-- (One player's save going wrong mustn't stop the loop, or nobody on the server is saved again.)
+			local ok, err = pcall(G.saveProfile, p)
+			if not ok then warn("Enter: autosave went wrong for " .. p.Name .. ": " .. tostring(err)) end
 		end
 	end
 end)

@@ -48,7 +48,7 @@ cards.effects = {
 		p:SetAttribute("MaxHP", math.max(2, p:GetAttribute("MaxHP") - 2))
 		p:SetAttribute("HP", math.min(p:GetAttribute("HP"), p:GetAttribute("MaxHP")))
 	end,
-	berserk = function(p) add(p, "PistolDmg", 2) add(p, "RollDelay", 0.5) end,
+	berserk = function(p) add(p, "GunMult", 0.4) add(p, "RollDelay", 0.5) end, -- (+40%, added up with Hot Rounds' 20%s)
 	hungry = function(p) mult(p, "HostDmg", 2, 3) mult(p, "DecayMult", 2) end, -- (bodies hit at most 3x as hard, see brutal)
 	double = function(p) add(p, "ExtraShots", 1) end,
 	-- (At least 2: a saved landing hand can still hold Triple Barrel for someone without Double Barrel.)
@@ -175,14 +175,20 @@ local function clearRoom(room)
 			end)
 		end
 	end
-	-- Unscathed (+1 max heart, and luckier cards) for everyone who got through without a hit.
+	-- Unscathed for everyone who got through without a hit: luckier cards, and +1 max heart for the first such room on
+	-- each floor (Shared.unscathedHeart). The banner is told which, and whether this room deals cards.
 	local lucky = {}
+	local cardRoom = G.remix ~= nil and G.remix.cardRooms[room.id] ~= nil
 	for _, p in ipairs(runners()) do
 		if p:GetAttribute("Flawless") and not p:GetAttribute("Down") then
 			lucky[p] = true
-			p:SetAttribute("MaxHP", p:GetAttribute("MaxHP") + 2)
-			p:SetAttribute("HP", p:GetAttribute("HP") + 2)
-			FxRemote:FireClient(p, "master", room.name)
+			local heart, mark = Shared.unscathedHeart(p:GetAttribute("NoHitHeart"), room.floor)
+			if heart then
+				p:SetAttribute("NoHitHeart", mark)
+				p:SetAttribute("MaxHP", p:GetAttribute("MaxHP") + 2)
+				p:SetAttribute("HP", p:GetAttribute("HP") + 2)
+			end
+			FxRemote:FireClient(p, "master", room.name, heart, cardRoom)
 		end
 		p:SetAttribute("Flawless", nil)
 	end

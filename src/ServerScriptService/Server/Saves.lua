@@ -37,11 +37,9 @@ local profiles = {} -- player -> { souls, guns = {id = true}, seen = {key = true
 -- startNewer: ids from a newer version, only carried (Shared.newerIds) }
 local runSouls = {} -- player -> souls picked up this run
 
+-- A set's string ids as a sorted list (Shared.idList: the sort can't fail).
 local function listOf(set)
-	local list = {}
-	for id in pairs(set) do table.insert(list, id) end
-	table.sort(list)
-	return list
+	return Shared.idList(set)
 end
 
 -- Copies a profile onto the player's attributes so their screen can show it.
@@ -74,11 +72,49 @@ function shop.cleanPrefs(t)
 	return { music = unit(t.music, 1), sfx = unit(t.sfx, 1), quality = q and q == q and math.clamp(math.floor(q), 0, 3) or 0, calm = t.calm == true,
 		assist = t.assist ~= false, shake = math.clamp(math.floor(tonumber(t.shake) or 2), 0, 2) }
 end
-local function loadProfile(player)
-	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, tips = {}, tipAt = 0, loaded = false, dirty = false,
-		gunsNewer = {}, foundNewer = {}, skinsNewer = {}, startNewer = nil :: any }
-	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
-	profiles[player] = p
+-- What a save holds, read into the profile. Every field may be missing or of the wrong type (a damaged or hand-edited
+-- save): each is read as far as it sensibly can be, and a list keeps only its string ids (Shared.stringIds).
+local function readSave(p, data)
+	-- (Souls picked up while the save was loading are added on top, not lost.)
+	p.souls += tonumber(data.souls) or 0
+	for _, id in ipairs(Shared.stringIds(data.guns)) do
+		if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then
+			p.guns[id] = true
+		elseif Shared.RETIRED_GUNS[id] then
+			-- A gun taken out of the game: its souls back (and the next save drops it, so only once).
+			p.souls += Shared.RETIRED_GUNS[id]
+			p.dirty = true
+		end
+	end
+	for _, id in ipairs(Shared.stringIds(data.seen)) do p.seen[id] = true end
+	for _, id in ipairs(Shared.stringIds(data.found)) do
+		if Shared.ATTACKS[id] then p.found[id] = true end
+	end
+	if type(data.start) == "string" and p.guns[data.start] and Shared.canStartWith(data.start) then p.start = data.start end
+	-- (Guns, found guns, skins and a starting gun from a newer version: kept aside, never used here, and written
+	-- back as they were, so landing on an older server during an update doesn't lose them. See Shared.newerIds.)
+	p.gunsNewer = Shared.newerIds(data.guns, Shared.knownGunId)
+	p.foundNewer = Shared.newerIds(data.found, Shared.knownGunId)
+	p.skinsNewer = Shared.newerIds(data.skins, function(id) return Shared.COSMETIC_BY_ID[id] ~= nil end)
+	p.startNewer = Shared.newerIds({ data.start }, Shared.knownGunId)[1]
+	p.dailyDay = tonumber(data.dailyDay) or 0
+	p.streak = tonumber(data.streak) or 0
+	p.trail = type(data.trail) == "string" and data.trail or nil
+	p.possess = type(data.possess) == "string" and data.possess or nil
+	p.skin = type(data.skin) == "string" and data.skin or nil
+	for _, id in ipairs(Shared.stringIds(data.skins)) do
+		local c = Shared.COSMETIC_BY_ID[id]
+		if c and c.souls then p.skins[id] = true end
+	end
+	p.tips = Shared.cleanTips(data.tips)
+	p.prefs = shop.cleanPrefs(data.prefs)
+	-- (A run saved by a newer version, on a floor or with a gun this server doesn't know: carried as it
+	-- is, never continued here, so landing on an older server during an update doesn't lose it.)
+	p.saved, p.savedNewer = Shared.loadCheckpoint(data.saved)
+end
+
+-- Loads a player's save into their profile (see loadProfile, which wraps this so nothing can leave it half done).
+local function readProfile(player, p)
 	if saveStore then
 		local key = "u" .. player.UserId
 		-- Read the save and claim its lock in one go (waiting 5 s between tries while another server holds it).
@@ -103,48 +139,15 @@ local function loadProfile(player)
 		if ok and fresh and saveStore ~= liveStore then
 			ok, data = withRetries(function() return liveStore:GetAsync(key) end)
 		end
+		local err
+		if ok and type(data) == "table" then
+			ok, err = pcall(readSave, p, data)
+		end
 		if ok then
 			p.loaded = true
-			if type(data) == "table" then
-				-- (Souls picked up while the save was loading are added on top, not lost.)
-				p.souls += tonumber(data.souls) or 0
-				for _, id in ipairs(data.guns or {}) do
-					if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then
-						p.guns[id] = true
-					elseif Shared.RETIRED_GUNS[id] then
-						-- A gun taken out of the game: its souls back (and the next save drops it, so only once).
-						p.souls += Shared.RETIRED_GUNS[id]
-						p.dirty = true
-					end
-				end
-				for _, id in ipairs(data.seen or {}) do p.seen[id] = true end
-				for _, id in ipairs(data.found or {}) do
-					if Shared.ATTACKS[id] then p.found[id] = true end
-				end
-				if type(data.start) == "string" and p.guns[data.start] and Shared.canStartWith(data.start) then p.start = data.start end
-				-- (Guns, found guns, skins and a starting gun from a newer version: kept aside, never used here, and written
-				-- back as they were, so landing on an older server during an update doesn't lose them. See Shared.newerIds.)
-				p.gunsNewer = Shared.newerIds(data.guns, Shared.knownGunId)
-				p.foundNewer = Shared.newerIds(data.found, Shared.knownGunId)
-				p.skinsNewer = Shared.newerIds(data.skins, function(id) return Shared.COSMETIC_BY_ID[id] ~= nil end)
-				p.startNewer = Shared.newerIds({ data.start }, Shared.knownGunId)[1]
-				p.dailyDay = tonumber(data.dailyDay) or 0
-				p.streak = tonumber(data.streak) or 0
-				p.trail = type(data.trail) == "string" and data.trail or nil
-				p.possess = type(data.possess) == "string" and data.possess or nil
-				p.skin = type(data.skin) == "string" and data.skin or nil
-				for _, id in ipairs(type(data.skins) == "table" and data.skins or {}) do
-					local c = Shared.COSMETIC_BY_ID[id]
-					if c and c.souls then p.skins[id] = true end
-				end
-				p.tips = Shared.cleanTips(data.tips)
-				p.prefs = shop.cleanPrefs(data.prefs)
-				-- (A run saved by a newer version, on a floor or with a gun this server doesn't know: carried as it
-				-- is, never continued here, so landing on an older server during an update doesn't lose it.)
-				p.saved, p.savedNewer = Shared.loadCheckpoint(data.saved)
-			end
 		else
-			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(data))
+			-- (A save that couldn't be read through is treated like one that didn't load: never written over.)
+			warn("Enter: couldn't load the save for " .. player.Name .. ": " .. tostring(err or data))
 		end
 	end
 	-- Only a save that loaded properly is ever written back, so a failed load can't wipe progress.
@@ -157,6 +160,24 @@ local function loadProfile(player)
 		player:SetAttribute("Gun", p.start)
 		player:SetAttribute("Belt", p.start)
 	end
+end
+-- Loads a player's save. SaveLoading is set on the player from the start until it's done, loaded or not (their screen
+-- says the save is still loading meanwhile; SaveOff then says if it failed). Nothing that goes wrong in it can leave
+-- SaveLoading set, the profile never ready, or the lock held by someone who's left.
+local function loadProfile(player)
+	player:SetAttribute("SaveLoading", true)
+	local p = { souls = 0, guns = {}, seen = {}, found = {}, skins = {}, tips = {}, tipAt = 0, loaded = false, dirty = false,
+		gunsNewer = {}, foundNewer = {}, skinsNewer = {}, startNewer = nil :: any }
+	for _, id in ipairs(Shared.DEFAULT_GUNS) do p.guns[id] = true end
+	profiles[player] = p
+	local ok, err = pcall(readProfile, player, p)
+	if not ok then
+		warn("Enter: loading the save for " .. player.Name .. " went wrong: " .. tostring(err))
+		p.ready = true
+		player:SetAttribute("SaveOff", not p.loaded)
+		pcall(syncProfile, player)
+	end
+	player:SetAttribute("SaveLoading", nil)
 	-- Left while it was loading: let the lock go again straight away.
 	if player.Parent ~= Players and p.loaded then
 		profiles[player] = p
@@ -178,41 +199,49 @@ function G.saveProfile(player, final)
 	end
 	p.saving = true
 	G.savesInFlight += 1
-	repeat
-		p.again = false
-		if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
-			p.dirty = false
-			local release = p.final
-			-- (With what's carried for a newer version put back: see loadProfile.)
-			local data = { souls = p.souls, guns = Shared.idList(p.guns, p.gunsNewer), seen = listOf(p.seen), found = Shared.idList(p.found, p.foundNewer),
-				start = p.start or p.startNewer, dailyDay = p.dailyDay or 0, streak = p.streak or 0, trail = p.trail, possess = p.possess, skin = p.skin,
-				skins = Shared.idList(p.skins, p.skinsNewer), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved or p.savedNewer }
-			local lost = false
-			local ok, err = withRetries(function()
-				saveStore:UpdateAsync("u" .. player.UserId, function(old)
-					lost = type(old) == "table" and type(old.lock) == "table" and old.lock.id ~= saveLock.id
-					if lost then return nil end
-					data.lock = not release and { id = saveLock.id, t = os.time() } or nil
-					return data
+	-- (Guarded: if anything in here goes wrong, the flags and the count still come back, so this player can be saved
+	-- next time, shutdown doesn't wait for a save that's gone, and whoever called this carries on.)
+	local done, problem = pcall(function()
+		repeat
+			p.again = false
+			if p.dirty or p.final or os.time() - (p.lockT or 0) > 50 then
+				p.dirty = false
+				local release = p.final
+				-- (With what's carried for a newer version put back: see loadProfile.)
+				local data = { souls = p.souls, guns = Shared.idList(p.guns, p.gunsNewer), seen = listOf(p.seen), found = Shared.idList(p.found, p.foundNewer),
+					start = p.start or p.startNewer, dailyDay = p.dailyDay or 0, streak = p.streak or 0, trail = p.trail, possess = p.possess, skin = p.skin,
+					skins = Shared.idList(p.skins, p.skinsNewer), tips = listOf(p.tips), prefs = p.prefs, saved = p.saved or p.savedNewer }
+				local lost = false
+				local ok, err = withRetries(function()
+					saveStore:UpdateAsync("u" .. player.UserId, function(old)
+						lost = type(old) == "table" and type(old.lock) == "table" and old.lock.id ~= saveLock.id
+						if lost then return nil end
+						data.lock = not release and { id = saveLock.id, t = os.time() } or nil
+						return data
+					end)
 				end)
-			end)
-			if lost then
-				-- Another server took this save over: stop writing it here.
-				p.loaded = false
-				warn("Enter: " .. player.Name .. "'s save was opened on another server; not saving it here any more")
-				if player.Parent == Players and not release then
-					player:SetAttribute("SaveOff", true)
-					player:Kick("Your save was opened on another server. Rejoin to keep playing.")
+				if lost then
+					-- Another server took this save over: stop writing it here.
+					p.loaded = false
+					warn("Enter: " .. player.Name .. "'s save was opened on another server; not saving it here any more")
+					if player.Parent == Players and not release then
+						player:SetAttribute("SaveOff", true)
+						player:Kick("Your save was opened on another server. Rejoin to keep playing.")
+					end
+					break
+				elseif ok then
+					p.lockT = os.time()
+				else
+					p.dirty = true
+					warn("Enter: save failed for " .. player.Name .. ": " .. tostring(err))
 				end
-				break
-			elseif ok then
-				p.lockT = os.time()
-			else
-				p.dirty = true
-				warn("Enter: save failed for " .. player.Name .. ": " .. tostring(err))
 			end
-		end
-	until not p.again
+		until not p.again
+	end)
+	if not done then
+		p.dirty, p.again = true, false -- (tried again with the next save)
+		warn("Enter: saving went wrong for " .. player.Name .. ": " .. tostring(problem))
+	end
 	p.saving = false
 	G.savesInFlight -= 1
 end

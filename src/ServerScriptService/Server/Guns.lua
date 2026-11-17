@@ -769,22 +769,76 @@ HitRemote.OnServerEvent:Connect(function(player, id)
 	local pos = bulletAt(b, workspace:GetServerTimeNow() - b.t0)
 	if ((pos - root.Position) * flat).Magnitude > 12 then return end -- a loose check: dodging is judged on the player's screen
 	b.hitBy = player -- (so it's no Hummingbird graze for them, see special.updateGraze)
+	-- The bullet is gone for everyone only if the hit counts. One that can't (down, rolling, just hit, out of the run)
+	-- leaves it flying for the rest of the team; their own screen has already dropped it, so if it was right on them
+	-- the backup hit check isn't to blame them for it later.
+	if not G.hurtPlayer(player, 1) then
+		if ((pos - root.Position) * flat).Magnitude < Shared.PLAYER_RADIUS + 3 then
+			b.near = b.near or {}
+			b.near[player] = true
+		end
+		return
+	end
 	enemyBullets[id] = nil
 	toAudience(GoneRemote, id)
-	G.hurtPlayer(player, 1)
 	forgiveRecent(player)
 end)
 
+-- Whether a wall (or anything solid) is right beside pos: a roll into one doesn't move.
+local function wallBeside(pos)
+	for k = 0, 7 do
+		local a = k * math.pi / 4
+		if workspace:Raycast(pos, Vector3.new(math.cos(a), 0, math.sin(a)) * 3, rayParams) then return true end
+	end
+	return false
+end
+
+-- A roll the server hasn't judged yet (see Shared.rollVerdict), checked every frame: one seen to move (or into a wall)
+-- is a roll, and a player whose rolls lately didn't move is safe only from then on. One that never moves is a fake.
+function special.judgeRoll(player, i, now)
+	local root, humanoid = rootOf(player)
+	if not root or not humanoid then
+		i.rollPending = false
+		return
+	end
+	local moved = ((root.Position - i.rollFrom) * flat).Magnitude
+	local elapsed = now - i.rollStart
+	-- (The walking speed the server set, not one a screen may claim; the walls looked for only when it's needed.)
+	local verdict = Shared.rollVerdict(moved, elapsed, humanoid.WalkSpeed, false)
+	if verdict ~= "ok" and elapsed >= Shared.ROLL_WALL_AFTER and wallBeside(root.Position) then
+		verdict = Shared.rollVerdict(moved, elapsed, humanoid.WalkSpeed, true)
+	end
+	if verdict == "ok" then
+		i.rollPending = false
+		i.rollUntil = math.max(i.rollUntil, i.rollStart + Shared.ROLL_TIME)
+		forgiveRecent(player, i.rollStart) -- (what went through them since it started was rolled through)
+	elseif verdict == "fake" then
+		i.rollPending = false
+		i.fakeRolls = Shared.decayCount(i.fakeRolls, now - (i.fakeRollAt or now), Shared.ROLL_FORGIVE) + 1
+		i.fakeRollAt = now
+	end
+end
+
 RollRemote.OnServerEvent:Connect(function(player)
 	local i = info[player]
+	local root = rootOf(player)
 	local now = os.clock()
 	-- Only a real roll counts: in a run, not down, and not before the last one plus its cooldown is over (a little
 	-- early is allowed for lag). So even spamming the remote can't stay safe longer than the fastest real roller.
-	if not i or not player:GetAttribute("InRun") or player:GetAttribute("Down") or now < (i.nextRoll or 0) then return end
+	if not i or not root or not player:GetAttribute("InRun") or player:GetAttribute("Down") or now < (i.nextRoll or 0) then return end
+	if i.rollPending then special.judgeRoll(player, i, now) end -- (the last one, if a slow frame left it unjudged)
 	i.nextRoll = now + Shared.ROLL_TIME + Shared.ROLL_COOLDOWN + (player:GetAttribute("RollDelay") or 0) - 0.05
-	i.rollUntil = now + Shared.ROLL_TIME
 	i.rollHits = {}
-	forgiveRecent(player)
+	-- It's judged from here (special.judgeRoll). Safe at once, as ever, unless their rolls lately didn't move them:
+	-- then only once this one does. (Not a Banshee's or Thistle's blink: the screen jumps before it tells the server,
+	-- so the server may see it land before the message comes, and it would look like no move at all.)
+	local body = player:GetAttribute("Body") or ""
+	local blink = body ~= "" and Shared.ENEMIES[body] and Shared.ATTACKS[Shared.ENEMIES[body].attack].blink
+	i.rollStart, i.rollFrom, i.rollPending = now, root.Position, not blink
+	if blink or Shared.decayCount(i.fakeRolls, now - (i.fakeRollAt or now), Shared.ROLL_FORGIVE) < Shared.ROLL_DOUBT then
+		i.rollUntil = now + Shared.ROLL_TIME
+		forgiveRecent(player)
+	end
 end)
 
 BlankRemote.OnServerEvent:Connect(function(player)

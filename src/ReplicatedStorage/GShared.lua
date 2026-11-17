@@ -290,8 +290,10 @@ function Shared.radDamage(level)
 	return list[math.min(level + 1, #list)]
 end
 -- What one shot of an attack does, for this player right now (charge: how far a Soul Charger's was charged, 0 to 1).
--- Berserker adds to whichever gun you hold, and Hot Rounds (the card or the chest's) multiply it. The server's shots and
--- the Firing Range's both use this, so a dummy takes what an enemy would.
+-- Hot Rounds (the card or the chest's) and Berserker add to GunMult, a share of whichever gun you hold, and Cracked
+-- Skull multiplies it all. (PistolDmg over the pistol's damage is a flat bonus only a run saved under the old
+-- Berserker, +2 a card, still carries.) The server's shots and the Firing Range's both use this, so a dummy takes
+-- what an enemy would.
 function Shared.shotDamage(attack, player, charge)
 	local base = Shared.ATTACKS.pistol.damage
 	local damage = attack.gun and attack.damage + (player:GetAttribute("PistolDmg") or base) - base or attack.damage
@@ -500,6 +502,55 @@ function Shared.limiterTake(lim, now)
 	lim.left -= 1
 	return true
 end
+
+-- Rolls, as the server judges them (each screen rolls by itself and tells the server, so a cheat could tell it of
+-- rolls never made). A real roll goes ROLL_SPEED * ROLL_TIME (about 15 studs) in ROLL_TIME. The server sees it as a
+-- roll ("ok") once the character, elapsed seconds after the roll arrived, has gone ROLL_PROOF studs further from where
+-- it stood then than ROLL_WALK_SHARE of its walking speed (walk, counted as no more than ROLL_WALK_CAP times the
+-- base WALK, as Quick Feet stack without limit) would take it. Or, after ROLL_WALL_AFTER, if a wall or another
+-- player is right beside it (rolled into one). Nothing by ROLL_JUDGE: "fake". Until then "wait". (A standing roll
+-- passes even with the server seeing its position about 0.28 s later than the roll's message at walking speed, and
+-- 0.26 s at the cap or above. The price: walking faster than about 10.7 studs a second passes too, so only a fake
+-- roll made standing still, or nearly, is caught.)
+Shared.ROLL_PROOF = 3
+Shared.ROLL_WALK_SHARE = 0.3
+Shared.ROLL_WALK_CAP = 1.35
+Shared.ROLL_WALL_AFTER = 0.1
+Shared.ROLL_JUDGE = 0.4
+function Shared.rollVerdict(moved, elapsed, walk, wallNear)
+	walk = math.min(walk, Shared.WALK * Shared.ROLL_WALK_CAP)
+	if moved >= Shared.ROLL_PROOF + Shared.ROLL_WALK_SHARE * walk * elapsed then return "ok" end
+	if wallNear and elapsed >= Shared.ROLL_WALL_AFTER then return "ok" end
+	return elapsed >= Shared.ROLL_JUDGE and "fake" or "wait"
+end
+-- A count that forgets one every `every` seconds (fake rolls, see Guns' Roll remote), `since` seconds after it
+-- was last added to. A player with ROLL_DOUBT or more fake rolls on it is safe only once a roll is seen to move.
+Shared.ROLL_FORGIVE = 20
+Shared.ROLL_DOUBT = 1.5
+function Shared.decayCount(count, since, every)
+	return math.max(0, (count or 0) - math.max(0, since) / every)
+end
+-- The server's backup hit check (see GServer): a bullet through a player counts as unreported if its path came
+-- within BACKUP_REACH of them both where the server sees them and where their own screen may already have them
+-- (BACKUP_LEAD seconds on at the speed they're going, as the server sees players a moment late). Below the real hit
+-- radius, so a bullet dodged on screen by a hair is never counted against a player moving at that lag or less.
+Shared.BACKUP_REACH = 1.2
+Shared.BACKUP_LEAD = 0.08
+-- The speed that look-ahead uses (vx, vz: the character's, as their own screen sends it): its direction, but no
+-- faster than BACKUP_SPEED_SLACK times the walking speed the server set (walk), so a faked speed can't move the
+-- point further than a real walk could. None without a walking speed.
+Shared.BACKUP_SPEED_SLACK = 1.1
+function Shared.leadVelocity(vx, vz, walk)
+	local speed = math.sqrt(vx * vx + vz * vz)
+	local most = (walk or 0) * Shared.BACKUP_SPEED_SLACK
+	if not (most > 0 and speed > 0 and speed < math.huge) then return 0, 0 end -- (and nothing for a speed that's not a number)
+	if speed <= most then return vx, vz end
+	return vx / speed * most, vz / speed * most
+end
+-- A hit reported while it can't count (rolling, just hit) leaves that bullet out of the backup check for them till
+-- NEAR_HOLDS seconds after they can be hit again (their screen dropped it): not for good, or spamming hits while
+-- safe would make every bullet near them harmless.
+Shared.NEAR_HOLDS = 0.5
 
 -- The Heartwood's fight (docs/FLOOR5-PLAN.md, part 4), its numbers in one place. Times are seconds, speeds studs a
 -- second, angles degrees. It cycles rootbreak, petalfall and seedfall, with bloom added below rage (a share of its
@@ -1364,10 +1415,17 @@ Shared.COLLECTION = { "bonehead", "wick", "brute", "digger", "banshee", "knight"
 	"bulwark_golden", "chorister_golden", "gargoyle_golden", "bellringer_golden",
 	"bonehead_golden", "wick_golden", "brute_golden", "digger_golden", "banshee_golden", "knight_golden", "keeper_master" }
 
--- Unscathed: clear a fight room without getting hit (hearts or a body you're in) for +1 max heart this run.
--- Beating the Keeper without a hit earns the Unscathed trophy in the Hall of Souls
--- (Bestiary entry "keeper_master") and bonus souls every time.
+-- Unscathed: clear a fight room without getting hit (hearts or a body you're in) for luckier cards (if it deals
+-- any), and the first such room on each floor also gives +1 max heart this run. Beating a boss without a hit gives
+-- bonus souls instead (no heart), and the Keeper's earns the Unscathed trophy in the Hall of Souls (Bestiary entry
+-- "keeper_master").
 Shared.MASTER_SOULS = 20
+-- Whether a no-hit fight room on this floor gives the +1 max heart. mark: the player's NoHitHeart, the floor they last
+-- had it on (0 or nil for none; each run starts at 0, see CARD_STATS). Returns that and the mark to keep.
+function Shared.unscathedHeart(mark, floor)
+	if mark == floor then return false, mark end
+	return true, floor
+end
 
 -- Props: a fresh scatter in every fight room (and the Keeper's Crypt) each run. Barrels explode, hurting
 -- everyone close (you too); crates break and sometimes drop something; tables flip into cover you can hide
@@ -1450,11 +1508,11 @@ Shared.CARDS = {
 	{ id = "brutal", rarity = "rare", icon = "💪", name = "Brutal Hosts", text = "Possessed bodies' attacks do 50% more damage" },
 	-- Risky: strong, with a catch
 	{ id = "cracked", rarity = "rare", risky = true, icon = "💀", name = "Cracked Skull", text = "All your damage x1.5, but -1 max heart", once = true },
-	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Your gun does +2 damage, but rolls recharge 0.5s slower" },
+	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Gun does 40% more damage, but rolls recharge 0.5s slower", once = true },
 	{ id = "hungry", rarity = "rare", risky = true, icon = "🍖", name = "Hungry Hosts", text = "Bodies hit twice as hard, but wear out twice as fast", once = true },
 	-- Legendary (needs = only dealt once you hold that card; and a card isn't dealt once you hold one that needs it)
 	{ id = "double", rarity = "legendary", icon = "=", name = "Double Barrel", text = "Your gun fires two shots side by side", once = true },
-	{ id = "triple", rarity = "legendary", icon = "≡", name = "Triple Barrel", text = "Your Double Barrel gets a third shot", once = true, needs = "double" },
+	{ id = "triple", rarity = "legendary", icon = "≡", name = "Triple Barrel", text = "Your Double Barrel gets a third shot, between the two", once = true, needs = "double" },
 	{ id = "phoenix", rarity = "legendary", icon = "🕊", name = "Phoenix Feather", text = "The next time you'd go down, you get back up with a heart" },
 	{ id = "everlasting", rarity = "legendary", icon = "♾", name = "Everlasting Host", text = "Possessed bodies never wear out (only hits hurt them)", once = true },
 }
@@ -1484,9 +1542,11 @@ Shared.CARD_ROOMS = 2 -- fight rooms on each floor that deal a card when cleared
 Shared.CARD_STATS = {
 	SpeedMult = 1, RollMult = 1, RollDelay = 0, ShotSize = 1, Pierce = false, Bounce = 0, ExtraShots = 0, ReloadMult = 1, ClipMult = 1,
 	BodyMult = 1, Reach = 0, EjectHeal = 0, EjectPower = 1, HostDmg = 1, DecayMult = 1, Phoenix = false,
-	GunMult = 1, -- (Hot Rounds: +20% gun damage each, so it helps a shotgun no more than a rifle)
+	GunMult = 1, -- (Hot Rounds: +20% gun damage each, Berserker +40%, added up, so they help a shotgun no more than a rifle)
+	NoHitHeart = 0, -- (not a card: the floor whose Unscathed heart they've had, see Shared.unscathedHeart)
 }
 -- Double Barrel (ExtraShots = 1): the shot nearest straight ahead becomes two, this many degrees either side of it.
+-- Triple Barrel (ExtraShots = 2): the same two, and the shot itself between them.
 Shared.DOUBLE_BARREL_SPLIT = 3
 
 -- How an attack's shots come out once a player's cards are counted: the angles, bullet size, whether they
@@ -1498,8 +1558,9 @@ function Shared.shotStats(attack, player)
 		return angles, attack.radius, attack.pierce == true, 0
 	end
 	local extra = player:GetAttribute("ExtraShots") or 0
-	if extra == 1 and #angles > 0 then
-		-- (Double Barrel: the shot nearest straight ahead splits in two, in its place in the list.)
+	if extra > 0 and #angles > 0 then
+		-- (Double Barrel: the shot nearest straight ahead splits in two, in its place in the list. Triple Barrel, or
+		-- more, which no card gives: the shot stays between the two, so all three can hit one enemy.)
 		local best = 1
 		for k, a in ipairs(angles) do
 			if math.abs((a + 180) % 360 - 180) < math.abs((angles[best] + 180) % 360 - 180) then best = k end
@@ -1507,12 +1568,11 @@ function Shared.shotStats(attack, player)
 		local mid = angles[best]
 		angles = table.clone(angles)
 		angles[best] = mid - Shared.DOUBLE_BARREL_SPLIT
-		table.insert(angles, best + 1, mid + Shared.DOUBLE_BARREL_SPLIT)
-	elseif extra > 0 then
-		angles = table.clone(angles)
-		for k = 1, extra do
-			table.insert(angles, (k % 2 == 1 and 1 or -1) * (14 + 7 * math.floor((k - 1) / 2)))
+		if extra >= 2 then
+			table.insert(angles, best + 1, mid)
+			best += 1
 		end
+		table.insert(angles, best + 1, mid + Shared.DOUBLE_BARREL_SPLIT)
 	end
 	local radius = attack.radius * (player:GetAttribute("ShotSize") or 1)
 	if attack.active then radius *= 1 + 0.1 * math.min(player:GetAttribute("RadLevel") or 0, 8) end -- (Heartbeat Revolver shots grow)
@@ -1793,15 +1853,36 @@ end
 function Shared.knownGunId(id)
 	return Shared.ATTACKS[id] ~= nil or Shared.RETIRED_GUNS[id] ~= nil
 end
--- A set of ids as a save's list, sorted, with the ones carried for a newer version (newerIds) put back.
+-- A set of ids as a save's list, sorted, with the ones carried for a newer version (newerIds) put back. (Only string
+-- ids: anything else is dropped, so the sort can't fail and stop the save.)
 function Shared.idList(set, newer)
 	local list = {}
-	for id in pairs(set) do table.insert(list, id) end
+	for id in pairs(set) do
+		if type(id) == "string" then table.insert(list, id) end
+	end
 	for _, id in ipairs(newer or {}) do
-		if not set[id] then table.insert(list, id) end
+		if type(id) == "string" and not set[id] then table.insert(list, id) end
 	end
 	table.sort(list)
 	return list
+end
+-- A save's list (guns, seen, found, skins) as the strings in it, in order: anything else in it is dropped, and something
+-- that isn't a list at all loads as an empty one, so a damaged save loads as far as it can instead of stopping the load.
+function Shared.stringIds(list)
+	local out = {}
+	if type(list) ~= "table" then return out end
+	for _, id in ipairs(list) do
+		if type(id) == "string" then table.insert(out, id) end
+	end
+	return out
+end
+-- A save's count (souls, the daily's day and streak) as a number from 0 to max: anything else (missing, not a number,
+-- NaN, infinite, negative or past max) loads as 0, so a damaged save can't stop every later save being written.
+Shared.SAVED_MAX = { souls = 1e9, dailyDay = 1e6, streak = 1e5 }
+function Shared.savedCount(v, max)
+	local n = tonumber(v)
+	if n and n == n and n >= 0 and n <= max then return n end
+	return 0
 end
 -- Does a save stay as it is when a run reaches this floor? A run the save doesn't belong to (a new one, or a friend's
 -- you've joined) only replaces it by getting at least as far.

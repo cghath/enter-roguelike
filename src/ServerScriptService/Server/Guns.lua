@@ -347,7 +347,7 @@ function special.addWhirl(owner, w, pos)
 	for k = 1, #mine - w.max + 1 do special.endWhirl(mine[k]) end
 	special.whirlId += 1
 	local now = os.clock()
-	-- (Its cuts carry the shooter's Hot Rounds and Cracked Skull, as a puddle's do; not Berserker's +2 a cut.)
+	-- (Its cuts carry the shooter's Hot Rounds, Berserker and Cracked Skull (GunMult and DmgMult), as a puddle's do.)
 	local mult = (tonumber(owner:GetAttribute("DmgMult")) or 1) * (tonumber(owner:GetAttribute("GunMult")) or 1)
 	table.insert(special.whirls, { id = special.whirlId, owner = owner, w = w, room = room, pos = Vector3.new(pos.X, Y, pos.Z), untilT = now + w.life, nextTick = now + w.tick, damage = w.damage * mult })
 	fx("whirl", special.whirlId, Vector3.new(pos.X, 0, pos.Z), w.radius, w.life, (owner :: any).UserId)
@@ -769,22 +769,86 @@ HitRemote.OnServerEvent:Connect(function(player, id)
 	local pos = bulletAt(b, workspace:GetServerTimeNow() - b.t0)
 	if ((pos - root.Position) * flat).Magnitude > 12 then return end -- a loose check: dodging is judged on the player's screen
 	b.hitBy = player -- (so it's no Hummingbird graze for them, see special.updateGraze)
+	-- The bullet is gone for everyone only if the hit counts. One that can't (down, rolling, just hit, out of the run)
+	-- leaves it flying for the rest of the team; their own screen has already dropped it, so if it was right on them
+	-- the backup hit check isn't to blame them for it till Shared.NEAR_HOLDS after they can be hit again (b.near[player]:
+	-- till when, see frame.backupBullet).
+	if not G.hurtPlayer(player, 1) then
+		local i = info[player]
+		if i and ((pos - root.Position) * flat).Magnitude < Shared.PLAYER_RADIUS + 3 then
+			b.near = b.near or {}
+			b.near[player] = math.max(os.clock(), i.invulnUntil, i.rollUntil) + Shared.NEAR_HOLDS
+		end
+		return
+	end
 	enemyBullets[id] = nil
 	toAudience(GoneRemote, id)
-	G.hurtPlayer(player, 1)
 	forgiveRecent(player)
 end)
 
+-- Whether a wall (or anything solid), or another player's character, is right beside pos: a roll into one doesn't
+-- move. (Characters bump into each other; enemies and phantoms don't block anyone.)
+local function wallBeside(player, pos)
+	for other in pairs(info) do
+		local r = other ~= player and rootOf(other)
+		if r and ((r.Position - pos) * flat).Magnitude < 3.5 then return true end
+	end
+	for k = 0, 7 do
+		local a = k * math.pi / 4
+		if workspace:Raycast(pos, Vector3.new(math.cos(a), 0, math.sin(a)) * 3, rayParams) then return true end
+	end
+	return false
+end
+
+-- A roll the server hasn't judged yet (see Shared.rollVerdict), checked every frame: one seen to move (or into a wall)
+-- is a roll, and a player whose rolls lately didn't move is safe only from then on. One that never moves is a fake.
+function special.judgeRoll(player, i, now)
+	local root, humanoid = rootOf(player)
+	if not root or not humanoid then
+		i.rollPending, i.heldHit = false, nil
+		return
+	end
+	local moved = ((root.Position - i.rollFrom) * flat).Magnitude
+	local elapsed = now - i.rollStart
+	-- (The walking speed the server set, not one a screen may claim; the walls looked for only when it's needed.)
+	local verdict = Shared.rollVerdict(moved, elapsed, humanoid.WalkSpeed, false)
+	if verdict ~= "ok" and elapsed >= Shared.ROLL_WALL_AFTER and wallBeside(player, root.Position) then
+		verdict = Shared.rollVerdict(moved, elapsed, humanoid.WalkSpeed, true)
+	end
+	if verdict == "ok" then
+		i.rollPending, i.heldHit = false, nil
+		i.rollUntil = math.max(i.rollUntil, i.rollStart + Shared.ROLL_TIME)
+		forgiveRecent(player, i.rollStart) -- (what went through them since it started was rolled through)
+	elseif verdict == "fake" then
+		i.rollPending = false
+		i.fakeRolls = Shared.decayCount(i.fakeRolls, now - (i.fakeRollAt or now), Shared.ROLL_FORGIVE) + 1
+		i.fakeRollAt = now
+		-- (A suspect's bullets that waited for the verdict, see frame.backupBullet: one hit, as they'd have taken.)
+		if i.heldHit and i.suspect then G.hurtPlayer(player, 1) end
+		i.heldHit = nil
+	end
+end
+
 RollRemote.OnServerEvent:Connect(function(player)
 	local i = info[player]
+	local root = rootOf(player)
 	local now = os.clock()
 	-- Only a real roll counts: in a run, not down, and not before the last one plus its cooldown is over (a little
 	-- early is allowed for lag). So even spamming the remote can't stay safe longer than the fastest real roller.
-	if not i or not player:GetAttribute("InRun") or player:GetAttribute("Down") or now < (i.nextRoll or 0) then return end
+	if not i or not root or not player:GetAttribute("InRun") or player:GetAttribute("Down") or now < (i.nextRoll or 0) then return end
+	if i.rollPending then special.judgeRoll(player, i, now) end -- (the last one, if a slow frame left it unjudged)
 	i.nextRoll = now + Shared.ROLL_TIME + Shared.ROLL_COOLDOWN + (player:GetAttribute("RollDelay") or 0) - 0.05
-	i.rollUntil = now + Shared.ROLL_TIME
 	i.rollHits = {}
-	forgiveRecent(player)
+	-- It's judged from here (special.judgeRoll). Safe at once, as ever, unless their rolls lately didn't move them:
+	-- then only once this one does. (Not a Banshee's or Thistle's blink: the screen jumps before it tells the server,
+	-- so the server may see it land before the message comes, and it would look like no move at all.)
+	local body = player:GetAttribute("Body") or ""
+	local blink = body ~= "" and Shared.ENEMIES[body] and Shared.ATTACKS[Shared.ENEMIES[body].attack].blink
+	i.rollStart, i.rollFrom, i.rollPending, i.heldHit = now, root.Position, not blink, nil
+	if blink or Shared.decayCount(i.fakeRolls, now - (i.fakeRollAt or now), Shared.ROLL_FORGIVE) < Shared.ROLL_DOUBT then
+		i.rollUntil = now + Shared.ROLL_TIME
+		forgiveRecent(player)
+	end
 end)
 
 BlankRemote.OnServerEvent:Connect(function(player)

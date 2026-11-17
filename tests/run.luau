@@ -710,6 +710,67 @@ test("the hit-sound limiter lets a burst through, then about rate a second", fun
 	if n < 18 or n > 23 then bad("%d of 60 tries in a second got through, not about 22", n) end
 end)
 
+test("a roll counts once the character moves, or rolls into a wall; standing still is a fake", function(bad)
+	local full = Shared.ROLL_SPEED * Shared.ROLL_TIME
+	if Shared.ROLL_PROOF > full / 3 then bad("the proof, %.1f studs, is over a third of a roll (%.1f)", Shared.ROLL_PROOF, full) end
+	if Shared.ROLL_JUDGE <= Shared.ROLL_TIME then bad("a roll is judged before it's even over") end
+	-- (The Roll remote lets one through every ROLL_TIME + ROLL_COOLDOWN - 0.05 at the fastest; the last must be judged by then.)
+	if Shared.ROLL_JUDGE > Shared.ROLL_TIME + Shared.ROLL_COOLDOWN - 0.05 then bad("the next roll can arrive before the last is judged") end
+	-- Judged every frame (1/60 s) from the roll's arrival, the server seeing the character lag seconds late; the
+	-- verdict it ends on. how(t) is how far the character has gone t seconds after the press.
+	local function judge(how, walk, lag, wall)
+		for k = 0, 60 do
+			local t = k / 60
+			local v = Shared.rollVerdict(how(math.max(0, t - lag)), t, walk, wall)
+			if v ~= "wait" then return v end
+		end
+		return "wait"
+	end
+	-- (A standing roll: nothing but the roll itself, the worst case; a roll on the move has the walk before it too.)
+	local function rolling(t) return math.min(t, Shared.ROLL_TIME) * Shared.ROLL_SPEED end
+	local fastest = 0
+	for _, def in pairs(Shared.ENEMIES) do fastest = math.max(fastest, def.walk or 0) end
+	if fastest < 22 then bad("the fastest body walks at %.1f, not the 22 these cases were worked for", fastest) end
+	fastest *= 1.15 ^ 4 -- (four Quick Feet cards: they stack without limit, so the walk the verdict reads is capped)
+	-- Walking speeds: base, at the cap, and the fastest body with four Quick Feet. A standing roll passes with the
+	-- server seeing its position 0.25 s late at all of them (as late as a laggy phone's).
+	for _, walk in ipairs({ Shared.WALK, Shared.WALK * Shared.ROLL_WALK_CAP, fastest }) do
+		if judge(rolling, walk, 0, false) ~= "ok" then bad("a roll at walking speed %.1f isn't ok", walk) end
+		if judge(rolling, walk, 0.25, false) ~= "ok" then bad("a roll at walking speed %.1f seen 0.25 s late isn't ok", walk) end
+		if judge(function() return 0 end, walk, 0, false) ~= "fake" then bad("standing still at walking speed %.1f passes for a roll", walk) end
+		-- (Barely moving, a little ahead as positions arrive in bunches, as a cheat spamming the remote might.)
+		if judge(function(t) return 8 * t + 0.5 end, walk, 0, false) ~= "fake" then bad("drifting at 8 studs a second passes for a roll") end
+		-- A roll into a wall, or into a teammate (characters bump): a stud or two, then stopped, beside it.
+		if judge(function(t) return math.min(rolling(t), 1.5) end, walk, 0.25, true) ~= "ok" then bad("a roll into a wall isn't ok") end
+	end
+	-- (The cap is what keeps the fastest body's roll passing: uncapped, it would need the server under 0.06 s late.)
+	if Shared.rollVerdict(Shared.ROLL_SPEED * 0.15, 0.4, fastest, false) ~= "ok" then bad("the walk the verdict reads isn't capped") end
+	if Shared.rollVerdict(0, 0.05, 18, true) ~= "wait" then bad("a roll by a wall is ok before it's had time to move") end
+	-- (The Banshee's blink: up to 14 studs at once.)
+	if Shared.rollVerdict(14, 0.05, 20, false) ~= "ok" then bad("a blink isn't ok") end
+	-- Fake rolls are forgotten, one every ROLL_FORGIVE seconds: one fake (a lag spike) never brings doubt; two close together do.
+	if Shared.decayCount(nil, 0, Shared.ROLL_FORGIVE) ~= 0 then bad("no fake rolls isn't 0") end
+	if Shared.decayCount(0, 0, Shared.ROLL_FORGIVE) + 1 >= Shared.ROLL_DOUBT then bad("one fake roll brings doubt") end
+	local two = Shared.decayCount(1, 3, Shared.ROLL_FORGIVE) + 1
+	if two < Shared.ROLL_DOUBT then bad("two fake rolls 3 s apart bring no doubt") end
+	if Shared.decayCount(two, 60, Shared.ROLL_FORGIVE) >= Shared.ROLL_DOUBT then bad("doubt still there a minute later") end
+	if Shared.decayCount(1, -5, 10) ~= 1 then bad("a count grew with time going backwards") end
+	-- (The server's backup hit check stays inside the real hit radius.)
+	if Shared.BACKUP_REACH >= Shared.ENEMY_BULLET_RADIUS + Shared.PLAYER_RADIUS then bad("the backup check reaches as far as a real hit") end
+	-- (Its look-ahead: a real walk as it is; a faked speed no further than a walk could go, the same way; none without
+	-- a walking speed or with a speed that isn't a number.)
+	local x, z = Shared.leadVelocity(10, 0, 18)
+	if x ~= 10 or z ~= 0 then bad("a real walk's look-ahead was changed to %.1f, %.1f", x, z) end
+	x, z = Shared.leadVelocity(300, 400, 18)
+	local most = 18 * Shared.BACKUP_SPEED_SLACK
+	if math.abs(math.sqrt(x * x + z * z) - most) > 1e-6 or math.abs(x / z - 0.75) > 1e-6 then bad("a faked 500 a second leads %.1f, %.1f", x, z) end
+	if most * Shared.BACKUP_LEAD > 2.5 then bad("the look-ahead can still reach %.1f studs", most * Shared.BACKUP_LEAD) end
+	for _, case in ipairs({ { 50, 0, nil }, { 50, 0, 0 }, { math.huge, 0, 18 }, { 0 / 0, 1, 18 }, { 0, 0, 18 } }) do
+		x, z = Shared.leadVelocity(case[1], case[2], case[3])
+		if x ~= 0 or z ~= 0 then bad("a look-ahead of %.1f, %.1f from %s, %s at walk %s", x, z, tostring(case[1]), tostring(case[2]), tostring(case[3])) end
+	end
+end)
+
 test("the health bar's notch sits where each enemy turns weak, moved by the Party twist and a graft; bosses have none", function(bad)
 	local E, graft = Shared.ENEMIES, Shared.ATTACKS.graft.graft.weakAt
 	for kind, def in pairs(E) do
@@ -1050,6 +1111,40 @@ test("guns, found guns and skins from a newer version are carried through a load
 	if #Shared.newerIds(many, Shared.knownGunId) ~= 200 then bad("more than 200 were carried") end
 end)
 
+test("a damaged save's lists load as far as they can, and saving a set with odd keys can't fail", function(bad)
+	-- Loading: a list keeps its strings in order, drops the rest; something that isn't a list is an empty one.
+	local mixed = Shared.stringIds({ "bonehead", 5, {}, true, "keeper", 2.5, "bonehead" })
+	if not deepEqual(mixed, { "bonehead", "keeper", "bonehead" }) then bad("a mixed list loaded as %s", table.concat(mixed, ",")) end
+	for _, junk in ipairs({ "bonehead", 7, true, false }) do
+		if #Shared.stringIds(junk) ~= 0 then bad("a list that isn't one (%s) got through", tostring(junk)) end
+	end
+	if #Shared.stringIds(nil) ~= 0 then bad("a missing list should load as an empty one") end
+	if #Shared.stringIds({ x = "keeper" }) ~= 0 then bad("a table that isn't a list should load as an empty one") end
+	local normal = { "repeater", "pistol", "bonehead_golden" }
+	if not deepEqual(Shared.stringIds(normal), normal) then bad("a normal list doesn't load as it was") end
+	-- Saving: a set holding numbers and strings both (which a plain sort can't order) still makes a sorted list.
+	local ok, list = pcall(Shared.idList, { keeper = true, [3] = true, bonehead = true, [2.5] = true, [true] = true }, { "a_new_one", 9 })
+	if not ok then bad("idList failed on a mixed set: %s", tostring(list)) return end
+	if not deepEqual(list, { "a_new_one", "bonehead", "keeper" }) then bad("a mixed set saved as %s", table.concat(list, ",")) end
+	if not deepEqual(Shared.idList({ repeater = true, pistol = true }, { "a_new_gun" }), { "a_new_gun", "pistol", "repeater" }) then bad("a normal set doesn't save as it did") end
+end)
+
+test("a damaged save's souls, daily day and streak load as 0 unless they're a sane number", function(bad)
+	local max = Shared.SAVED_MAX
+	for _, junk in ipairs({ "nan", "inf", "-inf", "1e400", 0 / 0, math.huge, -math.huge, -1, -0.5, {}, { 5 }, true, "lots", max.souls + 1 }) do
+		local n = Shared.savedCount(junk, max.souls)
+		if n ~= 0 then bad("souls of %s loaded as %s, not 0", tostring(junk), tostring(n)) end
+	end
+	if Shared.savedCount(nil, max.souls) ~= 0 then bad("missing souls should load as 0") end
+	if Shared.savedCount(1234, max.souls) ~= 1234 or Shared.savedCount("1234", max.souls) ~= 1234 or Shared.savedCount(0, max.souls) ~= 0 then bad("ordinary souls don't load as they were") end
+	if Shared.savedCount(max.souls, max.souls) ~= max.souls then bad("the most souls a save can hold doesn't load") end
+	local today = Shared.today()
+	if Shared.savedCount(today, max.dailyDay) ~= today then bad("today's day number (%d) doesn't fit the daily's range", today) end
+	if Shared.savedCount(today + 36500, max.dailyDay) ~= today + 36500 then bad("a day a century from now doesn't fit the daily's range") end
+	if Shared.savedCount(365 * 50, max.streak) ~= 365 * 50 then bad("a 50-year streak doesn't fit the streak's range") end
+	if Shared.savedCount(1e400, max.dailyDay) ~= 0 or Shared.savedCount(-3, max.streak) ~= 0 then bad("a broken daily day or streak got through") end
+end)
+
 test("no gun is both in the game and retired (removing a gun means adding it to RETIRED_GUNS)", function(bad)
 	for id, souls in pairs(Shared.RETIRED_GUNS) do
 		if Shared.ATTACKS[id] then bad("%s is both in ATTACKS and in RETIRED_GUNS", id) end
@@ -1190,8 +1285,16 @@ test("shotDamage counts the player's bonuses, the Heartbeat streak and a charge"
 	if not same(plain, pistol.damage) then bad("a plain pistol does %g, not %g", plain, pistol.damage) end
 	local hot = Shared.shotDamage(pistol, fake({ GunMult = 2 }))
 	if not same(hot, pistol.damage * 2) then bad("GunMult 2 makes a pistol do %g", hot) end
-	local berserk = Shared.shotDamage(pistol, fake({ PistolDmg = pistol.damage + 3 }))
-	if not same(berserk, pistol.damage + 3) then bad("Berserker's +3 makes a pistol do %g", berserk) end
+	local flat = Shared.shotDamage(pistol, fake({ PistolDmg = pistol.damage + 3 }))
+	if not same(flat, pistol.damage + 3) then bad("an old saved run's flat +3 (the old Berserker) makes a pistol do %g", flat) end
+	-- Berserker (+0.4 GunMult) is the same share for every gun, and adds up with Hot Rounds (+0.2 each).
+	for id, attack in pairs(Shared.ATTACKS) do
+		if attack.gun then
+			local base = Shared.shotDamage(attack, fake({}))
+			if not same(Shared.shotDamage(attack, fake({ GunMult = 1.4 })), base * 1.4) then bad("Berserker isn't +40%% on %s", id) end
+			if not same(Shared.shotDamage(attack, fake({ GunMult = 1.6, DmgMult = 1.5 })), base * 1.6 * 1.5) then bad("Berserker, Hot Rounds and Cracked Skull don't combine on %s", id) end
+		end
+	end
 	local streak = Shared.shotDamage(rad, fake({ RadLevel = 5 }))
 	if not same(streak, rad.damage * Shared.radDamage(5)) then bad("Heartbeat at level 5 does %g", streak) end
 	local small = Shared.shotDamage(charger, fake({}), 0.2)
@@ -1697,16 +1800,16 @@ test("spirit meter: worth, clamping, the Spirit attribute's rounding, the floor 
 	end
 end)
 
-test("shotStats: Double Barrel splits the middle shot by DOUBLE_BARREL_SPLIT, Triple Barrel is as before", function(bad)
+test("shotStats: Double Barrel splits the middle shot by DOUBLE_BARREL_SPLIT, Triple Barrel keeps it between them", function(bad)
 	local function fake(attrs)
 		return { GetAttribute = function(_, name) return attrs[name] end }
 	end
 	local d = Shared.DOUBLE_BARREL_SPLIT
 	if d ~= 3 then bad("the split is %g, not the plan's 3", d) end
 	local want = {
-		pistol = { [0] = { 0 }, [1] = { -3, 3 }, [2] = { 0, 14, -14 } },
-		buster = { [0] = { -16, -8, 0, 8, 16 }, [1] = { -16, -8, -3, 3, 8, 16 }, [2] = { -16, -8, 0, 8, 16, 14, -14 } },
-		boomerang = { [0] = { -26 }, [1] = { -29, -23 }, [2] = { -26, 14, -14 } },
+		pistol = { [0] = { 0 }, [1] = { -3, 3 }, [2] = { -3, 0, 3 }, [3] = { -3, 0, 3 } },
+		buster = { [0] = { -16, -8, 0, 8, 16 }, [1] = { -16, -8, -3, 3, 8, 16 }, [2] = { -16, -8, -3, 0, 3, 8, 16 } },
+		boomerang = { [0] = { -26 }, [1] = { -29, -23 }, [2] = { -29, -26, -23 } },
 	}
 	for id, byExtra in pairs(want) do
 		local a = Shared.ATTACKS[id]
@@ -1718,6 +1821,18 @@ test("shotStats: Double Barrel splits the middle shot by DOUBLE_BARREL_SPLIT, Tr
 	end
 	-- (No attribute at all is the same as none.)
 	if not deepEqual(Shared.shotStats(Shared.ATTACKS.pistol, fake({})), { 0 }) then bad("a player without ExtraShots doesn't fire one shot") end
+	-- On one enemy 10 studs off, even the smallest, Triple Barrel's three pistol shots all hit (as the server counts a
+	-- hit: closer than the two radii added up), so it's never worse than Double Barrel's two.
+	local smallest = math.huge
+	for _, e in pairs(Shared.ENEMIES) do smallest = math.min(smallest, e.radius) end
+	local reach = smallest + Shared.ATTACKS.pistol.radius
+	for _, extra in ipairs({ 1, 2 }) do
+		local hits = 0
+		for _, a in ipairs(Shared.shotStats(Shared.ATTACKS.pistol, fake({ ExtraShots = extra }))) do
+			if math.abs(10 * math.sin(math.rad(a))) < reach then hits += 1 end
+		end
+		if hits ~= extra + 1 then bad("with ExtraShots %d, %d shots hit an enemy 10 studs off", extra, hits) end
+	end
 end)
 
 test("the barrel cards: Triple Barrel only after Double Barrel, and no Double Barrel once you hold either", function(bad)
@@ -1741,6 +1856,34 @@ test("the barrel cards: Triple Barrel only after Double Barrel, and no Double Ba
 			if again ~= not c.once then bad("%s already held: can be dealt again is %s", c.id, tostring(again)) end
 		end
 	end
+end)
+
+test("Berserker is +40% gun damage, once a run, and says so", function(bad)
+	local b = Shared.CARD_BY_ID.berserk
+	if not b then bad("Berserker is missing") return end
+	if not (b.once and b.risky and b.rarity == "rare") then bad("Berserker isn't a once-a-run risky rare") end
+	if not string.find(b.text, "40%", 1, true) or not string.find(b.text, "0.5s", 1, true) then bad("Berserker's text doesn't say 40%% and 0.5s: %s", b.text) end
+	if Shared.cardFitsHeld(b, "berserk") or Shared.cardFitsHeld(b, "hot,berserk,berserk") then bad("Berserker can be dealt to someone who holds it (an old run's two included)") end
+	if not Shared.cardFitsHeld(b, "hot,hot") then bad("Berserker can't be dealt after Hot Rounds") end
+end)
+
+test("unscathedHeart: one no-hit heart a floor, again on the next floor and in a new run", function(bad)
+	local default = Shared.CARD_STATS.NoHitHeart
+	if default ~= 0 then bad("a run should start with NoHitHeart 0, not %s", tostring(default)) end
+	local heart, mark = Shared.unscathedHeart(default, 1)
+	if not heart or mark ~= 1 then bad("the first no-hit room of a run gives no heart") end
+	heart, mark = Shared.unscathedHeart(mark, 1)
+	if heart or mark ~= 1 then bad("a second no-hit room on floor 1 gives a heart") end
+	heart, mark = Shared.unscathedHeart(mark, 2)
+	if not heart or mark ~= 2 then bad("the first no-hit room on floor 2 gives no heart") end
+	heart = Shared.unscathedHeart(mark, 2)
+	if heart then bad("a second no-hit room on floor 2 gives a heart") end
+	-- A late joiner (no attribute yet) and a saved run continued on floor 3 (it was saved on arrival, with floor 2's mark).
+	if not Shared.unscathedHeart(nil, 3) then bad("someone without a mark gets no heart") end
+	if not Shared.unscathedHeart(2, 3) then bad("a continued run on floor 3 gets no heart") end
+	-- The mark rides along in a saved run, as every CARD_STATS value does.
+	local s = Shared.checkpointFrom(function(name) return name == "NoHitHeart" and 2 or nil end, 3, 1)
+	if s.stats.NoHitHeart ~= 2 then bad("a checkpoint doesn't keep NoHitHeart") end
 end)
 
 -- Run them --------------------------------------------------------------------------------------------------------

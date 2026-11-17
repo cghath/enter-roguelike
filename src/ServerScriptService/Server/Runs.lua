@@ -36,33 +36,26 @@ local function payDaily()
 	party.showDailyClears()
 end
 
+-- One step of a kill that touches a model or plays an effect, in a guard of its own: a broken model can't stop the
+-- rest of the kill (a boss's floor is already given by then, see killEnemy).
+local function guarded(what, f)
+	local ok, err = pcall(f)
+	if not ok then warn("Enter: killing an enemy failed at " .. what .. ": " .. tostring(err)) end
+end
+
 function G.killEnemy(e, possessed)
 	if e.dead then return end
 	e.dead = true
-	-- (A body someone took over pays its souls too: possessing is the game, not a way to lose out.)
-	dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
-	if not possessed then
-		fx("edie", e.pos, e.def.color, e.def.boss or e.def.mini, e.kind, e.shotBy and e.shotBy.UserId) -- (a shot that finished it: its shooter's kill effect)
-		if not e.def.boss and not e.def.mini and math.random() < 0.06 then dropHeart(e.pos) end
-		retire(e.model)
-	else
-		e.model:Destroy()
-	end
-	if e.def.mini then
-		-- A mini boss, killed or possessed: a heart where it fell, its bar gone, and in everyone's Bestiary. (Its room
-		-- clears as any fight room does, once it's gone: see checkRooms.)
-		dropHeart(e.pos)
-		gameState:SetAttribute("BossName", "")
-		gameState:SetAttribute("BossMini", nil)
-		for _, p in ipairs(runners()) do markSeen(p, e.kind, e.def.name) end
-	end
-	if e.def.boss and not G.runOver then
-		-- The floor is beaten (unless the team already wiped: a late shot doesn't win it back).
+	-- A boss beats the floor (unless the team already wiped: a late shot doesn't win it back). That comes first,
+	-- before anything that touches a model, so a broken model can't leave the room stuck; it all happens in one
+	-- frame, so the screens see it as before.
+	local beaten = e.def.boss and not G.runOver
+	local floor, top, others = 0, false, {}
+	if beaten then
 		for _, other in ipairs(enemies) do
 			if not other.dead then
 				other.dead = true
-				fx("edie", other.pos, other.def.color, nil, other.kind)
-				retire(other.model)
+				table.insert(others, other)
 			end
 		end
 		table.clear(enemyBullets)
@@ -74,8 +67,8 @@ function G.killEnemy(e, possessed)
 		setDoors(e.room, false)
 		-- The top floor's boss wins the run; any other floor's raises stairs to the next (the phantom crew only
 		-- ever plays the Crypt).
-		local floor = e.room.floor
-		local top = G.runMode == "phantom" or floor >= #Shared.FLOORS
+		floor = e.room.floor
+		top = G.runMode == "phantom" or floor >= #Shared.FLOORS
 		if top then G.runOver = true end
 		for _, p in ipairs(runners()) do
 			if p:GetAttribute("Down") then revive(p) end
@@ -86,6 +79,41 @@ function G.killEnemy(e, possessed)
 			fx("floorclear", Shared.FLOORS[floor].name, Shared.FLOORS[floor + 1].name)
 			tower.raiseStairs(e.room, e.pos)
 		end
+		local myRun = G.runId
+		if top then
+			task.delay(12, function()
+				if myRun == G.runId then G.endRun() end
+			end)
+		end
+	end
+	-- (A body someone took over pays its souls too: possessing is the game, not a way to lose out.)
+	guarded("its souls", function()
+		dropSouls(e.pos, (Shared.SOULS[e.kind] or 1) * (e.golden and Shared.GOLDEN_SOULS or 1))
+	end)
+	guarded("its body", function()
+		if not possessed then
+			fx("edie", e.pos, e.def.color, e.def.boss or e.def.mini, e.kind, e.shotBy and e.shotBy.UserId) -- (a shot that finished it: its shooter's kill effect)
+			if not e.def.boss and not e.def.mini and math.random() < 0.06 then dropHeart(e.pos) end
+			retire(e.model)
+		else
+			e.model:Destroy()
+		end
+	end)
+	for _, other in ipairs(others) do
+		guarded("a body the boss took with it", function()
+			fx("edie", other.pos, other.def.color, nil, other.kind)
+			retire(other.model)
+		end)
+	end
+	if e.def.mini then
+		-- A mini boss, killed or possessed: a heart where it fell, its bar gone, and in everyone's Bestiary. (Its room
+		-- clears as any fight room does, once it's gone: see checkRooms.)
+		dropHeart(e.pos)
+		gameState:SetAttribute("BossName", "")
+		gameState:SetAttribute("BossMini", nil)
+		for _, p in ipairs(runners()) do markSeen(p, e.kind, e.def.name) end
+	end
+	if beaten then
 		if top and G.runMode == "daily" and G.daily then
 			task.delay(3, function() if G.daily then payDaily() end end)
 		end
@@ -132,12 +160,6 @@ function G.killEnemy(e, possessed)
 				end
 			end
 		end)
-		local myRun = G.runId
-		if top then
-			task.delay(12, function()
-				if myRun == G.runId then G.endRun() end
-			end)
-		end
 	end
 end
 

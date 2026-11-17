@@ -27,13 +27,37 @@ local WatchRemote = remotes:WaitForChild("Watch")
 local CardRemote = remotes:WaitForChild("Card")
 local ReloadRemote = remotes:WaitForChild("Reload")
 local gameState = ReplicatedStorage:WaitForChild("GState")
-local dungeon = workspace:WaitForChild("Dungeon")
-local enemyFolder = workspace:WaitForChild("Enemies")
+-- A place object this screen needs, waited for as always. One still missing after 10 s is named in a warning (once);
+-- then an optional one is given up on (nil: the code using it copes without it) and any other is waited for as before.
+-- (A missing parent passes nil on.)
+local function placeChild(parent, name, optional)
+	if not parent then return nil end
+	local found = parent:WaitForChild(name, 10)
+	if found then return found end
+	warn("Enter screen: " .. parent:GetFullName() .. "." .. name .. " is missing from the place; " .. (optional and "carrying on without it" or "still waiting for it"))
+	if optional then return nil end
+	return parent:WaitForChild(name)
+end
+local dungeon = placeChild(workspace, "Dungeon")
+local enemyFolder = placeChild(workspace, "Enemies")
 local camera = workspace.CurrentCamera
 
 -- Test switches: workspace attributes for testing that only ever work in Studio (each is described where used).
 local function testSwitch(name)
 	return RunService:IsStudio() and workspace:GetAttribute(name) or nil
+end
+
+-- Every-frame work runs in guarded pieces (stage.guard(name, pcall(piece, ...))), so one piece that keeps failing
+-- stops only itself, never the camera, aiming or the rest of the screen. A failing piece warns with its name and the
+-- error, at most once every 5 seconds. The frame loop's own pieces are stage.camera, stage.bullets... (near the end).
+local stage = { warnedAt = {} }
+function stage.guard(name, ok, err)
+	if ok then return end
+	local now = os.clock()
+	if now - (stage.warnedAt[name] or -math.huge) >= 5 then
+		stage.warnedAt[name] = now
+		warn("Enter screen, " .. name .. " (every frame; the rest carries on): " .. tostring(err))
+	end
 end
 
 -- The player's own settings (the ⚙ panel, under Settings): music and sound-effect volume (0 to 1), effects quality
@@ -72,7 +96,7 @@ function perf.n(n, mid, low)
 	local k = perf.level >= 3 and 1 or perf.level == 2 and (mid or 0.5) or (low or 0.2)
 	return math.max(0, math.floor(n * k + 0.5))
 end
-RunService.RenderStepped:Connect(function()
+function perf.tick()
 	perf.frames += 1
 	local now = os.clock()
 	if now - perf.t < 1 then return end
@@ -94,6 +118,9 @@ RunService.RenderStepped:Connect(function()
 		perf.smooth = 0
 	end
 	perf.level = math.min(perf.level, cap)
+end
+RunService.RenderStepped:Connect(function()
+	stage.guard("effects level", pcall(perf.tick))
 end)
 
 -- No resetting your character during a run (you'd respawn up in the lobby, away from your team).
@@ -311,7 +338,7 @@ end
 -- The HUD lives in one table to keep the number of local names down.
 -- (The read card's, made with Things to read further down, but used by the effects before then.)
 -- (possessedUntil: when your "You possessed ...!" toast ends, so a room's "cleared!" waits for it: see "clear".)
-local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any, possessedUntil = 0 }
+local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any, possessedUntil = 0, loadingSince = nil :: any }
 
 -- Hearts and blanks, top left.
 hud.heartRow = make("Frame", { Position = UDim2.new(0, 20, 0, 60), Size = UDim2.new(0, 400, 0, 36), BackgroundTransparency = 1 }, gui)
@@ -559,7 +586,7 @@ local bullets = {}
 local byId = {} -- enemy bullet id -> bullet
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Include
-rayParams.FilterDescendantsInstances = { dungeon:WaitForChild("Solid") }
+rayParams.FilterDescendantsInstances = { placeChild(dungeon, "Solid") }
 
 -- Bullet looks: every gun, and every body you can possess, fires its own thing (an ember, a coffin nail, a
 -- ghost spear...). A look is an invisible anchored root that the bullet loop moves, with a few pieces welded
@@ -1882,7 +1909,7 @@ function bulletLook.ecg(b, pos)
 	end
 end
 -- (Every frame: each beat holds, then fades out over its life, and goes back to the pool.)
-RunService.RenderStepped:Connect(function()
+function bulletLook.ecgTick()
 	local live = bulletLook.ecgLive
 	for i = #live, 1, -1 do
 		local beat = live[i]
@@ -1894,6 +1921,9 @@ RunService.RenderStepped:Connect(function()
 			beat.image.ImageTransparency = t < 0.6 and t * 0.25 or 0.15 + (t - 0.6) / 0.4 * 0.85
 		end
 	end
+end
+RunService.RenderStepped:Connect(function()
+	stage.guard("heart monitor", pcall(bulletLook.ecgTick))
 end)
 
 -- Where a player's shot hits something (an enemy, a dummy, a wall): yours does what its gun does (bulletLook.HITS)
@@ -2494,6 +2524,7 @@ local lob = {
 	-- (The newer-save message, for a saved run only a newer server can continue: told once in the lobby when it's
 	-- carried, and again on the portal pad, see lob.refresh.)
 	NEWER_WORDS = "Your saved run needs the new update. It's safe: rejoin soon to continue it.", newerTold = false, newerPadAt = -math.huge,
+	loadPadAt = -math.huge, -- (the save-still-loading message on a portal pad, see lob.refresh)
 	always = { leftrun = true, unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
@@ -2674,7 +2705,9 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 		burst(a, Color3.fromRGB(150, 110, 75), 6, 0.5)
 		playSound("door", 1.6)
 	elseif kind == "master" then
-		hud.showBanner("NO HITS!", GOLD, 2.8, "Room cleared without a hit: +1 max heart")
+		-- (b: whether this room gave the floor's one no-hit heart; c: whether it deals cards. An older server sends
+		-- neither, and gave a heart every time.)
+		hud.showBanner("NO HITS!", GOLD, 2.8, b ~= false and "Room cleared without a hit: +1 max heart" or c and "Room cleared without a hit: better cards" or "Room cleared without a hit: next heart on the next floor")
 		playSound("victory", 1.4)
 	elseif kind == "masterboss" then
 		hud.showBanner("NO HITS!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
@@ -3051,7 +3084,8 @@ end)
 -- Every torch and candle flame with a light, so they can flicker.
 hud.flames = {}
 if not game:IsLoaded() then game.Loaded:Wait() end
-for _, folder in ipairs({ dungeon:WaitForChild("Decor"), workspace:WaitForChild("Lobby"):WaitForChild("Decor") }) do
+-- (pairs, not ipairs: either may be missing from the place, see placeChild.)
+for _, folder in pairs({ placeChild(dungeon, "Decor", true), placeChild(placeChild(workspace, "Lobby"), "Decor", true) }) do
 	for _, f in ipairs(folder:GetDescendants()) do
 		local light = f:IsA("BasePart") and f:FindFirstChildOfClass("PointLight")
 		if light and f:GetAttribute("Base") then
@@ -3064,8 +3098,9 @@ end
 -- that many radians either way instead, Spin times a second (the belfry's pendulums, hung from their pivot).
 -- The Hall of Souls' Clockwork Wing has some too.
 hud.spinners = {}
-local clockworkWing = workspace:WaitForChild("Lobby"):WaitForChild("BestiaryHall"):FindFirstChild("ClockworkWing")
-for _, root in ipairs({ dungeon.Decor, clockworkWing }) do
+local clockworkWing = placeChild(placeChild(workspace, "Lobby"), "BestiaryHall", true)
+clockworkWing = clockworkWing and clockworkWing:FindFirstChild("ClockworkWing")
+for _, root in pairs({ dungeon:FindFirstChild("Decor"), clockworkWing }) do -- (pairs: either may be missing)
 	for _, m in ipairs(root:GetDescendants()) do
 		if m:IsA("Model") and m:GetAttribute("Spin") then
 			table.insert(hud.spinners, { model = m, base = m:GetPivot(), spin = m:GetAttribute("Spin"), swing = m:GetAttribute("Swing"), axis = m:GetAttribute("SpinAxis") or Vector3.yAxis })
@@ -3078,8 +3113,8 @@ end
 -- the whole thing. Models built in parts also have "Limb" welds (shoulders, hips, neck, a candle's flame)
 -- that swing for a walk cycle. All of this happens on this screen only, so it costs nothing on the network.
 -- Single-piece models (the Crypt Keeper) move like toys instead: floats, tilts and squashes.
-local dyingFolder = workspace:WaitForChild("Dying")
-local bestiary = workspace:WaitForChild("Lobby"):WaitForChild("Bestiary")
+local dyingFolder = placeChild(workspace, "Dying")
+local bestiary = placeChild(placeChild(workspace, "Lobby"), "Bestiary", true) -- (nil: no Bestiary, see animateAll and refreshCollection)
 
 local function backOut(k) -- overshoots a little, for the spawn pop
 	k -= 1
@@ -3525,6 +3560,9 @@ local function refreshCollection()
 			if owned[id] then
 				label.Text = name .. "\nUNLOCKED"
 				label.TextColor3 = Color3.fromRGB(120, 255, 170)
+			elseif player:GetAttribute("SaveLoading") then
+				label.Text = "Loading your save…" -- (not yet known whether it's yours)
+				label.TextColor3 = Color3.fromRGB(170, 160, 190)
 			elseif floor and not found[id] then
 				-- A higher floor's gun: it has to be found up there first.
 				label.Text = "???\nFind it on " .. Shared.FLOORS[floor].name
@@ -5386,7 +5424,7 @@ end
 -- unlocked are dark shapes, and the picked gun on the right, spinning, with what it does, its numbers, how to
 -- get it and its bullet flying past. The Hall of Arms in the lobby shows the same on plaques (refreshHall).
 local book = { open = false, tiles = {}, bars = {}, list = Shared.gunList(), pick = "pistol", hallAt = 0 }
-book.models = ReplicatedStorage:WaitForChild("GunModels")
+book.models = placeChild(ReplicatedStorage, "GunModels", true) -- (nil: the book shows no gun pictures, see book.gunMesh)
 book.LOCKED = Color3.fromRGB(20, 16, 30) -- (a locked gun's tint: a dark shape)
 dev.button.Position = UDim2.new(0, 124, 1, -44) -- (beside the GUNS button)
 book.button = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 20, 1, -44), Size = UDim2.new(0, 96, 0, 32), BackgroundColor3 = Color3.fromRGB(70, 50, 110), Text = "GUNS [G]", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = WHITE, ZIndex = 30 }, gui)
@@ -5416,7 +5454,7 @@ function book.viewport(parent, props)
 end
 -- A gun's mesh for a viewport, at the middle with its barrel pointing right, and how far back to look from.
 function book.gunMesh(id)
-	local src = book.models:FindFirstChild(id)
+	local src = book.models and book.models:FindFirstChild(id)
 	if not src then return nil, 6 end
 	local p = src:Clone()
 	local length = src:GetAttribute("Length") or 2
@@ -5484,7 +5522,7 @@ function book.show(id)
 	book.name.Text = owned and attack.name or "???"
 	book.name.TextColor3 = owned and attack.color or Color3.fromRGB(150, 140, 170)
 	book.source.Text = player:GetAttribute("StartGun") == id and "YOUR STARTING GUN" or Shared.gunSource(id) .. (owned and "  ·  YOURS" or "")
-	book.desc.Text = owned and (attack.desc or "") or "Unlock it to learn what it does."
+	book.desc.Text = owned and (attack.desc or "") or player:GetAttribute("SaveLoading") and "Loading your save…" or "Unlock it to learn what it does."
 	local stats = Shared.gunStats(id)
 	for key, bar in pairs(book.bars) do
 		local v, k, words = stats[key], nil, nil
@@ -5527,7 +5565,7 @@ function book.refreshTiles()
 		t.name.Text = owned and Shared.ATTACKS[id].name or "???"
 		t.name.TextColor3 = owned and Shared.ATTACKS[id].color or Color3.fromRGB(150, 140, 170)
 	end
-	book.count.Text = n .. " / " .. #book.list .. " unlocked"
+	book.count.Text = player:GetAttribute("SaveLoading") and "Loading your save…" or n .. " / " .. #book.list .. " unlocked"
 end
 function book.toggle(on)
 	book.open = on
@@ -5896,6 +5934,7 @@ function wardrobe.state(entry)
 	if on then return "EQUIPPED", Color3.fromRGB(150, 100, 30), "unequip" end
 	if owned[item.id] then return "EQUIP", Color3.fromRGB(90, 70, 150), "equip" end
 	if item.earn then return item.how, Color3.fromRGB(70, 62, 86) end
+	if item.souls and player:GetAttribute("SaveLoading") then return "LOADING…", Color3.fromRGB(70, 62, 86) end -- (yours or not isn't known yet)
 	if item.souls then
 		local afford = (player:GetAttribute("Souls") or 0) >= item.souls
 		return item.souls .. " SOULS", afford and Color3.fromRGB(60, 140, 80) or Color3.fromRGB(70, 62, 86), "soulsbuy"
@@ -5942,7 +5981,7 @@ wardrobe.close.Activated:Connect(function() wardrobe.toggle(false) end)
 UserInputService.InputBegan:Connect(function(input, processed)
 	if not processed and input.KeyCode == Enum.KeyCode.C then wardrobe.toggle(not wardrobe.open) end
 end)
-for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "GunSkin", "Souls", "VIP", "Tipped" }) do
+for _, attr in ipairs({ "Owned", "Trail", "PossessFx", "GunSkin", "Souls", "VIP", "Tipped", "SaveLoading" }) do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		if wardrobe.open then wardrobe.refresh() end
 	end)
@@ -6235,12 +6274,14 @@ game:GetService("TextChatService").OnIncomingMessage = function(message)
 		return props
 	end
 end
-player:GetAttributeChangedSignal("Guns"):Connect(function()
-	if book.open then
-		book.refreshTiles()
-		book.show(book.pick)
-	end
-end)
+for _, attr in ipairs({ "Guns", "SaveLoading" }) do
+	player:GetAttributeChangedSignal(attr):Connect(function()
+		if book.open then
+			book.refreshTiles()
+			book.show(book.pick)
+		end
+	end)
+end
 
 -- The Hall of Arms: each pedestal shows its gun and plaque only once you own it (a veiled "?" until then).
 function book.refreshHall()
@@ -6272,7 +6313,7 @@ function book.refreshHall()
 				sg.Source.Text = equipped and "YOUR STARTING GUN" or Shared.gunSource(id)
 					.. (owned and Shared.canStartWith(id) and (touch.active and "  ·  Walk up, hold Equip" or ("  ·  Hold " .. pad.key("X", "F") .. " to equip")) or "")
 				sg.Source.TextColor3 = equipped and Color3.fromRGB(120, 255, 170) or Color3.fromRGB(250, 200, 110)
-				sg.Desc.Text = owned and (attack.desc or "") or "Unlock it to see it here."
+				sg.Desc.Text = owned and (attack.desc or "") or player:GetAttribute("SaveLoading") and "Loading your save…" or "Unlock it to see it here."
 			end
 		end
 	end
@@ -6813,7 +6854,7 @@ end)
 
 -- Every frame: which table is outlined (the nearest showing prompt's, while you're up and in the run), its key cap,
 -- and a held tap that's become a hold.
-RunService.RenderStepped:Connect(function()
+function flip.tick()
 	local root = getRoot()
 	local best, bestD
 	for prompt in pairs(flip.prompts) do
@@ -6856,6 +6897,9 @@ RunService.RenderStepped:Connect(function()
 		tip.flipTable(key)
 	end
 	if flip.tap and os.clock() - flip.tapAt > flip.HOLD then flip.toAim() end
+end
+RunService.RenderStepped:Connect(function()
+	stage.guard("table flipping", pcall(flip.tick))
 end)
 
 -- Every frame, the pip row (hud.spirit): yours only, in a run. A pip fills: it pops, with the soul sound pitched up. A
@@ -7231,7 +7275,7 @@ function nav.update(root)
 end
 
 -- Lobby: portal labels, the daily board, moonlight, and watching a run ------------------------------
-lob.model = workspace:WaitForChild("Lobby")
+lob.model = placeChild(workspace, "Lobby")
 lob.hintRun = hud.hint.Text
 player.CameraMinZoomDistance = 6
 player.CameraMaxZoomDistance = 30
@@ -7584,12 +7628,21 @@ function lob.refresh()
 				or "INTO THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
 			local cd = gameState:GetAttribute("Countdown" .. portal.Name) or 0
 			local waiting = gameState:GetAttribute("Waiting" .. portal.Name) or 0
-			if active then
+			if player:GetAttribute("SaveLoading") then
+				-- (The portals won't take you till your save has loaded: standing on one says so, at most every 5 s.)
+				label.Sub.Text = "Loading your save… one moment"
+				local root = getRoot()
+				if player:GetAttribute("InRun") ~= true and root and ((root.Position - portal.Pad.Position) * flat).Magnitude < Shared.PORTAL_RADIUS
+					and os.clock() - lob.loadPadAt >= 5 then
+					lob.loadPadAt = os.clock()
+					hud.showToast("Your save is still loading. Step in again in a moment.", GOLD, 4)
+				end
+			elseif active then
 				label.Sub.Text = mode == (isDaily and "daily" or "normal") and "A run is underway. Press WATCH to see it" or "Wait for the current run to finish"
 			elseif cd > 0 then
 				label.Sub.Text = "Going down in " .. cd .. "...  (" .. waiting .. (waiting == 1 and " player)" or " players)")
 			elseif isDaily then
-				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or "reward waiting")
+				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or player:GetAttribute("SaveLoading") and "loading your save…" or "reward waiting")
 			elseif continueFloor > 0 then
 				local who = gameState:GetAttribute("ContinueName") or ""
 				label.Sub.Text = (who == player.DisplayName and "Stand in the circle to continue your run: " or "Stand in the circle with " .. who .. " to continue their run: ") .. Shared.FLOORS[continueFloor].name
@@ -7607,8 +7660,8 @@ function lob.refresh()
 		local streak = player:GetAttribute("DailyStreak") or 0
 		local done = player:GetAttribute("DailyDone") == true
 		local nextStreak = done and streak or streak + 1
-		g.Reward.Text = done and "You've beaten today's daily. Come back tomorrow!" or ("Reward: " .. Shared.dailyReward(nextStreak) .. " souls" .. (nextStreak > 1 and (" (day " .. nextStreak .. " of your streak)") or ""))
-		g.Streak.Text = "YOUR STREAK: " .. streak .. (streak == 1 and " DAY" or " DAYS")
+		g.Reward.Text = player:GetAttribute("SaveLoading") and "Reward: loading your save…" or done and "You've beaten today's daily. Come back tomorrow!" or ("Reward: " .. Shared.dailyReward(nextStreak) .. " souls" .. (nextStreak > 1 and (" (day " .. nextStreak .. " of your streak)") or ""))
+		g.Streak.Text = player:GetAttribute("SaveLoading") and "Loading your save…" or "YOUR STREAK: " .. streak .. (streak == 1 and " DAY" or " DAYS")
 		local clears = gameState:GetAttribute("DailyClearsDay") == d.day and gameState:GetAttribute("DailyClears") or ""
 		g.Clears.Text = clears ~= "" and ("Beaten today: " .. clears) or "Nobody has beaten it yet today"
 		local left = 86400 - os.time() % 86400
@@ -7661,7 +7714,7 @@ end)
 -- In a run everyone holds their gun up and forward, over the walk animation's right arm; in the lobby it's
 -- carried low and ready (elbow bent, gun pointing ahead) rather than dangling from a hanging arm. (Animations
 -- set each joint before Stepped, so setting them here wins.) Inside a possessed body there's no arm to pose.
-RunService.Stepped:Connect(function()
+function stage.arms()
 	for _, p in ipairs(Players:GetPlayers()) do
 		local c = p.Character
 		if c and (p:GetAttribute("Body") or "") == "" then
@@ -7680,22 +7733,15 @@ RunService.Stepped:Connect(function()
 			end
 		end
 	end
+end
+RunService.Stepped:Connect(function()
+	stage.guard("arm poses", pcall(stage.arms))
 end)
 
-RunService.RenderStepped:Connect(function(dt)
-	animateAll(dt)
-	local root, humanoid = getRoot()
-	local down = player:GetAttribute("Down")
-	local inRun = player:GetAttribute("InRun") == true
-	local watchRoot = lob.watch.on and lob.watchTarget() or nil
-	local focus = watchRoot or root
-	-- In the lobby (and not watching) the camera is Roblox's normal over-the-shoulder one, with the mouse free; on the
-	-- Firing Range it's a run's, and you aim and shoot (playing).
-	range.update(root, inRun, watchRoot)
-	local playing = inRun or range.on
-	local lobbyCam = not playing and not watchRoot
-	dev.update(dt)
-	book.update()
+-- The frame loop, in pieces: each is guarded (stage.guard), so one that fails stops only itself. The loop at the end
+-- of this script runs them in the order they're written here, and works out what each is given.
+-- The mouse cursor and where the corner buttons (GUNS, ♪, STYLE, ⚙) sit.
+function stage.menus(inRun, playing)
 	UserInputService.MouseIconEnabled = not playing or cards.open or dev.open or book.open or wardrobe.open or prefs.panel.Visible
 	hud.cross.Visible = playing and not touch.active and not cards.open and not dev.open and not book.open and not wardrobe.open and not prefs.panel.Visible
 	touch.ui.Visible = touch.active and playing
@@ -7722,6 +7768,9 @@ RunService.RenderStepped:Connect(function(dt)
 	prefs.button.Size = small
 	wardrobe.button.Visible = not inRun
 	if inRun and wardrobe.open then wardrobe.toggle(false) end
+end
+-- Moving and aiming.
+function stage.input(root, humanoid, down, inRun)
 	-- Lobby: jump, and hold Shift to sprint (phones always sprint there). Runs keep their speed and no jumping.
 	if humanoid then
 		humanoid.UseJumpPower = true
@@ -7773,7 +7822,10 @@ RunService.RenderStepped:Connect(function(dt)
 			if t > 0 then aimPoint = ray.Origin + ray.Direction * t end
 		end
 	end
-
+end
+-- The camera. In the lobby (and not watching) it's Roblox's normal over-the-shoulder one, with the mouse free; on the
+-- Firing Range it's a run's, and you aim and shoot (playing).
+function stage.camera(dt, root, humanoid, focus, watchRoot, lobbyCam)
 	if lobbyCam then
 		if camera.CameraType ~= Enum.CameraType.Custom then
 			camera.CameraType = Enum.CameraType.Custom
@@ -7800,7 +7852,11 @@ RunService.RenderStepped:Connect(function(dt)
 		local shake = os.clock() < shakeUntil and Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * (prefs.calm and 0.4 or 1.2) * prefs.shake / 2 or Vector3.zero
 		camera.CFrame = CFrame.lookAt(camFocus + shake + Vector3.new(0, 64, 26), camFocus + shake)
 		lob.setLighting(camFocus)
-
+	end
+end
+-- Facing the aim (or spinning through a roll), and shooting.
+function stage.aim(root, humanoid, down, watchRoot, lobbyCam)
+	if root and not lobbyCam then
 		-- A dodge at full tilt into a table can fling you into the air: if you're rising with nothing under your feet, you
 		-- stop rising. (Going up the stairs there's a ramp under you, so that's left alone.)
 		if roll.start and os.clock() - roll.start < Shared.ROLL_TIME + 0.3 and root.AssemblyLinearVelocity.Y > 4 then
@@ -7852,8 +7908,11 @@ RunService.RenderStepped:Connect(function(dt)
 				if held then tryShoot(root) end
 			end
 		end
-
-		-- Room names as you walk in.
+	end
+end
+-- Room names as you walk in.
+function stage.rooms(root, lobbyCam)
+	if root and not lobbyCam then
 		local room = Shared.roomAt(root.Position, 4)
 		if room and room ~= currentRoom then
 			currentRoom = room
@@ -7865,8 +7924,9 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 	end
-
-	-- Move every bullet; stop it at walls; check hits.
+end
+-- Move every bullet; stop it at walls; check hits.
+function stage.bullets(dt, root, down)
 	local now = workspace:GetServerTimeNow()
 	local canBeHit = root and not roll.active and not down and os.clock() >= hitReadyAt
 	local myShield = canBeHit and currentAttack().shield
@@ -8007,6 +8067,9 @@ RunService.RenderStepped:Connect(function(dt)
 	if #parts > 0 then
 		workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
 	end
+end
+-- The guns' own effects, and flickering while you can't be hit.
+function stage.gunFx(dt, inRun, root)
 	gunFx.update(dt)
 	special.update()
 	gunFx.reloadBar(inRun and root or nil)
@@ -8018,8 +8081,9 @@ RunService.RenderStepped:Connect(function(dt)
 			if d:IsA("BasePart") then d.LocalTransparencyModifier = flicker end
 		end
 	end
-
-	-- HUD ---------------------------------------------------------------------------------------
+end
+-- HUD ---------------------------------------------------------------------------------------
+function stage.hud(inRun)
 	local hp, maxHp = player:GetAttribute("HP") or 0, player:GetAttribute("MaxHP") or 6
 	for i = 1, math.max(#hud.hearts, maxHp / 2) do
 		if i <= maxHp / 2 and not hud.hearts[i] then hud.hearts[i] = hud.heart(i) end
@@ -8036,7 +8100,10 @@ RunService.RenderStepped:Connect(function(dt)
 	-- (A boss beaten without a hit pays souls, not a heart: the boss bar shows while BossName is set. A mini boss's room
 	-- is a fight room, so it's a heart there.)
 	local bossFight = (gameState:GetAttribute("BossName") or "") ~= "" and not gameState:GetAttribute("BossMini")
-	hud.flawless.Text = noHits and (bossFight and "◆ No hits = bonus souls" or "◆ No hits = +1 max heart") or "◇ No-hit bonus lost"
+	-- (The heart is one a floor: after it, a no-hit room still deals luckier cards where it deals cards at all.)
+	local heartLeft = Shared.unscathedHeart(player:GetAttribute("NoHitHeart"), gameState:GetAttribute("Floor"))
+	local cardHere = currentRoom and string.find("," .. (gameState:GetAttribute("CardRooms") or "") .. ",", "," .. currentRoom.id .. ",", 1, true)
+	hud.flawless.Text = noHits and (bossFight and "◆ No hits = bonus souls" or heartLeft and "◆ No hits = +1 max heart" or cardHere and "◆ No hits = better cards" or "◆ No hits (heart again next floor)") or "◇ No-hit bonus lost"
 	hud.flawless.TextColor3 = noHits and GOLD or Color3.fromRGB(150, 145, 160)
 	hud.cardList.Visible = inRun
 	local picked = player:GetAttribute("Cards") or ""
@@ -8084,11 +8151,26 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.gun.Text = "Gun: " .. (gunAttack and gunAttack.name or "Pistol") .. (not clip and "" or ammo.reloadEnd and "   RELOADING" or ("   " .. ammo.count .. "/" .. clip))
 		.. special.hudText(gunAttack or Shared.ATTACKS.pistol)
 	hud.gun.TextColor3 = gunAttack and gunAttack.color or GOLD
-	hud.souls.Text = "Souls: " .. (player:GetAttribute("Souls") or 0) .. (player:GetAttribute("SaveOff") and "  (not saving)" or "")
+	-- (While the server is still loading your save, SaveLoading, no number: coming home from a run mustn't look like a
+	-- wiped save. A server without SaveLoading never sets it, so there it reads as it always did. Souls not here yet
+	-- counts as loading too, unless SaveOff says the save is down: then it's "Souls: 0  (not saving)". After 8 s it
+	-- says the save is safe.)
+	local loading = player:GetAttribute("SaveLoading") or (player:GetAttribute("Souls") == nil and not player:GetAttribute("SaveOff"))
+	if not loading then
+		hud.loadingSince = nil
+	elseif not hud.loadingSince then
+		hud.loadingSince = os.clock()
+	end
+	hud.souls.Text = loading and (os.clock() - hud.loadingSince >= 8 and "Still loading your save (it's safe)" or "Loading your save…")
+		or "Souls: " .. (player:GetAttribute("Souls") or 0) .. (player:GetAttribute("SaveOff") and "  (not saving)" or "")
 	hud.souls.Position = UDim2.new(0, 22, 0, inRun and 196 or 150)
-	belt.update(inRun, root)
-
-	-- Phone buttons: POSSESS lights up when a weakened enemy is in reach (and becomes LEAVE inside a body).
+end
+-- Phone buttons: POSSESS lights up when a weakened enemy is in reach (and becomes LEAVE inside a body).
+-- (clip, blanks and glowing as the HUD worked them out; clipOf is what ammo.check returns, without its side effects.)
+function stage.buttons(inRun, root)
+	local clip = Shared.clipOf(ammo.gunAttack(), player)
+	local blanks = player:GetAttribute("Blanks") or 0
+	local glowing = (math.sin(os.clock() * 8) + 1) / 2
 	touch.possess.Visible = inRun
 	touch.blank.Visible = inRun
 	touch.reload.Visible = inRun and clip ~= nil and (player:GetAttribute("Body") or "") == "" and not ammo.gunAttack().graze -- (a Hummingbird never reloads)
@@ -8137,11 +8219,9 @@ RunService.RenderStepped:Connect(function(dt)
 		touch.reload.Text = beat and "BEAT" or attack.recall and "RECALL" or "RELOAD"
 		touch.reload.BackgroundTransparency = (beat or (clip and ammo.count < clip and not ammo.reloadEnd)) and 0.2 or 0.7
 	end
-	tip.update(inRun and root or nil)
-	tip.lobby(not inRun and root or nil)
-	nav.update(inRun and root or nil)
-
-	-- Torches and candles flicker.
+end
+-- Torches and candles flicker.
+function stage.flames()
 	local t = os.clock()
 	local seen = camera.CFrame.Position
 	for i, f in ipairs(hud.flames) do
@@ -8157,7 +8237,9 @@ RunService.RenderStepped:Connect(function(dt)
 			sp.model:PivotTo(CFrame.new(sp.base.Position) * CFrame.fromAxisAngle(sp.axis, a) * sp.base.Rotation)
 		end
 	end
-
+end
+-- The bar of the body you're in, and the boss's.
+function stage.bars()
 	local body = player:GetAttribute("Body") or ""
 	hud.body.Visible = body ~= ""
 	if body ~= "" then
@@ -8175,8 +8257,10 @@ RunService.RenderStepped:Connect(function(dt)
 	local notchAt = gameState:GetAttribute("BossWeakAt")
 	hud.bossNotch.Visible = bossName ~= "" and gameState:GetAttribute("BossMini") == true and type(notchAt) == "number"
 	if hud.bossNotch.Visible then hud.bossNotch.Position = UDim2.new(notchAt, 0, 0.5, 0) end
-
-	-- Hearts bob gently; the Armory's gun spins, and so do guns dropped from a full belt.
+end
+-- Hearts bob gently; the Armory's gun spins, and so do guns dropped from a full belt.
+function stage.spin()
+	local t = os.clock()
 	local loot = workspace:FindFirstChild("Loot")
 	local pedestal = loot and loot:FindFirstChild("GunPedestal")
 	local spinning = { pedestal and pedestal:FindFirstChild("GunPickup") }
@@ -8205,4 +8289,40 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 	end
+end
+
+-- The frame loop: every piece above, guarded, in the order they've always run. (Each is a function made once, called
+-- through pcall with what it needs: nothing new is made each frame.)
+RunService.RenderStepped:Connect(function(dt)
+	local guard = stage.guard
+	guard("animation", pcall(animateAll, dt))
+	local root, humanoid = getRoot()
+	local down = player:GetAttribute("Down")
+	local inRun = player:GetAttribute("InRun") == true
+	local watchOk, watchRoot = true, nil
+	if lob.watch.on then watchOk, watchRoot = pcall(lob.watchTarget) end
+	guard("watching", watchOk, watchRoot)
+	if not watchOk then watchRoot = nil end
+	local focus = watchRoot or root
+	guard("Firing Range", pcall(range.update, root, inRun, watchRoot))
+	local playing = inRun or range.on
+	local lobbyCam = not playing and not watchRoot
+	guard("dev tools", pcall(dev.update, dt))
+	guard("guns book", pcall(book.update))
+	guard("menu buttons", pcall(stage.menus, inRun, playing))
+	guard("moving and aiming", pcall(stage.input, root, humanoid, down, inRun))
+	guard("camera", pcall(stage.camera, dt, root, humanoid, focus, watchRoot, lobbyCam))
+	guard("shooting", pcall(stage.aim, root, humanoid, down, watchRoot, lobbyCam))
+	guard("room names", pcall(stage.rooms, root, lobbyCam))
+	guard("bullets", pcall(stage.bullets, dt, root, down))
+	guard("gun effects", pcall(stage.gunFx, dt, inRun, root))
+	guard("HUD", pcall(stage.hud, inRun))
+	guard("gun belt", pcall(belt.update, inRun, root))
+	guard("possess tags and phone buttons", pcall(stage.buttons, inRun, root))
+	guard("tips", pcall(tip.update, inRun and root or nil))
+	guard("lobby tips", pcall(tip.lobby, not inRun and root or nil))
+	guard("minimap", pcall(nav.update, inRun and root or nil))
+	guard("torches", pcall(stage.flames))
+	guard("body and boss bars", pcall(stage.bars))
+	guard("spinning pickups", pcall(stage.spin))
 end)

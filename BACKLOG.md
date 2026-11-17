@@ -79,6 +79,22 @@ Not done until the user has: imported the models, played it, and published.
 
 ---
 
+## The full audit, 2026-11-17 (asked by the user)
+
+All seven of the team audited the project from their own seats. The whole thing, with each seat's findings, is in
+`docs/AUDIT-2026-11-17.md`. Nothing was changed. What it asks for, in order:
+
+| Step | What | Who | Status |
+|---|---|---|---|
+| Today | Back up the place (a dated `.rbxl` outside the repo, and re-run `tools/backup.lua`: the copy in `backup/place` is from 2026-10-26, before floors 4 and 5). Confirm the 2026-11-12 batch is published with servers restarted (item 39). Write down which tool and plan made the AI-generated enemies and guns, and its terms | You, with the Manager | Waiting on you |
+| Batch 1 | Small and safe: error guards in both frame loops and around building a save (audit B); the cheap cheat fixes (D); the three balance fixes: Triple Barrel weaker than Double on one target, Berserker stacking without limit, the no-hit heart uncapped (F); "Loading your save…" on the way home | Mason, Quinn; F needs your yes | Not started |
+| Batch 2 | The phone: camera 25% closer on phones with a Near / Normal / Far setting, a dark disc under every enemy, a thicker health bar, screen-edge arrows, floor 5 recolours (A, item 42); the phone screen fixes (H, item 41) | Mason, Clay, Nico; one import | Not started |
+| Batch 3 | Phone load, from real numbers: lighter bullets, trees, flagstones and gun textures; less per-frame work (I, items 7 and 36). Decide whether to load one floor at a time | You (numbers), Clay, Mason | Waiting on a phone test |
+| Before public | Saving that tells the truth (C); run settings a player can't forge (E); saved runs that resume, not replay (G); the server decides hits; a release routine with a staging place (J, item 3); the store page and the records (K, item 18) | Team | Not started |
+| Your call | Friends first, or solo first? It decides whether the ghost revive, Continue catch-up, friend-first WATCH and a kinder daily move up | You | Open question from Dana |
+
+---
+
 ## What the team would do next (asked by the user, 2026-11-11)
 
 Five of the team answered from their own seats. All five said the same thing first: **play what was merged before
@@ -105,7 +121,7 @@ Not now, by agreement: floor 6, more guns, more cosmetics, more tutorial tips, t
 
 | # | What | Why it matters | Who | Status |
 |---|---|---|---|---|
-| 1 | Publish the 2026-11-09 fixes to the live game | The Continue, Watch and Leave run fixes aren't live until published | You | Waiting on you (skip if already done) |
+| 1 | Publish the 2026-11-09 fixes to the live game | The Continue, Watch and Leave run fixes aren't live until published | You | Done: later publishes included these (the user has published and playtested since) |
 | 2 | Two-player test of saved runs and Watch | Fixes for losing a save were only tested alone in Studio | You + a friend, from `PLAYTEST.md` | Not started |
 | 3 | Start using a staging copy of the game | Changes go straight to the live game today, so a bad publish reaches every player | You (one-time setup, steps in `README.md`), then Reed reminds | Not started |
 | 4 | Retry the table dodge that threw a player over the wall | A guard was added but the launch was never reproduced, so it may still happen | You, from `PLAYTEST.md`; Piper if it can be reproduced in Studio | Not confirmed |
@@ -138,7 +154,7 @@ Not now, by agreement: floor 6, more guns, more cosmetics, more tutorial tips, t
 | 36 | Floor 5's floor stones are still plain | The Blender flagstone is 664 triangles and there are 744 of them (about 490,000 triangles). One switch in `Garden.lua` (`FLAGSTONES`) turns them on. Wait for a phone frame rate from the new readout, or have Clay make a cheaper stone | You (frame rate), then Clay or the Manager | Waiting on a number |
 | 37 | Import the smoother hedges and root tangle | Clay rebuilt five pieces at the same sizes: `C:\Users\My Little Pony\Documents\Roblox\Enter\art\export\garden_kit_smooth.glb`. Import at scale 1, then the Manager files them and rebuilds the map | You import, then the Manager | Waiting on you |
 | 38 | The bramble wall secret on floor 5 may stand out now | `Secrets.lua` still builds it as a plain block, between hedges that are now Blender pieces 0.3 thicker and taller (Quinn, Mason) | You look, then Mason | Not checked |
-| 20 | "You possessed the Hedgewarden!" never shows | The room-cleared messages took its place, on every floor when the last enemy was possessed | Mason | Fixed on branch `safe-batch`, not seen running |
+| 20 | "You possessed the Hedgewarden!" never shows | The room-cleared messages took its place, on every floor when the last enemy was possessed | Mason | Fixed and merged 2026-11-12, not seen running |
 | 21 | Hall of Souls statues for the five floor 5 creatures | Plan step 9, not built; the game notes it once in the output | Clay, then Mason | Not started |
 | 22 | Floor 5 music and gun sounds | The floor and its boss reuse old tracks; the four guns reuse old sounds at new pitches | You (pick tracks), then Mason | Not started |
 | 23 | Small floor 5 leftovers | Grave Lance's model reaches into the Hall of Arms wall; Forge name labels pile up from above; the plan's numbers are out of date. (The journal's last-page line is fixed on branch `safe-batch`.) | Mason, Dana | Open |
@@ -152,14 +168,14 @@ Not now, by agreement: floor 6, more guns, more cosmetics, more tutorial tips, t
 |---|---|---|---|---|
 | 24 | Find what asset 73359105122587 is | A warning, "No asset content representation found", three times in one playtest. The same warning showed for many freshly imported floor 5 textures on 2026-11-10 while they still drew correctly, so this is probably a new upload Roblox was still preparing | Piper, only if it keeps appearing | Probably harmless |
 | 11 | Find what asset 203785492 is | A "wrong type" warning prints three times on every start; harmless so far, but unidentified | Piper | Not started |
-| 39 | Publish this batch before any release that adds a floor, gun or skin | The "older server keeps newer saves, guns and skins" protection only works once it is on every server. Until then an out-of-date server still wipes a newer saved run and newer purchases (Quinn, 2026-11-12) | You (publish), Reed reminds | Waiting on the merge |
+| 39 | Publish this batch before any release that adds a floor, gun or skin | The "older server keeps newer saves, guns and skins" protection only works once it is on every server. Until then an out-of-date server still wipes a newer saved run and newer purchases (Quinn, 2026-11-12) | You (publish), Reed reminds | Merged and pushed 2026-11-12. Not confirmed published with servers restarted: you confirm |
 | 40 | Small things an older server still loses | What you're wearing (trail, possess style, skin) is taken off if the server doesn't know it, though you still own it; a newer setting goes back to its default; a newer tip can show again. Also a save's `seen` list isn't type-checked and a bad entry could stop a profile saving (Mason, 2026-11-12) | Mason, when next in `Saves.lua` | Low |
 | 12 | The last player to leave a run server is sent home twice | Found in the 2026-11-09 audit; no effect a player can see | Mason, when next in that code | Low |
-| 13 | Commit the team files | `TEAM.md`, `BACKLOG.md`, `PLAYTEST.md` and `.claude/agents/` aren't in git yet | Reed, on your yes | Waiting on you |
+| 13 | Commit the team files | `TEAM.md`, `BACKLOG.md`, `PLAYTEST.md` and `.claude/agents/` aren't in git yet | Reed, on your yes | Done: all are tracked (Reed, 2026-11-17) |
 | 15 | Decide on the gun review | `docs/GUN-REVIEW-2026-11-10.md`: Dana recommends improving five guns (Coffin Nailer, Bone Buster, Grave Lance, Rose Window, Second Hand) and cutting none; 18 of 23 are fine. Nothing has been changed | You decide, then Mason | Waiting on you |
 | 16 | Crow Caller: a shot that misses gives more damage than one that hits | Found by Dana while reviewing guns; not checked by anyone else yet | Quinn to confirm, then Mason | Not confirmed |
 | 17 | Hot Rounds and Berserker cards don't boost crow or holy-water puddle damage | Found by Dana; only Cracked Skull does. May be deliberate | Dana to say if it's a bug | Not confirmed |
-| 18 | README is out of date | Says three floors; leaves out floor 4 and Storm Coil | Reed | Not started |
+| 18 | README is out of date | Says three floors; leaves out floors 4 and 5 and Storm Coil; says the backup in `backup/place` is current (it's from October); no tool versions or new-PC setup. Full list in `docs/AUDIT-2026-11-17.md`, Reed's section | Reed | Not started |
 | 14 | Look at where players quit, once there are players | The game already records a run funnel; nobody reads it | Nobody yet (a data role, added when there's data) | Later |
 
 ---

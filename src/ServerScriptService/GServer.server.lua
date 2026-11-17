@@ -68,9 +68,10 @@ local outgoingShots = {} -- players' (and phantoms') new shots to send this fram
 local unreported = {} -- bullets that went through a player without a hit report yet (see the backup hit check)
 -- A hit or roll on the player's screen reaches the server a moment late; bullets that went through them in that
 -- moment were really dodged or ignored on their screen, so they don't count as unreported. (since: a roll's start,
--- for one the server judged a moment after it arrived: see special.judgeRoll.)
+-- for one the server judged a moment after it arrived: see special.judgeRoll. Only a little before it, so the gap
+-- between rolls chained beside a wall isn't forgiven too.)
 local function forgiveRecent(player, since)
-	local from = (since or os.clock()) - 0.6
+	local from = since and since - 0.2 or os.clock() - 0.6
 	for k = #unreported, 1, -1 do
 		if unreported[k].player == player and unreported[k].at > from then table.remove(unreported, k) end
 	end
@@ -1120,8 +1121,9 @@ local updatePhantomStarter, updatePhantoms = G.updatePhantomStarter, G.updatePha
 -- The frame runs in stages (frame.*, made once), each in a guard of its own, as the lobby's refresh does on screens:
 -- one that throws doesn't stop the rest, so the room checks still run and a room can still clear. A failure is
 -- warned of with its stage, at most once every frame.WARN_EVERY seconds a stage, so one that recurs can't flood the
--- log. An enemy that throws frame.STRIKES frames in a row is taken out of the fight; a bullet that throws is dropped.
-local frame = { WARN_EVERY = 5, STRIKES = 3, warnedAt = {}, tickTime = 0 }
+-- log. An enemy that throws frame.STRIKES frames in a row is taken out of the fight (a floor's boss, every frame for
+-- frame.BOSS_STRIKE seconds); a bullet that throws is dropped.
+local frame = { WARN_EVERY = 5, STRIKES = 3, BOSS_STRIKE = 2, warnedAt = {}, tickTime = 0 }
 function frame.failed(stage, err)
 	local now = os.clock()
 	if now - (frame.warnedAt[stage] or -math.huge) >= frame.WARN_EVERY then
@@ -1163,8 +1165,17 @@ function frame.souls(dt, now)
 end
 
 -- An enemy that keeps failing is taken out of the fight as if it had left (no souls, nothing to possess), with one
--- warning naming its kind, so its room can still clear.
+-- warning naming its kind, so its room can still clear. A floor's boss can't just leave (its room clears only when
+-- it's killed): it's killed, so a bug never costs the team the run, but with nobody's no-hit bonus paid for it.
+-- (A mini boss's room clears by itself once it's gone.)
 function frame.dropEnemy(e, err)
+	if e.def and e.def.boss then
+		warn("Enter: the boss " .. tostring(e.kind) .. " kept failing and was killed so the team gets the floor: " .. tostring(err))
+		for _, p in ipairs(runners()) do p:SetAttribute("Flawless", nil) end
+		local ok, killErr = pcall(G.killEnemy, e, false)
+		if ok then return end
+		warn("Enter: killing the failing boss failed too: " .. tostring(killErr))
+	end
 	e.dead = true
 	warn("Enter: a " .. tostring(e.kind) .. " kept failing and was taken out of the fight: " .. tostring(err))
 	if e.def and (e.def.boss or e.def.mini) then
@@ -1173,16 +1184,20 @@ function frame.dropEnemy(e, err)
 	end
 	if typeof(e.model) == "Instance" then e.model:Destroy() end
 end
--- Each enemy in a guard of its own (e.fails: the frames in a row it has failed).
+-- Each enemy in a guard of its own (e.fails: the frames in a row it has failed, since e.failSince). A floor's boss is
+-- judged on time instead, frame.BOSS_STRIKE seconds of failing every frame: killing it hands out the floor.
 function frame.enemies(dt, now)
 	for _, e in ipairs(enemies) do
 		if not e.dead then
 			local ok, err = pcall(updateEnemy, e, dt, now)
 			if ok then
-				if e.fails then e.fails = nil end
+				if e.fails then e.fails, e.failSince = nil, nil end
 			else
 				e.fails = (e.fails or 0) + 1
-				if e.fails >= frame.STRIKES then frame.dropEnemy(e, err) else frame.failed("enemy " .. tostring(e.kind), err) end
+				e.failSince = e.failSince or now
+				local out = e.fails >= frame.STRIKES
+				if e.def and e.def.boss then out = now - e.failSince >= frame.BOSS_STRIKE end
+				if out then frame.dropEnemy(e, err) else frame.failed("enemy " .. tostring(e.kind), err) end
 			end
 		end
 	end
@@ -1314,7 +1329,7 @@ function frame.players(now)
 		if i.rollPending then
 			local ok, err = pcall(special.judgeRoll, player, i, now)
 			if not ok then
-				i.rollPending = false
+				i.rollPending, i.heldHit = false, nil
 				frame.failed("rolls", err)
 			end
 		end
@@ -1343,8 +1358,12 @@ end
 -- server hasn't yet seen move, see special.judgeRoll.) "Right through the middle": within Shared.BACKUP_REACH both
 -- of where the server sees them and of `ahead`, where their screen may already have them.
 -- One enemy bullet b (id) against player p: true if it went through them (then no more for them this frame).
+-- (b.near[p]: till when it's passed over for them. The Hit remote's, for a hit that couldn't count, ends
+-- Shared.NEAR_HOLDS after they could be hit again; this check's own, once it's counted, never. Neither holds for a
+-- suspect, so a hit spammed while they can't be hurt can't make bullets harmless to them.)
 function frame.backupBullet(p, i, root, ahead, reach, shielded, id, b, now, serverNow, dt)
-	if (b.near and b.near[p]) or special.pathGap(b, serverNow - b.t0, dt, root.Position) >= reach
+	local mark = not i.suspect and b.near and b.near[p]
+	if (mark and now < mark) or special.pathGap(b, serverNow - b.t0, dt, root.Position) >= reach
 		or (ahead and special.pathGap(b, serverNow - b.t0, dt, ahead) >= reach)
 		or (shielded and Vector3.new(b.vx, 0, b.vz).Unit:Dot(root.CFrame.LookVector) < -0.35) then
 		return false
@@ -1352,6 +1371,11 @@ function frame.backupBullet(p, i, root, ahead, reach, shielded, id, b, now, serv
 	if bulletBlocked(b, serverNow - b.t0) then
 		-- It really stopped at a wall on everyone's screen: drop it here too.
 		enemyBullets[id] = nil
+	elseif i.suspect and i.rollPending then
+		-- A roll of theirs still to be judged: the bullet waits for the verdict (special.judgeRoll), not hurting them
+		-- and not gone. If the roll was a fake, it hurts them then.
+		i.heldHit = true
+		return false
 	elseif i.suspect then
 		-- (Gone for everyone only if it really hurt them, as a reported hit is: see the Hit remote.)
 		if G.hurtPlayer(p, 1) then
@@ -1360,7 +1384,7 @@ function frame.backupBullet(p, i, root, ahead, reach, shielded, id, b, now, serv
 		end
 	else
 		b.near = b.near or {}
-		b.near[p] = true
+		b.near[p] = math.huge
 		table.insert(unreported, { id = id, b = b, player = p, at = now })
 	end
 	return true
@@ -1368,14 +1392,18 @@ end
 function frame.backupCheck(dt, now, serverNow)
 	if not (G.runActive and G.runMode ~= "phantom" and next(enemyBullets)) then return end
 	for _, p in ipairs(alivePlayers()) do
-		local i, root = info[p], rootOf(p)
-		-- (Not in dev god mode: hits there never start the server's invulnerability, so it would misfire.)
-		if i and root and now >= i.invulnUntil and (now >= i.rollUntil or i.rollPending) and not p:GetAttribute("DevGod") then
+		local i = info[p]
+		local root, humanoid = rootOf(p)
+		-- (Not in dev god mode: hits there never start the server's invulnerability, so it would misfire. A roll the
+		-- server granted is skipped for its whole length; a doubted player's isn't granted till it's seen to move.)
+		if i and root and now >= i.invulnUntil and now >= i.rollUntil and not p:GetAttribute("DevGod") then
 			local body = p:GetAttribute("Body") or ""
 			local shielded = body ~= "" and Shared.ATTACKS[Shared.ENEMIES[body].attack].shield
 			-- (Once they're a suspect, the real hit radius, where the server sees them.)
 			local reach = i.suspect and Shared.ENEMY_BULLET_RADIUS + Shared.PLAYER_RADIUS or Shared.BACKUP_REACH
-			local ahead = not i.suspect and root.Position + root.AssemblyLinearVelocity * flat * Shared.BACKUP_LEAD or nil
+			-- (The speed their own screen sends, no faster than the walk the server set: see Shared.leadVelocity.)
+			local vx, vz = Shared.leadVelocity(root.AssemblyLinearVelocity.X, root.AssemblyLinearVelocity.Z, humanoid and humanoid.WalkSpeed)
+			local ahead = not i.suspect and root.Position + Vector3.new(vx, 0, vz) * Shared.BACKUP_LEAD or nil
 			for id, b in pairs(enemyBullets) do
 				local ok, hit = pcall(frame.backupBullet, p, i, root, ahead, reach, shielded, id, b, now, serverNow, dt)
 				if not ok then

@@ -506,15 +506,19 @@ end
 -- Rolls, as the server judges them (each screen rolls by itself and tells the server, so a cheat could tell it of
 -- rolls never made). A real roll goes ROLL_SPEED * ROLL_TIME (about 15 studs) in ROLL_TIME. The server sees it as a
 -- roll ("ok") once the character, elapsed seconds after the roll arrived, has gone ROLL_PROOF studs further from where
--- it stood then than ROLL_WALK_SHARE of its walking speed (walk) would take it: walking alone never gets there by
--- ROLL_JUDGE, up to 37 studs a second. Or, after ROLL_WALL_AFTER, if a wall is right beside it (rolled into one).
--- Nothing by ROLL_JUDGE: "fake". Until then "wait". (At walking speed a real roll passes even with the server seeing
--- its position about 0.18 s later than the roll's message; in the fastest body with two Swift cards, 0.12 s.)
+-- it stood then than ROLL_WALK_SHARE of its walking speed (walk, counted as no more than ROLL_WALK_CAP times the
+-- base WALK, as Quick Feet stack without limit) would take it. Or, after ROLL_WALL_AFTER, if a wall or another
+-- player is right beside it (rolled into one). Nothing by ROLL_JUDGE: "fake". Until then "wait". (A standing roll
+-- passes even with the server seeing its position about 0.28 s later than the roll's message at walking speed, and
+-- 0.26 s at the cap or above. The price: walking faster than about 10.7 studs a second passes too, so only a fake
+-- roll made standing still, or nearly, is caught.)
 Shared.ROLL_PROOF = 3
-Shared.ROLL_WALK_SHARE = 0.8
+Shared.ROLL_WALK_SHARE = 0.3
+Shared.ROLL_WALK_CAP = 1.35
 Shared.ROLL_WALL_AFTER = 0.1
 Shared.ROLL_JUDGE = 0.4
 function Shared.rollVerdict(moved, elapsed, walk, wallNear)
+	walk = math.min(walk, Shared.WALK * Shared.ROLL_WALK_CAP)
 	if moved >= Shared.ROLL_PROOF + Shared.ROLL_WALK_SHARE * walk * elapsed then return "ok" end
 	if wallNear and elapsed >= Shared.ROLL_WALL_AFTER then return "ok" end
 	return elapsed >= Shared.ROLL_JUDGE and "fake" or "wait"
@@ -532,6 +536,21 @@ end
 -- radius, so a bullet dodged on screen by a hair is never counted against a player moving at that lag or less.
 Shared.BACKUP_REACH = 1.2
 Shared.BACKUP_LEAD = 0.08
+-- The speed that look-ahead uses (vx, vz: the character's, as their own screen sends it): its direction, but no
+-- faster than BACKUP_SPEED_SLACK times the walking speed the server set (walk), so a faked speed can't move the
+-- point further than a real walk could. None without a walking speed.
+Shared.BACKUP_SPEED_SLACK = 1.1
+function Shared.leadVelocity(vx, vz, walk)
+	local speed = math.sqrt(vx * vx + vz * vz)
+	local most = (walk or 0) * Shared.BACKUP_SPEED_SLACK
+	if not (most > 0 and speed > 0 and speed < math.huge) then return 0, 0 end -- (and nothing for a speed that's not a number)
+	if speed <= most then return vx, vz end
+	return vx / speed * most, vz / speed * most
+end
+-- A hit reported while it can't count (rolling, just hit) leaves that bullet out of the backup check for them till
+-- NEAR_HOLDS seconds after they can be hit again (their screen dropped it): not for good, or spamming hits while
+-- safe would make every bullet near them harmless.
+Shared.NEAR_HOLDS = 0.5
 
 -- The Heartwood's fight (docs/FLOOR5-PLAN.md, part 4), its numbers in one place. Times are seconds, speeds studs a
 -- second, angles degrees. It cycles rootbreak, petalfall and seedfall, with bloom added below rage (a share of its

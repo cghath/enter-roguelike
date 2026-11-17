@@ -726,20 +726,25 @@ test("a roll counts once the character moves, or rolls into a wall; standing sti
 		end
 		return "wait"
 	end
+	-- (A standing roll: nothing but the roll itself, the worst case; a roll on the move has the walk before it too.)
 	local function rolling(t) return math.min(t, Shared.ROLL_TIME) * Shared.ROLL_SPEED end
 	local fastest = 0
 	for _, def in pairs(Shared.ENEMIES) do fastest = math.max(fastest, def.walk or 0) end
-	fastest *= 1.15 * 1.15 -- (two Swift cards)
-	for _, case in ipairs({ { Shared.WALK, 0.18 }, { Shared.WALK * 1.15, 0.15 }, { fastest, 0.12 } }) do
-		local walk, lag = case[1], case[2]
+	if fastest < 22 then bad("the fastest body walks at %.1f, not the 22 these cases were worked for", fastest) end
+	fastest *= 1.15 ^ 4 -- (four Quick Feet cards: they stack without limit, so the walk the verdict reads is capped)
+	-- Walking speeds: base, at the cap, and the fastest body with four Quick Feet. A standing roll passes with the
+	-- server seeing its position 0.25 s late at all of them (as late as a laggy phone's).
+	for _, walk in ipairs({ Shared.WALK, Shared.WALK * Shared.ROLL_WALK_CAP, fastest }) do
 		if judge(rolling, walk, 0, false) ~= "ok" then bad("a roll at walking speed %.1f isn't ok", walk) end
-		if judge(rolling, walk, lag, false) ~= "ok" then bad("a roll at walking speed %.1f seen %.2f s late isn't ok", walk, lag) end
-		-- (Walking the whole time, as a cheat spamming the remote would, a little ahead as positions arrive in bunches.)
-		if judge(function(t) return walk * t + 0.5 end, walk, 0, false) ~= "fake" then bad("walking at %.1f passes for a roll", walk) end
+		if judge(rolling, walk, 0.25, false) ~= "ok" then bad("a roll at walking speed %.1f seen 0.25 s late isn't ok", walk) end
 		if judge(function() return 0 end, walk, 0, false) ~= "fake" then bad("standing still at walking speed %.1f passes for a roll", walk) end
-		-- A roll into a wall: a stud or two, then stopped, the wall beside it.
-		if judge(function(t) return math.min(rolling(t), 1.5) end, walk, lag, true) ~= "ok" then bad("a roll into a wall isn't ok") end
+		-- (Barely moving, a little ahead as positions arrive in bunches, as a cheat spamming the remote might.)
+		if judge(function(t) return 8 * t + 0.5 end, walk, 0, false) ~= "fake" then bad("drifting at 8 studs a second passes for a roll") end
+		-- A roll into a wall, or into a teammate (characters bump): a stud or two, then stopped, beside it.
+		if judge(function(t) return math.min(rolling(t), 1.5) end, walk, 0.25, true) ~= "ok" then bad("a roll into a wall isn't ok") end
 	end
+	-- (The cap is what keeps the fastest body's roll passing: uncapped, it would need the server under 0.06 s late.)
+	if Shared.rollVerdict(Shared.ROLL_SPEED * 0.15, 0.4, fastest, false) ~= "ok" then bad("the walk the verdict reads isn't capped") end
 	if Shared.rollVerdict(0, 0.05, 18, true) ~= "wait" then bad("a roll by a wall is ok before it's had time to move") end
 	-- (The Banshee's blink: up to 14 studs at once.)
 	if Shared.rollVerdict(14, 0.05, 20, false) ~= "ok" then bad("a blink isn't ok") end
@@ -752,6 +757,18 @@ test("a roll counts once the character moves, or rolls into a wall; standing sti
 	if Shared.decayCount(1, -5, 10) ~= 1 then bad("a count grew with time going backwards") end
 	-- (The server's backup hit check stays inside the real hit radius.)
 	if Shared.BACKUP_REACH >= Shared.ENEMY_BULLET_RADIUS + Shared.PLAYER_RADIUS then bad("the backup check reaches as far as a real hit") end
+	-- (Its look-ahead: a real walk as it is; a faked speed no further than a walk could go, the same way; none without
+	-- a walking speed or with a speed that isn't a number.)
+	local x, z = Shared.leadVelocity(10, 0, 18)
+	if x ~= 10 or z ~= 0 then bad("a real walk's look-ahead was changed to %.1f, %.1f", x, z) end
+	x, z = Shared.leadVelocity(300, 400, 18)
+	local most = 18 * Shared.BACKUP_SPEED_SLACK
+	if math.abs(math.sqrt(x * x + z * z) - most) > 1e-6 or math.abs(x / z - 0.75) > 1e-6 then bad("a faked 500 a second leads %.1f, %.1f", x, z) end
+	if most * Shared.BACKUP_LEAD > 2.5 then bad("the look-ahead can still reach %.1f studs", most * Shared.BACKUP_LEAD) end
+	for _, case in ipairs({ { 50, 0, nil }, { 50, 0, 0 }, { math.huge, 0, 18 }, { 0 / 0, 1, 18 }, { 0, 0, 18 } }) do
+		x, z = Shared.leadVelocity(case[1], case[2], case[3])
+		if x ~= 0 or z ~= 0 then bad("a look-ahead of %.1f, %.1f from %s, %s at walk %s", x, z, tostring(case[1]), tostring(case[2]), tostring(case[3])) end
+	end
 end)
 
 test("the health bar's notch sits where each enemy turns weak, moved by the Party twist and a graft; bosses have none", function(bad)

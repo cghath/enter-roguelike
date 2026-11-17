@@ -76,10 +76,15 @@ what happened instead. A screenshot or a short clip helps a lot.
 
 ---
 
-## Audit batch 1 (branch `audit-batch-1`), added 2026-11-17
+## Audit batch 1, added 2026-11-17
 
-Crash guards, the cheap cheat fixes, save guards and three balance changes. Built and reviewed by Quinn and Nico;
-**not seen running by anyone**. Nothing here is in the game until the branch is merged and you publish.
+Crash guards, the cheap cheat fixes, save guards and three balance changes. Built, reviewed by Quinn and Nico, and
+merged into main on 2026-11-17. The Manager saw this much work in Studio on PC: a clean start; the loading
+messages and the portal refusing a loading player; two floor 1 fights and a floor 2 fight; a deliberately broken
+enemy removed with one warning while the room still cleared; a deliberately broken screen stage with the camera
+and HUD carrying on; the no-hit heart once per floor with the new words; the Crypt Keeper killed with stairs and
+the no-hit bonus paid. Not seen: Triple Barrel and Berserker in play, a boss failing, anything on a phone or
+with two players. It is in the game once you publish.
 
 ### By yourself on PC (about 15 minutes)
 

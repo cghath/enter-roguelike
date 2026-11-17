@@ -84,7 +84,7 @@ messages and the portal refusing a loading player; two floor 1 fights and a floo
 enemy removed with one warning while the room still cleared; a deliberately broken screen stage with the camera
 and HUD carrying on; the no-hit heart once per floor with the new words; the Crypt Keeper killed with stairs and
 the no-hit bonus paid. Not seen: Triple Barrel and Berserker in play, a boss failing, anything on a phone or
-with two players. It is in the game once you publish.
+with two players. Published by you on 2026-11-17, with a dated backup of the place saved first.
 
 ### By yourself on PC (about 15 minutes)
 

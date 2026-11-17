@@ -1112,6 +1112,22 @@ test("a damaged save's lists load as far as they can, and saving a set with odd 
 	if not deepEqual(Shared.idList({ repeater = true, pistol = true }, { "a_new_gun" }), { "a_new_gun", "pistol", "repeater" }) then bad("a normal set doesn't save as it did") end
 end)
 
+test("a damaged save's souls, daily day and streak load as 0 unless they're a sane number", function(bad)
+	local max = Shared.SAVED_MAX
+	for _, junk in ipairs({ "nan", "inf", "-inf", "1e400", 0 / 0, math.huge, -math.huge, -1, -0.5, {}, { 5 }, true, "lots", max.souls + 1 }) do
+		local n = Shared.savedCount(junk, max.souls)
+		if n ~= 0 then bad("souls of %s loaded as %s, not 0", tostring(junk), tostring(n)) end
+	end
+	if Shared.savedCount(nil, max.souls) ~= 0 then bad("missing souls should load as 0") end
+	if Shared.savedCount(1234, max.souls) ~= 1234 or Shared.savedCount("1234", max.souls) ~= 1234 or Shared.savedCount(0, max.souls) ~= 0 then bad("ordinary souls don't load as they were") end
+	if Shared.savedCount(max.souls, max.souls) ~= max.souls then bad("the most souls a save can hold doesn't load") end
+	local today = Shared.today()
+	if Shared.savedCount(today, max.dailyDay) ~= today then bad("today's day number (%d) doesn't fit the daily's range", today) end
+	if Shared.savedCount(today + 36500, max.dailyDay) ~= today + 36500 then bad("a day a century from now doesn't fit the daily's range") end
+	if Shared.savedCount(365 * 50, max.streak) ~= 365 * 50 then bad("a 50-year streak doesn't fit the streak's range") end
+	if Shared.savedCount(1e400, max.dailyDay) ~= 0 or Shared.savedCount(-3, max.streak) ~= 0 then bad("a broken daily day or streak got through") end
+end)
+
 test("no gun is both in the game and retired (removing a gun means adding it to RETIRED_GUNS)", function(bad)
 	for id, souls in pairs(Shared.RETIRED_GUNS) do
 		if Shared.ATTACKS[id] then bad("%s is both in ATTACKS and in RETIRED_GUNS", id) end

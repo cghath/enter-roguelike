@@ -390,7 +390,9 @@ else
 	end)
 end
 
--- The portals: a countdown runs while someone stands in a circle, then everyone in it goes down together.
+-- The portals: a countdown runs while someone stands in a circle, then everyone in it goes down together. Someone whose
+-- save is still loading isn't counted (their saved run, and its Continue, can't be offered until it's in), so they
+-- neither go nor start or hold a countdown for the others.
 local portalTimers = {}
 -- selene: allow(shadowing)
 local function updatePortals(step)
@@ -404,7 +406,7 @@ local function updatePortals(step)
 			if open and (party.teleports() or not G.runActive or G.runMode == "phantom") then
 				for _, p in ipairs(Players:GetPlayers()) do
 					local root = rootOf(p)
-					if root and not p:GetAttribute("InRun") and not party.sending[p] and #group < Shared.PARTY_SIZE
+					if root and not p:GetAttribute("InRun") and not party.sending[p] and not p:GetAttribute("SaveLoading") and #group < Shared.PARTY_SIZE
 						and ((root.Position - pad.Position) * flat).Magnitude < Shared.PORTAL_RADIUS then
 						table.insert(group, p)
 					end

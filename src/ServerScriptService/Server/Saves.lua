@@ -76,7 +76,7 @@ end
 -- save): each is read as far as it sensibly can be, and a list keeps only its string ids (Shared.stringIds).
 local function readSave(p, data)
 	-- (Souls picked up while the save was loading are added on top, not lost.)
-	p.souls += tonumber(data.souls) or 0
+	p.souls += Shared.savedCount(data.souls, Shared.SAVED_MAX.souls)
 	for _, id in ipairs(Shared.stringIds(data.guns)) do
 		if Shared.ATTACKS[id] and Shared.ATTACKS[id].gun then
 			p.guns[id] = true
@@ -97,8 +97,8 @@ local function readSave(p, data)
 	p.foundNewer = Shared.newerIds(data.found, Shared.knownGunId)
 	p.skinsNewer = Shared.newerIds(data.skins, function(id) return Shared.COSMETIC_BY_ID[id] ~= nil end)
 	p.startNewer = Shared.newerIds({ data.start }, Shared.knownGunId)[1]
-	p.dailyDay = tonumber(data.dailyDay) or 0
-	p.streak = tonumber(data.streak) or 0
+	p.dailyDay = Shared.savedCount(data.dailyDay, Shared.SAVED_MAX.dailyDay)
+	p.streak = Shared.savedCount(data.streak, Shared.SAVED_MAX.streak)
 	p.trail = type(data.trail) == "string" and data.trail or nil
 	p.possess = type(data.possess) == "string" and data.possess or nil
 	p.skin = type(data.skin) == "string" and data.skin or nil

@@ -1489,7 +1489,7 @@ Shared.CARDS = {
 	{ id = "brutal", rarity = "rare", icon = "💪", name = "Brutal Hosts", text = "Possessed bodies' attacks do 50% more damage" },
 	-- Risky: strong, with a catch
 	{ id = "cracked", rarity = "rare", risky = true, icon = "💀", name = "Cracked Skull", text = "All your damage x1.5, but -1 max heart", once = true },
-	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Your gun does 40% more damage, but rolls recharge 0.5s slower", once = true },
+	{ id = "berserk", rarity = "rare", risky = true, icon = "😠", name = "Berserker", text = "Gun does 40% more damage, but rolls recharge 0.5s slower", once = true },
 	{ id = "hungry", rarity = "rare", risky = true, icon = "🍖", name = "Hungry Hosts", text = "Bodies hit twice as hard, but wear out twice as fast", once = true },
 	-- Legendary (needs = only dealt once you hold that card; and a card isn't dealt once you hold one that needs it)
 	{ id = "double", rarity = "legendary", icon = "=", name = "Double Barrel", text = "Your gun fires two shots side by side", once = true },
@@ -1856,6 +1856,14 @@ function Shared.stringIds(list)
 		if type(id) == "string" then table.insert(out, id) end
 	end
 	return out
+end
+-- A save's count (souls, the daily's day and streak) as a number from 0 to max: anything else (missing, not a number,
+-- NaN, infinite, negative or past max) loads as 0, so a damaged save can't stop every later save being written.
+Shared.SAVED_MAX = { souls = 1e9, dailyDay = 1e6, streak = 1e5 }
+function Shared.savedCount(v, max)
+	local n = tonumber(v)
+	if n and n == n and n >= 0 and n <= max then return n end
+	return 0
 end
 -- Does a save stay as it is when a run reaches this floor? A run the save doesn't belong to (a new one, or a friend's
 -- you've joined) only replaces it by getting at least as far.

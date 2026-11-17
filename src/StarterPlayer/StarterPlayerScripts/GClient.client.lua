@@ -338,7 +338,7 @@ end
 -- The HUD lives in one table to keep the number of local names down.
 -- (The read card's, made with Things to read further down, but used by the effects before then.)
 -- (possessedUntil: when your "You possessed ...!" toast ends, so a room's "cleared!" waits for it: see "clear".)
-local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any, possessedUntil = 0 }
+local hud = { hearts = {}, read = nil :: any, readCard = nil :: any, readClose = nil :: any, gardenFreed = nil :: any, possessedUntil = 0, loadingSince = nil :: any }
 
 -- Hearts and blanks, top left.
 hud.heartRow = make("Frame", { Position = UDim2.new(0, 20, 0, 60), Size = UDim2.new(0, 400, 0, 36), BackgroundTransparency = 1 }, gui)
@@ -2524,6 +2524,7 @@ local lob = {
 	-- (The newer-save message, for a saved run only a newer server can continue: told once in the lobby when it's
 	-- carried, and again on the portal pad, see lob.refresh.)
 	NEWER_WORDS = "Your saved run needs the new update. It's safe: rejoin soon to continue it.", newerTold = false, newerPadAt = -math.huge,
+	loadPadAt = -math.huge, -- (the save-still-loading message on a portal pad, see lob.refresh)
 	always = { leftrun = true, unlocked = true, notenough = true, pickup = true, collected = true, lobby = true, dailydone = true, runsouls = true, runstart = true, soul = true, nopossess = true, tierwin = true, tierlocked = true, bought = true, skinbought = true, tipthanks = true, partysend = true, partyfail = true, partywait = true, partyhome = true, watchsend = true, watchfail = true, watcharrive = true },
 }
 local cards = { open = false, hand = {} } -- the upgrade card picker (see Upgrade cards, further down)
@@ -2706,7 +2707,7 @@ FxRemote.OnClientEvent:Connect(function(kind, a, b, c, d, e)
 	elseif kind == "master" then
 		-- (b: whether this room gave the floor's one no-hit heart; c: whether it deals cards. An older server sends
 		-- neither, and gave a heart every time.)
-		hud.showBanner("NO HITS!", GOLD, 2.8, b ~= false and "Room cleared without a hit: +1 max heart" or c and "Room cleared without a hit: luckier cards" or "Room cleared without a hit: this floor's heart is already yours")
+		hud.showBanner("NO HITS!", GOLD, 2.8, b ~= false and "Room cleared without a hit: +1 max heart" or c and "Room cleared without a hit: better cards" or "Room cleared without a hit: next heart on the next floor")
 		playSound("victory", 1.4)
 	elseif kind == "masterboss" then
 		hud.showBanner("NO HITS!", GOLD, 4, (b or "The Keeper") .. " beaten without a hit: +" .. a .. " souls")
@@ -5564,7 +5565,7 @@ function book.refreshTiles()
 		t.name.Text = owned and Shared.ATTACKS[id].name or "???"
 		t.name.TextColor3 = owned and Shared.ATTACKS[id].color or Color3.fromRGB(150, 140, 170)
 	end
-	book.count.Text = n .. " / " .. #book.list .. " unlocked"
+	book.count.Text = player:GetAttribute("SaveLoading") and "Loading your save…" or n .. " / " .. #book.list .. " unlocked"
 end
 function book.toggle(on)
 	book.open = on
@@ -7627,12 +7628,21 @@ function lob.refresh()
 				or "INTO THE CRYPT" .. (tier.id ~= "normal" and string.format('  <font color="#%s">· %s</font>', tier.color:ToHex(), string.upper(tier.name)) or "")
 			local cd = gameState:GetAttribute("Countdown" .. portal.Name) or 0
 			local waiting = gameState:GetAttribute("Waiting" .. portal.Name) or 0
-			if active then
+			if player:GetAttribute("SaveLoading") then
+				-- (The portals won't take you till your save has loaded: standing on one says so, at most every 5 s.)
+				label.Sub.Text = "Loading your save… one moment"
+				local root = getRoot()
+				if player:GetAttribute("InRun") ~= true and root and ((root.Position - portal.Pad.Position) * flat).Magnitude < Shared.PORTAL_RADIUS
+					and os.clock() - lob.loadPadAt >= 5 then
+					lob.loadPadAt = os.clock()
+					hud.showToast("Your save is still loading. Step in again in a moment.", GOLD, 4)
+				end
+			elseif active then
 				label.Sub.Text = mode == (isDaily and "daily" or "normal") and "A run is underway. Press WATCH to see it" or "Wait for the current run to finish"
 			elseif cd > 0 then
 				label.Sub.Text = "Going down in " .. cd .. "...  (" .. waiting .. (waiting == 1 and " player)" or " players)")
 			elseif isDaily then
-				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or "reward waiting")
+				label.Sub.Text = "Stand in the circle  ·  " .. (player:GetAttribute("DailyDone") and "beaten today" or player:GetAttribute("SaveLoading") and "loading your save…" or "reward waiting")
 			elseif continueFloor > 0 then
 				local who = gameState:GetAttribute("ContinueName") or ""
 				label.Sub.Text = (who == player.DisplayName and "Stand in the circle to continue your run: " or "Stand in the circle with " .. who .. " to continue their run: ") .. Shared.FLOORS[continueFloor].name
@@ -7650,7 +7660,7 @@ function lob.refresh()
 		local streak = player:GetAttribute("DailyStreak") or 0
 		local done = player:GetAttribute("DailyDone") == true
 		local nextStreak = done and streak or streak + 1
-		g.Reward.Text = done and "You've beaten today's daily. Come back tomorrow!" or ("Reward: " .. Shared.dailyReward(nextStreak) .. " souls" .. (nextStreak > 1 and (" (day " .. nextStreak .. " of your streak)") or ""))
+		g.Reward.Text = player:GetAttribute("SaveLoading") and "Reward: loading your save…" or done and "You've beaten today's daily. Come back tomorrow!" or ("Reward: " .. Shared.dailyReward(nextStreak) .. " souls" .. (nextStreak > 1 and (" (day " .. nextStreak .. " of your streak)") or ""))
 		g.Streak.Text = player:GetAttribute("SaveLoading") and "Loading your save…" or "YOUR STREAK: " .. streak .. (streak == 1 and " DAY" or " DAYS")
 		local clears = gameState:GetAttribute("DailyClearsDay") == d.day and gameState:GetAttribute("DailyClears") or ""
 		g.Clears.Text = clears ~= "" and ("Beaten today: " .. clears) or "Nobody has beaten it yet today"
@@ -8093,7 +8103,7 @@ function stage.hud(inRun)
 	-- (The heart is one a floor: after it, a no-hit room still deals luckier cards where it deals cards at all.)
 	local heartLeft = Shared.unscathedHeart(player:GetAttribute("NoHitHeart"), gameState:GetAttribute("Floor"))
 	local cardHere = currentRoom and string.find("," .. (gameState:GetAttribute("CardRooms") or "") .. ",", "," .. currentRoom.id .. ",", 1, true)
-	hud.flawless.Text = noHits and (bossFight and "◆ No hits = bonus souls" or heartLeft and "◆ No hits = +1 max heart" or cardHere and "◆ No hits = luckier cards" or "◆ No hits (floor's heart earned)") or "◇ No-hit bonus lost"
+	hud.flawless.Text = noHits and (bossFight and "◆ No hits = bonus souls" or heartLeft and "◆ No hits = +1 max heart" or cardHere and "◆ No hits = better cards" or "◆ No hits (heart again next floor)") or "◇ No-hit bonus lost"
 	hud.flawless.TextColor3 = noHits and GOLD or Color3.fromRGB(150, 145, 160)
 	hud.cardList.Visible = inRun
 	local picked = player:GetAttribute("Cards") or ""
@@ -8142,8 +8152,16 @@ function stage.hud(inRun)
 		.. special.hudText(gunAttack or Shared.ATTACKS.pistol)
 	hud.gun.TextColor3 = gunAttack and gunAttack.color or GOLD
 	-- (While the server is still loading your save, SaveLoading, no number: coming home from a run mustn't look like a
-	-- wiped save. A server without SaveLoading never sets it, so there it reads as it always did.)
-	hud.souls.Text = player:GetAttribute("SaveLoading") and "Loading your save…"
+	-- wiped save. A server without SaveLoading never sets it, so there it reads as it always did. Souls not here yet
+	-- counts as loading too, unless SaveOff says the save is down: then it's "Souls: 0  (not saving)". After 8 s it
+	-- says the save is safe.)
+	local loading = player:GetAttribute("SaveLoading") or (player:GetAttribute("Souls") == nil and not player:GetAttribute("SaveOff"))
+	if not loading then
+		hud.loadingSince = nil
+	elseif not hud.loadingSince then
+		hud.loadingSince = os.clock()
+	end
+	hud.souls.Text = loading and (os.clock() - hud.loadingSince >= 8 and "Still loading your save (it's safe)" or "Loading your save…")
 		or "Souls: " .. (player:GetAttribute("Souls") or 0) .. (player:GetAttribute("SaveOff") and "  (not saving)" or "")
 	hud.souls.Position = UDim2.new(0, 22, 0, inRun and 196 or 150)
 end

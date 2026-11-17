@@ -1,7 +1,7 @@
 # Spire of Souls: your playtest checklist
 
 The things only real people can test: two players, real teleports, a real phone. The Manager adds to this when a
-change can't be checked in Studio, and clears items once you've reported on them. Last updated 2026-11-12.
+change can't be checked in Studio, and clears items once you've reported on them. Last updated 2026-11-17.
 
 **Before you start**
 
@@ -73,6 +73,55 @@ what happened instead. A screenshot or a short clip helps a lot.
   shouldn't get in the way of the move stick.
 - [ ] **ROLL and WARD.** Before reading anything else: would you have known what these two buttons do? (Asked by
   Nico, who thinks a new player wouldn't.)
+
+---
+
+## Audit batch 1 (branch `audit-batch-1`), added 2026-11-17
+
+Crash guards, the cheap cheat fixes, save guards and three balance changes. Built and reviewed by Quinn and Nico;
+**not seen running by anyone**. Nothing here is in the game until the branch is merged and you publish.
+
+### By yourself on PC (about 15 minutes)
+
+- [ ] **It plays the same.** A normal run on floors 1 and 2: rolling through bullets still protects you, getting
+  hit works as before, bosses die and give the floor, the Keeper's no-hit bonus is still paid. Tell the Manager
+  about anything that feels different.
+- [ ] **Triple Barrel.** Take Double Barrel, then Triple Barrel. *You should see:* three shots close together,
+  the middle one straight ahead, all three hitting one enemy. Do they read as three shots or one fat one?
+- [ ] **Berserker.** *You should see:* "Gun does 40% more damage, but rolls recharge 0.5s slower", and once you
+  hold it, it's never offered again. Does +40% feel worth the slower roll?
+- [ ] **The no-hit heart.** Clear two rooms on one floor without being hit. *You should see:* the first gives
+  "+1 max heart"; the second says "better cards" or "next heart on the next floor". On the next floor the first
+  no-hit room gives a heart again.
+- [ ] **Coming home.** Finish or leave a run and watch the top left as you arrive in the lobby. *You should
+  see:* "Loading your save…", then your souls. Never "Souls: 0". If it takes more than 8 seconds it should say
+  "Still loading your save (it's safe)".
+- [ ] **The portal waits for your save.** Leave a run with a saved run, and walk straight onto the portal as
+  you arrive. *You should see:* "Loading your save… one moment" on the sign, no countdown, and then the Continue
+  offer once it has loaded.
+- [ ] **Shop.** In the style panel, click quickly through several skins, then buy one at once. *You should
+  see:* the one you bought stays on.
+
+### On a real phone
+
+- [ ] The "NO HITS!" banner's second line is readable on a small phone.
+- [ ] Berserker's text fits inside its card.
+- [ ] Rolling feels the same as before, including rolling into a wall.
+
+### With a second player
+
+- [ ] **Rolling into each other** while being shot at: neither of you takes hits you didn't before.
+- [ ] **Bullets stay for your teammate.** One of you gets hit, then walks into more bullets during the flash.
+  *The other should see:* those bullets still there.
+- [ ] **One of you is still loading** at the portal: the other can go down alone; the loading player is not
+  taken along.
+- [ ] After a long fight, nobody is hit by bullets that clearly missed them (tell the Manager if so: it would
+  mean the server has wrongly marked someone as not reporting hits).
+
+### Only on the live game
+
+- [ ] Buy a game pass mid-session. *You should see:* it shows as owned within about 15 seconds; at worst within
+  three minutes, without rejoining.
 
 ---
 

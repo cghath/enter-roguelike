@@ -3,7 +3,8 @@
 -- more contrast and colour). The pools are faint glowing discs, not lights, so they cost nothing toward Roblox's
 -- limit on lights.
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). It first deletes what it
--- built before (Workspace.Dungeon.Decor.LightPools), so it can be run again, after a floor builder too.
+-- built before (Workspace.Dungeon.Decor.LightPools), so it can be run again, after a floor builder too. It doesn't
+-- touch floor 1's rooms, so it doesn't undo CryptPolish (which runs after it, as floor 1's last step).
 local B = {}
 
 local M = Enum.Material

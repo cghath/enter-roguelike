@@ -1,7 +1,7 @@
 # Spire of Souls: your playtest checklist
 
 The things only real people can test: two players, real teleports, a real phone. The Manager adds to this when a
-change can't be checked in Studio, and clears items once you've reported on them. Last updated 2026-11-17.
+change can't be checked in Studio, and clears items once you've reported on them. Last updated 2026-11-23.
 
 **Before you start**
 
@@ -73,6 +73,31 @@ what happened instead. A screenshot or a short clip helps a lot.
   shouldn't get in the way of the move stick.
 - [ ] **ROLL and WARD.** Before reading anything else: would you have known what these two buttons do? (Asked by
   Nico, who thinks a new player wouldn't.)
+
+---
+
+## Floor 1 polish and the Gun Rack pictures, added 2026-11-23
+
+Floor 1's colours, lights and the ground outside its rooms; the arrival text; the Gun Rack sign; and the Gun Rack
+panel's missing pictures. The Manager saw these in Studio on PC: the Entrance, Bone Hall and the boss room with
+the new look; a clean "INTO THE CRYPT" banner with the door arrow fading in after it; "GUN RACK" reading whole;
+guns left on the rack showing their picture and name. Not seen: the other five rooms, a phone, two players.
+
+### By yourself on PC (about 5 minutes)
+
+- [ ] **Walk every room of floor 1.** *You should see:* warm stone walls on a purple floor, a calm dark ground
+  outside the rooms, and nothing poking over a wall top. Tell the Manager about any room that looks wrong.
+- [ ] **Enemies and bullets stand out.** In Bone Hall and the boss room: the Boneheads are clearly not bone piles,
+  and no light on the floor looks like a bullet.
+- [ ] **The Gun Rack.** Pick up a second gun, leave one on a rack, and open the rack again. *You should see:* the
+  gun's picture and name under ON THE RACK. Click it. *You should see:* it comes back to your belt.
+
+### On a real phone
+
+- [ ] **Arriving.** *You should see:* "INTO THE CRYPT" with nothing printed through it; the gold arrow and room
+  name appear once the banner has gone.
+- [ ] **The Gun Rack sign** on floor 1 and on a landing: readable, whole, and not covering the table or the door.
+- [ ] **Can you tell what's what on floor 1** at phone size: enemy, cover, barrel, decoration?
 
 ---
 

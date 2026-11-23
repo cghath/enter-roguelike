@@ -95,6 +95,21 @@ All seven of the team audited the project from their own seats. The whole thing,
 
 ---
 
+## Floor 1 polish (asked by the user, 2026-11-23)
+
+The first level a player sees should look the nicest. Clay and Nico reviewed pictures of three of its eight rooms
+from the game camera, beside floor 5. A backup branch was pushed first: `backup/2026-11-23-before-floor-1-polish`
+(code and art only; floor 1's map lives in the place, covered by the user's 2026-11-17 Download a Copy).
+
+| Step | What | Who | Status |
+|---|---|---|---|
+| A | No new art. The door arrow no longer prints through a banner's words; the Gun Rack sign reads whole and is bigger on phones; calm ground outside the rooms (2,301 parts down to 138); warmer walls, posts and pillars against the purple floor; softer tile lines; duller bones; fainter light pools; the boss room no longer flooded green (its four braziers carried strong green lights) | Mason x2, Quinn, the Manager in Studio | Built and reviewed on branch `floor-1-polish`, 2026-11-23. Seen working in Studio on PC by the Manager. The map changes are in the open place, not saved: `CryptPolish` has an `undo()`. Not merged |
+| B | A crypt kit from Blender, looks only (today's parts stay, invisible, so cover is unchanged): wall-top edging, pillar, coffin and bone pile first; then door arch, brazier, throne and banners for the boss room. One import. Mason places it, which is the bigger job because floor 1 has no room builder | Clay, then Mason | Waiting on your look at Clay's preview pictures |
+
+Left from step A, small: the brazier fires are still bright discs from above (orange now, not yellow), and red
+barrels with yellow tops sit near them; the "INTO THE CRYPT" sign on the Entrance floor is a hand-placed part and
+repeats the banner; nobody has looked at the other five rooms, or at any of this on a phone.
+
 ## What the team would do next (asked by the user, 2026-11-11)
 
 Five of the team answered from their own seats. All five said the same thing first: **play what was merged before

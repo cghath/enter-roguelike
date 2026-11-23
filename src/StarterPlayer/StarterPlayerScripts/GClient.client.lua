@@ -5742,8 +5742,7 @@ function belt.refresh()
 		t.right.Visible = list[k + 1] ~= nil
 	end
 	for k, t in ipairs(belt.rackTiles) do
-		t.id = onRack[k]
-		belt.fill(t, onRack[k])
+		belt.fill(t, onRack[k]) -- (it also keeps the gun's id on the tile, for "take"; setting it first would skip the picture)
 		t.button.Visible = onRack[k] ~= nil
 	end
 	local how = touch.active and "Tap" or pad.active and "A on" or "Click"

@@ -239,6 +239,10 @@ they don't happen twice. Read your own name and "Everyone".
   destroyed the first time the character respawns and then fails without an error (Quinn, 2026-11-12).
 - Removing a gun from the game means adding it to `Shared.RETIRED_GUNS`. An id in neither list is taken for one
   from a newer version: carried in the save, never refunded, and a saved run holding it can't be continued.
+- A new script file must also be added to `default.project.json`, which names every script one by one. Without
+  it Rojo never carries the file into Studio, and nothing warns you: `CryptPolish` was merged that way
+  (2026-11-23). After a merge, the Manager compares every script's size in Studio with the repo, not only the
+  ones the game runs.
 - A boss's or enemy's attack is only fair if the player can see it coming. The first Hedgewarden drew its warning
   line a third as wide as what the lunge hit, and its follow-up thorns had no warning at all. For every attack,
   write down its tell, and make the drawn warning match the real hit.

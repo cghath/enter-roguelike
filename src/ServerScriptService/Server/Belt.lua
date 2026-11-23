@@ -109,9 +109,12 @@ function belt.buildRack(floor)
 		local knob = tower.part(model, "Knob", Vector3.one * 0.7, CFrame.new(x - 2.3, 5.8, z + sz * 6.5), GOLD, Enum.Material.Neon)
 		knob.Shape = Enum.PartType.Ball
 	end
+	-- The sign floats just above the table's north end as the camera sees it (up the screen, clear of the posts' knobs
+	-- and the guns), a little into the room from the wall. Its size is studs plus pixels: about 13 points tall on a
+	-- phone and 24 pixels on a PC.
 	local sign = Instance.new("BillboardGui")
-	sign.Size = UDim2.new(10, 0, 1.8, 0)
-	sign.StudsOffset = Vector3.new(0, 3.6, 0)
+	sign.Size = UDim2.new(8, 42, 1.5, 7)
+	sign.StudsOffset = Vector3.new(2, 9.5, 0)
 	sign.LightInfluence = 0
 	sign.Parent = board
 	local label = Instance.new("TextLabel")

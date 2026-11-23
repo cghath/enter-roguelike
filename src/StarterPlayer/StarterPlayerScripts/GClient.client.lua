@@ -7075,7 +7075,7 @@ end
 -- Between fights, an arrow by your feet points along the corridors to the nearest room still to clear (the boss's,
 -- once the rest are done). Cleared rooms come from the server (GState Cleared); the rooms you've been in are this
 -- screen's own.
-local nav = { floor = 0, visited = {}, boxes = {}, dots = {}, big = false, wasInRun = false, nextPaint = 0, bounds = { minX = 0, maxX = 1, minZ = 0, maxZ = 1 } }
+local nav = { floor = 0, visited = {}, boxes = {}, dots = {}, big = false, wasInRun = false, nextPaint = 0, bannerGone = -10, bounds = { minX = 0, maxX = 1, minZ = 0, maxZ = 1 } }
 nav.frame = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 64), Size = UDim2.fromOffset(190, 190),
 	BackgroundColor3 = Color3.fromRGB(14, 10, 22), BackgroundTransparency = 0.1, AutoButtonColor = false, Text = "", Visible = false, ZIndex = 3 }, gui)
 round(nav.frame, 10)
@@ -7266,6 +7266,22 @@ function nav.update(root)
 		return
 	end
 	dir = dir.Unit
+	-- (Not where a big banner's words are: the room's name would print through them, which happens on phones and
+	-- small windows. It fades back in after. The test leaves the arrow's bob out, so it can't blink at the edge.)
+	if hud.banner.Visible then
+		local origin, b, s = gui.AbsolutePosition, hud.banner, hud.sub
+		local left, top = b.AbsolutePosition.X - origin.X, b.AbsolutePosition.Y - origin.Y
+		local right, bottom = left + b.AbsoluteSize.X, s.AbsolutePosition.Y - origin.Y + s.AbsoluteSize.Y
+		local ax, ay = me.X + dir.X * 78, me.Y + dir.Y * 78
+		if ax + 72 > left and ax - 72 < right and ay + 40 > top and ay - 40 < bottom then
+			nav.bannerGone = now
+			nav.arrow.Visible = false
+			return
+		end
+	end
+	local fade = 1 - math.clamp((now - nav.bannerGone) / 0.4, 0, 1)
+	nav.arrowHead.TextTransparency, nav.arrowHead.TextStrokeTransparency = fade, fade
+	nav.arrowName.TextTransparency, nav.arrowName.TextStrokeTransparency = fade, 0.2 + 0.8 * fade
 	local reach = 78 + math.sin(now * 5) * 6
 	nav.arrow.Visible = true
 	nav.arrow.Position = UDim2.fromOffset(me.X + dir.X * reach, me.Y + dir.Y * reach)

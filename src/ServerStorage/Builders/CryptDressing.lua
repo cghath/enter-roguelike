@@ -4,6 +4,8 @@
 -- Not used by the game: run it in Studio's Edit mode, e.g. loadstring(source)().build(). It first deletes what it
 -- built before (each room's "Dressing" folder), so it can be run again. (The plain corner candles it replaces are
 -- deleted the first time; the tiles keep their first colour in a BaseColor attribute, so recolouring doesn't drift.)
+-- Order: Rock, then this, then Candles, Doors and Atmosphere, and CryptPolish last. This makes its light pools and
+-- moss afresh at full strength, so run CryptPolish again after running this again.
 local B = {}
 
 local SMOOTH = Enum.SurfaceType.Smooth

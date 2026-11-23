@@ -6,8 +6,9 @@
 -- How: the floor's area is cut into 2-stud squares. A square is open if a floor tile, wall or door of the map
 -- covers it; every other square is rock. Rows of rock squares are joined into long strips, and strips that match
 -- the row before are joined into blocks, so the whole floor takes a few hundred parts. Then a scatter of lumps,
--- rubble, roots and moss on top breaks up the flat surface. (Nothing bright or bone-white goes on the rock: from
--- above it would look like something to pick up.)
+-- rubble, roots and moss on top breaks up the flat surface (each floor's own mix, in FLOORS below). (Nothing bright
+-- or bone-white goes on the rock: from above it would look like something to pick up.)
+-- (CryptPolish, floor 1's last step, doesn't touch the rock, so this can be run again before or after it.)
 local B = {}
 
 local CELL = 2
@@ -15,11 +16,15 @@ local MARGIN = 96 -- (rock this far past the outermost rooms: the camera sees ab
 local SMOOTH = Enum.SurfaceType.Smooth
 local M = Enum.Material
 -- Each floor's rock: its top (below the 8-stud walls, so they stand out of it), colours, and what's scattered on it.
+-- shade: how far a block's colour can go from rock toward dark (0 = all the same, 1 = all the way).
+-- spacing: square studs of ground per try at a scatter bit (bigger = fewer bits). lump: a lump's smallest and
+-- biggest width. bits: what a try makes, picked evenly from the list.
 local FLOORS = {
+	-- (Floor 1 is kept calm: from the camera, rubble and roots read as noise. Only a few big lumps.)
 	[1] = { top = 6, rock = Color3.fromRGB(78, 68, 80), dark = Color3.fromRGB(50, 44, 56), material = M.Slate,
-		bits = { "lump", "lump", "lump", "rubble", "rubble", "root", "root" }, zMax = 58 }, -- (the lobby starts at z 65)
+		shade = 0.2, spacing = 2400, lump = { 3.5, 6.5 }, bits = { "lump" }, zMax = 58 }, -- (the lobby starts at z 65)
 	[2] = { top = 5, rock = Color3.fromRGB(66, 62, 70), dark = Color3.fromRGB(42, 40, 48), material = M.Rock,
-		bits = { "lump", "lump", "rubble", "rubble", "slab", "moss", "moss", "root" } },
+		shade = 0.45, spacing = 260, lump = { 2.5, 6 }, bits = { "lump", "lump", "rubble", "rubble", "slab", "moss", "moss", "root" } },
 }
 
 local function part(parent, name, size, cf, color, material, shape)
@@ -92,7 +97,7 @@ local function buildFloor(Shared, root, f, spec, rng)
 		local cx, cz = x0 + (s.i0 * CELL) + w / 2, z0 + (s.j0 * CELL) + d / 2
 		local h = spec.top + 2
 		-- (Each block a slightly different shade, so the rock isn't one flat sheet.)
-		local shade = spec.rock:Lerp(spec.dark, rng:NextNumber(0, 0.45))
+		local shade = spec.rock:Lerp(spec.dark, rng:NextNumber(0, spec.shade))
 		part(folder, "Rock", Vector3.new(w, h, d), CFrame.new(cx, spec.top - h / 2, cz), shade, spec.material)
 		blocks += 1
 	end
@@ -132,14 +137,14 @@ local function buildFloor(Shared, root, f, spec, rng)
 	end
 	local bits = 0
 	local area = (x1 - x0) * (z1 - z0)
-	for _ = 1, math.floor(area / 260) do
+	for _ = 1, math.floor(area / spec.spacing) do
 		local x, z = rng:NextNumber(x0, x1), rng:NextNumber(z0, z1)
 		if rockAt(x, z, 2) then
 			local kind = spec.bits[rng:NextInteger(1, #spec.bits)]
 			local y = spec.top
 			local turn = CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
 			if kind == "lump" then
-				local s = rng:NextNumber(2.5, 6)
+				local s = rng:NextNumber(spec.lump[1], spec.lump[2])
 				part(folder, "Lump", Vector3.new(s, s * rng:NextNumber(0.35, 0.6), s * rng:NextNumber(0.7, 1.1)),
 					CFrame.new(x, y, z) * turn * CFrame.Angles(rng:NextNumber(-0.2, 0.2), 0, rng:NextNumber(-0.2, 0.2)),
 					spec.rock:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.3)), spec.material)

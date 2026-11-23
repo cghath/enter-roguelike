@@ -526,7 +526,7 @@ end
 -- Puts floor 1 back as it was before the first build: every held part home, every hidden one seen, the kit gone.
 function B.undo()
 	local back, shown = restore()
-	return string.format("%d parts put back from ServerStorage.%s, %d shown again, kit pieces removed", back, shown, HELD)
+	return string.format("%d parts put back from ServerStorage.%s, %d shown again, kit pieces removed", back, HELD, shown)
 end
 
 return B

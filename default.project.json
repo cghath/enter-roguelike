@@ -89,6 +89,9 @@
         "CryptDressing": {
           "$path": "src/ServerStorage/Builders/CryptDressing.lua"
         },
+        "CryptPolish": {
+          "$path": "src/ServerStorage/Builders/CryptPolish.lua"
+        },
         "Candles": {
           "$path": "src/ServerStorage/Builders/Candles.lua"
         },

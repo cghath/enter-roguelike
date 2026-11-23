@@ -7,8 +7,9 @@
 -- part back. It only recolours parts already there (colour and transparency, nothing else) in floor 1's folders.
 -- Each part keeps its first colour or transparency in a PolishColor or PolishT attribute, and every run works from
 -- those, so it can be run any number of times (and undo clears them again).
--- Order: this is floor 1's last step, after Rock, CryptDressing, Candles, Doors and Atmosphere. CryptDressing
--- makes its light pools and moss afresh, so after running CryptDressing again, run this again too.
+-- Order: after Rock, CryptDressing, Candles, Doors and Atmosphere; only CryptKit comes after it. CryptDressing
+-- makes its light pools and moss afresh, so after running CryptDressing again, run this again too. CryptKit moves
+-- the parts it replaces out of the workspace, where this undo can't reach them: run CryptKit's undo before this one's.
 local B = {}
 
 local C = Color3.fromRGB

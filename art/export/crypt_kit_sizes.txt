@@ -1,0 +1,15 @@
+crypt_kit.glb (art/blender/crypt_kit.py + export_pieces.py, 2026-11-23, floor 1 polish step B)
+Sizes in Roblox studs (X Y Z); "middle" is where the piece sits in the file (pieces are laid apart for the bake), not
+where it goes in the game: the placement script sets each copy's Size and CFrame.
+ROBLOX piece Kit_WallCap8 size 8.000 0.550 2.600 middle -4.000 -199.725 -300.000 tris 44
+ROBLOX piece Kit_WallCap16 size 16.000 0.550 2.600 middle -20.000 -199.725 -300.000 tris 88
+ROBLOX piece Kit_Corner size 3.000 0.750 3.000 middle -33.500 -199.625 -300.000 tris 18
+ROBLOX piece Kit_Pillar size 5.000 8.650 5.000 middle -41.500 -195.675 -300.000 tris 212
+ROBLOX piece Kit_Coffin size 3.400 1.820 6.600 middle -49.700 -199.090 -300.000 tris 132
+ROBLOX piece Kit_Bones size 3.118 0.940 2.787 middle -57.440 -199.568 -300.269 tris 162
+ROBLOX piece Kit_Brazier size 3.000 2.600 3.000 middle -64.700 -198.700 -300.000 tris 244
+ROBLOX piece Kit_Throne size 7.000 7.000 4.950 middle -73.700 -196.500 -300.000 tris 248
+Facing: front is Roblox -Z. Kit_Coffin's head (cross end) is toward -Z. Kit_Throne's seat faces -Z: against a north
+(-Z) wall facing the room it needs a half turn about Y. Kit_Bones' skulls face +Z (toward the game's camera).
+Kit_Brazier is unlit: the place's fire ball (1.8 across, centred 3.4 above the floor) sits in its mouth, 0.1 above the
+ash heap's top (2.4) and inside the rim (2.6 high, 2.5 across inside).

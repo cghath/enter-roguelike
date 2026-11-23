@@ -1,25 +1,34 @@
-# The Crypt's (floor 1's) first four kit pieces, built in Blender from code the way clockwork_kit.py and garden_kit.py
-# build floors 4 and 5's: a wall-top edging stone (one 8-stud repeat), a clustered stone pillar (one piece for both the
-# boss room's Pillar and the door Post, scaled), a coffin, and a pile of bones with two skulls. Each is its own piece
-# (export_pieces.py makes each one mesh with its own texture), standing on z = 0 at its middle, its front to +Y (the
-# side the game's camera sees: it sits 26 studs toward Roblox +Z), anything long lying along Blender Y (Roblox Z).
+# The Crypt's (floor 1's) room kit, built in Blender from code the way clockwork_kit.py and garden_kit.py build floors
+# 4 and 5's. Eight pieces, each its own mesh (export_pieces.py gives each one its own texture), named Kit_<piece> as
+# the placement script looks for them (anywhere inside ServerStorage.CryptKit). Each is built standing on z = 0 at
+# its middle; the export moves every origin to the middle of its box, which is where the placement script sets
+# Size and CFrame from. Blender's -Y is Roblox's -Z (the "front"), Blender's +Y the side the game's camera is on.
 # Sizes (Roblox X x Y x Z, studs), made to sit where today's plain parts are:
-#   CryptWallCap  8 x 0.55 x 2.6  one repeat; its bottom at the old Cap's bottom (y 7.95). Laid end to end along a
-#                                 wall (kitRun in Garden.lua does it), each stretched a little to fill the run.
-#   CryptPillar   5 x 8.65 x 5    base, shaft and capital in one: the old PillarBase + Pillar + PillarCap (its top
-#                                 0.05 above the old cap's). Scaled to 3.6 x 10.1 x 3.6 it is a door Post with its
-#                                 PostCap. The shaft stays inside 4 x 4 (3 x 3 when scaled), so the invisible
-#                                 collision part is unchanged.
-#   CryptCoffin   3.4 x 1.82 x 6.6  body, lid and gold cross; the head (cross end) toward Roblox -Z.
-#   CryptBones    about 3 x 1 x 3 three bones and two skulls.
+#   Kit_WallCap8   8 x 0.55 x 2.6     one repeat of the wall-top edging (two coping stones), running along X; its
+#                                     bottom goes at the old Cap's bottom (y 7.95). Laid end to end, stretched a
+#                                     little to fill a wall's length plus 0.6.
+#   Kit_WallCap16  16 x 0.55 x 2.6    the same, two repeats (half as many pieces on long walls).
+#   Kit_Corner     3 x 0.75 x 3       a square capstone with a sloped top, laid where two caps meet at a right
+#                                     angle (bottom at 7.95 too): it hides the joint.
+#   Kit_Pillar     5 x 8.65 x 5       plinth, octagonal shaft and capital in one: the old PillarBase + Pillar +
+#                                     PillarCap. Scaled to 3.6 x 10.1 x 3.6 it is a door Post with its PostCap.
+#   Kit_Coffin     3.4 x 1.82 x 6.6   body, lid and gold cross; the head (cross end) toward Roblox -Z.
+#   Kit_Bones      about 3.1 x 0.95 x 2.8  three bones and two skulls, the skulls' faces toward Roblox +Z.
+#   Kit_Brazier    3 x 2.6 x 3        an unlit stone bowl on a stem. The place keeps its own fire ball (1.8 across,
+#                                     centred 3.4 above the floor) and light: the ball sits in the bowl's mouth.
+#   Kit_Throne     7 x 7 x 4.95       a stepped dais, seat, arms and a gabled back with two pinnacles; the seat's
+#                                     front toward Roblox -Z (turn it half round to face a room from its north wall).
 # Run: blender -b --factory-startup -P art/blender/crypt_kit.py -- art/renders/crypt
-#      (builds the kit, renders the preview pictures, saves art/renders/crypt/crypt_kit.blend)
+#      (builds the kit, renders the pictures, saves art/renders/crypt/crypt_kit.blend)
 #      then blender -b art/renders/crypt/crypt_kit.blend -P art/blender/export_pieces.py -- art/export crypt_kit
-#      (writes art/export/crypt_kit.glb; save the ROBLOX piece lines it prints to art/export/crypt_kit_sizes.txt)
-# The preview pictures: crypt_game_compare.png (the game's camera, before | after), crypt_phone.png (the after scene at
-# a phone's 4 pixels per stud) and crypt_phone_x4.png (before | after at phone size, blown up 4 times so the pixels
-# show), crypt_beauty.png (a closer look). The mock room (floor, walls, plain parts, labels) is never exported:
-# export_pieces.py keeps only tagged pieces.
+#      (writes art/export/crypt_kit.glb and a crypt_kit_Kit_<piece>.png texture per piece; save the ROBLOX piece lines
+#      it prints to art/export/crypt_kit_sizes.txt)
+# The pictures: crypt_kit_game.png (all eight in a mock boss room, from the game's camera: 64 up, 26 back, a 70 degree
+# tall view) and crypt_kit_close.png (a closer look). The mock room (floor, walls, the place's fire balls) is never
+# exported: export_pieces.py keeps only tagged pieces.
+# (2026-11-23, step B: the pillar's four side shafts dropped, the bones darkened and made 1.2 times bigger, the 16-stud
+# cap, corner block, brazier and throne added, and the pieces renamed Kit_<piece>. No door arch or banner: from the
+# overhead camera an arch would hide the doorway's gates and players, and a banner on the far wall shows as a slot.)
 import math
 import os
 import random
@@ -27,7 +36,6 @@ import sys
 
 import bmesh
 import bpy
-import numpy as np
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Vector
 
@@ -80,7 +88,7 @@ def wood(name, rgb):
     return m
 
 
-# The palette the Mason is recolouring the plain parts to (2026-11-23 brief); nothing glows.
+# The palette the plain parts were recoloured to in step A (2026-11-23); nothing glows, nothing is pale.
 CAP_STONE = stone("CapStone", (92, 84, 84))
 PILLAR_STONE = stone("PillarStone", (150, 140, 130))
 BASE_STONE = stone("BaseStone", (92, 84, 84))
@@ -88,13 +96,19 @@ COFFIN_WOOD = wood("CoffinWood", (78, 52, 38))
 LID_WOOD = wood("LidWood", (70, 46, 34))
 GOLD = material("Gold", srgb(176, 140, 70), rough=0.35, metal=0.8)
 IRON = material("Iron", srgb(52, 50, 58), rough=0.5, metal=0.8)
-BONE = stone("Bone", (150, 140, 120), spread=0.05, scale=2.0, rough=0.7)
-SOCKET = material("Socket", srgb(48, 42, 42), rough=0.9)
+BONE = stone("Bone", (130, 120, 104), spread=0.05, scale=2.0, rough=0.7)
+SOCKET = material("Socket", srgb(44, 38, 38), rough=0.9)
+SLATE = stone("BrazierSlate", (70, 66, 80), spread=0.06, scale=1.2)
+ASH = stone("Ash", (44, 38, 40), spread=0.12, scale=3.0)
+THRONE_STONE = stone("ThroneStone", (58, 48, 74), spread=0.06)
+BACK_STONE = stone("ThroneBack", (52, 42, 68), spread=0.06)
+VELVET = material("Velvet", srgb(70, 34, 58), rough=0.95)
+PANEL = material("ThronePanel", srgb(38, 30, 50), rough=0.9)
 
 
 # Shapes (flat-shaded, hidden undersides left off) ----------------------------------------------------------------------
 def _cull_ground(bm):
-    """Removes the faces lying flat on the object's lowest level, facing down (it stands on the floor: never seen)."""
+    """Removes the faces lying flat on the object's lowest level, facing down (it stands on something: never seen)."""
     bm.normal_update()
     lo = min(v.co.z for v in bm.verts)
     bad = [f for f in bm.faces if f.normal.z < -0.99 and all(v.co.z <= lo + 1e-4 for v in f.verts)]
@@ -130,8 +144,9 @@ def bm_obj(name, bm, mat, bevel=0.0, smooth=False, cull=True, convex=False):
 
 
 def loft(name, rings, mat, top=False, bottom=False, smooth=False, cull=False):
-    """Rings of points (each counter-clockwise seen from above, the same number in each), bottom to top, joined by
-    quads facing out. A ring the same size as the next at the same height makes a flat step."""
+    """Rings of points (each counter-clockwise seen from above, the same number in each), joined by quads. Going up and
+    out the quads face out; a profile that turns over a rim and back down inside faces in there (it stays one
+    surface). A ring the same as the next makes no faces."""
     bm = bmesh.new()
     vs = [[bm.verts.new(p) for p in ring] for ring in rings]
     n = len(rings[0])
@@ -149,7 +164,7 @@ def loft(name, rings, mat, top=False, bottom=False, smooth=False, cull=False):
 
 
 def poly(n, apothem, z, cx=0.0, cy=0.0, turn=None):
-    """A regular n-sided ring, its flats facing the axes (for 8 sides), counter-clockwise from above."""
+    """A regular n-sided ring, its flats facing the axes (for 4, 8 or 12 sides), counter-clockwise from above."""
     turn = math.pi / n if turn is None else turn
     r = apothem / math.cos(math.pi / n)
     return [(cx + r * math.cos(turn + 2 * math.pi * k / n), cy + r * math.sin(turn + 2 * math.pi * k / n), z) for k in range(n)]
@@ -183,6 +198,55 @@ def bar_x(name, x0, x1, profile, mat, inset=0.0):
     return bm_obj(name, bm, mat, convex=True)
 
 
+def slab_y(name, outline, y0, y1, mat, back=True):
+    """A convex outline of (x, z) points pushed from y0 (its front) back to y1, its bottom left off. back=False leaves
+    off the face against a wall too."""
+    bm = bmesh.new()
+    a = [bm.verts.new((x, y0, z)) for x, z in outline]
+    b = [bm.verts.new((x, y1, z)) for x, z in outline]
+    n = len(outline)
+    for j in range(n):
+        k = (j + 1) % n
+        bm.faces.new((a[j], a[k], b[k], b[j]))
+    bm.faces.new(a)
+    back_face = bm.faces.new(b)
+    obj = bm_obj(name, bm, mat, convex=True, cull=False)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    lo = min(v.co.z for v in bm.verts)
+    bad = [f for f in bm.faces if (f.normal.z < -0.99 and all(v.co.z <= lo + 1e-4 for v in f.verts))
+           or (not back and f.normal.y > 0.99)]
+    bmesh.ops.delete(bm, geom=bad, context="FACES")
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def spire(name, cx, cy, half, z0, z1, z2, mat):
+    """A square shaft from z0 to z1 with a pyramid on top to z2 (open at the bottom: it stands on something)."""
+    bm = bmesh.new()
+    sq = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    lo = [bm.verts.new((cx + sx * half, cy + sy * half, z0)) for sx, sy in sq]
+    hi = [bm.verts.new((cx + sx * half, cy + sy * half, z1)) for sx, sy in sq]
+    tip = bm.verts.new((cx, cy, z2))
+    for j in range(4):
+        k = (j + 1) % 4
+        bm.faces.new((lo[j], lo[k], hi[k], hi[j]))
+        bm.faces.new((hi[j], hi[k], tip))
+    return bm_obj(name, bm, mat, convex=True, cull=False)
+
+
+def flat_face(name, pts, normal, mat):
+    """One flat face through pts, turned to face normal (a painted-on panel)."""
+    bm = bmesh.new()
+    f = bm.faces.new([bm.verts.new(p) for p in pts])
+    bm.normal_update()
+    if f.normal.dot(Vector(normal)) < 0:
+        f.normal_flip()
+    return bm_obj(name, bm, mat, cull=False)
+
+
 def bake_into(obj, m):
     """Moves an object's mesh by a matrix, leaving it at the origin (so later offsets are simple)."""
     obj.data.transform(m @ obj.matrix_world)
@@ -209,28 +273,36 @@ def file_piece(name, width):
     KIT[name] = col
 
 
-# Wall cap edging: two coping stones per 8-stud repeat, each with a gabled (weathered) top and a V-shaped joint
-# between them and at each end (the feet run the full 8, so the piece's size is exactly 8 and repeats butt together),
-# overhanging the 2-thick wall by 0.3 on each side like the old Cap.
+# Wall cap edging: coping stones 4 long, each with a gabled (weathered) top and a V-shaped joint between them and at
+# each end (the feet run the full length, so the piece's size is exact and repeats butt together), overhanging the
+# 2-thick wall by 0.3 on each side like the old Cap. The 8 is two stones, the 16 four.
 COPING = [(-1.3, 0.0), (1.3, 0.0), (1.3, 0.2), (0.8, 0.38), (0.0, 0.55), (-0.8, 0.38), (-1.3, 0.2)]
-for x0, x1 in ((-4.0, 0.0), (0.0, 4.0)):
-    bar_x("Coping", x0, x1, COPING, CAP_STONE, inset=0.06)
-file_piece("CryptWallCap", 8)
+
+
+def coping_run(length):
+    for k in range(int(length // 4)):
+        x0 = -length / 2 + 4 * k
+        bar_x("Coping", x0, x0 + 4, COPING, CAP_STONE, inset=0.06)
+
+
+coping_run(8)
+file_piece("Kit_WallCap8", 8)
+coping_run(16)
+file_piece("Kit_WallCap16", 16)
+
+# Corner block: a square capstone a little taller than the cap, its top sloped to a flat like the cap's ridge.
+loft("CornerStone", [poly(4, a, z, turn=math.pi / 4) for a, z in ((1.5, 0.0), (1.5, 0.5), (1.0, 0.75))], CAP_STONE, top=True)
+file_piece("Kit_Corner", 3)
 
 # Pillar: a square plinth, an octagonal shaft with a moulded foot, a ring halfway, a flared capital and a square
-# abacus on top; four slim shafts on the diagonal faces make it a clustered gothic column.
+# abacus with a sloped (weathered) cushion on top, which is what the game's camera mostly sees.
 block("Plinth", (5, 5, 0.55), (0, 0, 0.275), BASE_STONE, bevel=0.07)
 loft("Shaft", [poly(8, a, z) for a, z in (
     (2.15, 0.55), (1.95, 0.85), (1.6, 0.95), (1.6, 3.85), (1.78, 3.95), (1.78, 4.2), (1.6, 4.3), (1.6, 7.0), (2.2, 7.95))],
     PILLAR_STONE)
-for k in range(4):
-    a = math.pi / 4 + k * math.pi / 2
-    cx, cy = math.cos(a) * 1.74, math.sin(a) * 1.74
-    loft("Colonette", [poly(6, 0.28, z, cx, cy, turn=0) for z in (0.9, 7.05)], PILLAR_STONE, smooth=True)
 block("Abacus", (4.9, 4.9, 0.35), (0, 0, 8.125), BASE_STONE, bevel=0.06, cull=False)
-# (The game's camera sees mostly the top, so the top is a sloped, weathered cushion rather than a flat slab.)
 loft("Cushion", [poly(4, a, z, turn=math.pi / 4) for a, z in ((2.3, 8.3), (1.45, 8.65))], BASE_STONE, top=True)
-file_piece("CryptPillar", 5)
+file_piece("Kit_Pillar", 5)
 
 
 # Coffin: the classic six-sided outline, widest at the shoulders, on a little skirt; a chamfered lid; iron handles;
@@ -257,11 +329,11 @@ for y in (-0.5, 1.7):
     slope = math.atan2(1.6 - 1.0, y_ft - y_sh)
     for s in (-1, 1):
         block("Handle", (0.12, 0.9, 0.12), (s * (half + 0.07), y, 0.85), IRON, rot=(0, 0, s * slope), cull=False)
-file_piece("CryptCoffin", 3.4)
+file_piece("Kit_Coffin", 3.4)
 
 
 # Bone pile: three long bones (a shaft and a knob at each end), two skulls (a low ball with dark eye sockets and a
-# nose, on the facet that faces the camera).
+# nose, on the facet that faces the camera). Built at the preview's size, then made 1.2 times bigger.
 def bone(length, x, y, yaw, lift=0.0, tilt=0.0):
     m = Matrix.Translation((x, y, 0.12 + lift)) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(tilt, 4, "X")
     shaft = loft("BoneShaft", [[(0.09 * math.cos(a), 0.09 * math.sin(a), z) for a in (math.pi / 2, math.pi * 7 / 6, math.pi * 11 / 6)]
@@ -327,12 +399,54 @@ def skull(x, y, yaw, size=1.0):
     bm.free()
 
 
+_first_bone = len(parts)
 bone(1.8, -0.2, -0.45, 0.35)
 bone(1.7, 0.55, 0.2, -1.1)
 bone(1.6, 0.05, -0.15, 1.35, lift=0.2, tilt=0.08)
 skull(-0.75, 0.45, 0.35)
 skull(0.75, -0.65, -0.7, size=0.9)
-file_piece("CryptBones", 3.2)
+for o in parts[_first_bone:]:
+    o.data.transform(Matrix.Scale(1.2, 4))
+file_piece("Kit_Bones", 3.8)
+
+# Brazier: a chamfered square foot, a slim octagonal stem with a collar, a twelve-sided stone bowl with an iron rim
+# that turns over and down inside to a heap of dark ash. Unlit: the place's own fire ball (1.8 across, its middle 3.4
+# up) sits in the mouth, its bottom (2.5 up) 0.1 above the ash heap's top and inside the
+# rim (2.6 up, 2.5 across inside).
+loft("Foot", [poly(4, a, z, turn=math.pi / 4) for a, z in ((1.2, 0.0), (1.2, 0.22), (1.02, 0.32))], SLATE, top=True)
+loft("Stem", [poly(8, a, z) for a, z in ((0.75, 0.32), (0.4, 0.62), (0.5, 1.5))], SLATE)
+loft("Collar", [poly(8, 0.58, z) for z in (0.95, 1.12)], IRON, top=True, bottom=True)
+loft("Bowl", [poly(12, a, z) for a, z in ((0.55, 1.45), (1.1, 1.92), (1.43, 2.4))], SLATE, bottom=True)
+loft("Rim", [poly(12, a, z) for a, z in ((1.43, 2.4), (1.5, 2.4), (1.5, 2.6), (1.25, 2.6), (0.95, 2.25))], IRON)
+_ash = bmesh.new()
+_ring = [_ash.verts.new(p) for p in poly(12, 0.97, 2.25)]
+_peak = _ash.verts.new((0, 0, 2.4))
+for j in range(12):
+    _ash.faces.new((_ring[j], _ring[(j + 1) % 12], _peak))
+bm_obj("Ash", _ash, ASH, cull=False, convex=True)
+file_piece("Kit_Brazier", 3)
+
+# Throne: two dais steps, a seat with a velvet cushion between two arms, and a tall back with a pointed gable and a
+# dark lancet panel, flanked by two pinnacles. Seat front toward -Y (Roblox -Z); the back stands at +Y.
+D = 4.95 / 2  # (half the depth: the box runs y -D to +D)
+BACK_Y = D - 1.2  # (the back slab's front face)
+block("DaisLow", (7, 2 * D, 0.45), (0, 0, 0.225), THRONE_STONE, bevel=0.05)
+block("DaisHigh", (6.2, D + 1.95, 0.45), (0, (D - 1.95) / 2, 0.675), THRONE_STONE, bevel=0.05)
+block("Seat", (3.8, BACK_Y + 1.55, 1.0), (0, (BACK_Y - 1.55) / 2, 1.4), THRONE_STONE)
+block("Cushion", (3.6, BACK_Y + 1.5 - 0.05, 0.25), (0, (BACK_Y - 1.5 - 0.05) / 2, 2.02), VELVET, bevel=0.08)
+for s in (-1, 1):
+    block("Arm", (0.75, BACK_Y + 1.6, 2.0), (s * 2.275, (BACK_Y - 1.6) / 2, 1.9), THRONE_STONE)
+    block("ArmTop", (0.95, BACK_Y + 1.8, 0.2), (s * 2.275, (BACK_Y - 1.8) / 2, 3.0), BACK_STONE, bevel=0.05)
+    spire("ArmFinial", s * 2.275, -1.55, 0.22, 3.1, 3.3, 3.75, BACK_STONE)
+    spire("Pinnacle", s * 3.05, BACK_Y + 0.6, 0.42, 0.9, 5.3, 6.4, BACK_STONE)
+slab_y("Back", [(-2.65, 0.9), (2.65, 0.9), (2.65, 5.5), (0.0, 7.0), (-2.65, 5.5)], BACK_Y, D, BACK_STONE, back=False)
+# (The lancet panel: a pointed arch painted just in front of the back's face, above the cushion.)
+# (Each side of the point is an arc about the other side's foot, like a real lancet, squashed to 0.55 of its height.)
+_side = [(-1.55 + 3.1 * math.cos(math.radians(a)), 4.6 + 0.55 * 3.1 * math.sin(math.radians(a))) for a in (15, 30, 45)]
+_arch = [(1.55, 2.2), (1.55, 4.6)] + _side + [(0.0, 4.6 + 0.55 * 3.1 * math.sin(math.radians(60)))] \
+    + [(-x, z) for x, z in reversed(_side)] + [(-1.55, 4.6), (-1.55, 2.2)]
+flat_face("Panel", [(x, BACK_Y - 0.015, z) for x, z in _arch], (0, -1, 0), PANEL)
+file_piece("Kit_Throne", 7)
 
 
 # Triangle counts (as exported: modifiers applied) --------------------------------------------------------------------
@@ -346,50 +460,50 @@ def tris(col):
     return n
 
 
+def extent(col):
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in col.objects:
+        me = o.evaluated_get(dg).to_mesh()
+        pts += [o.matrix_world @ v.co for v in me.vertices]
+        o.evaluated_get(dg).to_mesh_clear()
+    return [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
+
+
 for name, col in KIT.items():
-    print("TRIS %s %d" % (name, tris(col)))
+    x, y, z = extent(col)
+    print("TRIS %s %d  size (Roblox X Y Z) %.3f %.3f %.3f" % (name, tris(col), x, z, y))
 
 
-# The preview room: a corner of a crypt room on slate tiles, today's plain parts beside the kit -----------------------
-SHARED = bpy.data.collections.new("PreviewShared")
-BEFORE = bpy.data.collections.new("PreviewBefore")
-AFTER = bpy.data.collections.new("PreviewAfter")
-for c in (SHARED, BEFORE, AFTER):
-    scene.collection.children.link(c)
+# The preview room: a mock boss room on slate tiles, a copy of every piece -------------------------------------------
+ROOM = bpy.data.collections.new("PreviewRoom")
+scene.collection.children.link(ROOM)
 
 
-def into(col, obj):
+def into(obj):
     for c in list(obj.users_collection):
         c.objects.unlink(obj)
-    col.objects.link(obj)
+    ROOM.objects.link(obj)
     if obj in parts:
         parts.remove(obj)  # (preview only: never a piece)
     return obj
 
 
-def plain(col, name, size, loc, mat, rot=(0, 0, 0), shape="box"):
-    """One of today's plain Roblox parts."""
-    if shape == "ball":
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=size[0] / 2, location=loc, segments=24, ring_count=14)
-        o = bpy.context.object
-        for p in o.data.polygons:
-            p.use_smooth = True
-        o.data.materials.append(mat)
-    else:
-        bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
-        o = bpy.context.object
-        o.scale = size
-        o.data.materials.append(mat)
+def plain(name, size, loc, mat):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
+    o = bpy.context.object
+    o.scale = size
+    o.data.materials.append(mat)
     o.name = name
-    return into(col, o)
+    return into(o)
 
 
-def place(col, piece, loc, rot=0.0, scale=(1, 1, 1)):
+def place(piece, loc, rot=0.0, scale=(1, 1, 1)):
     e = bpy.data.objects.new(piece + "Copy", None)
     e.instance_type = "COLLECTION"
     e.instance_collection = KIT[piece]
     e.location, e.rotation_euler, e.scale = loc, (0, 0, rot), scale
-    col.objects.link(e)
+    ROOM.objects.link(e)
     return e
 
 
@@ -404,79 +518,59 @@ _ramp.color_ramp.elements[0].color = (*srgb(92, 88, 106), 1)
 _ramp.color_ramp.elements[1].color = (*srgb(108, 104, 122), 1)
 _nt.links.new(_info.outputs["Random"], _ramp.inputs["Fac"])
 _nt.links.new(_ramp.outputs["Color"], _nt.nodes["Principled BSDF"].inputs["Base Color"])
-INK = material("LabelInk", srgb(200, 196, 210), rough=0.8)
-P_PILLAR = material("PlainPillar", srgb(150, 140, 130), rough=0.6)
-P_DARK = material("PlainDark", srgb(92, 84, 84), rough=0.6)
-P_WOOD = material("PlainWood", srgb(78, 52, 38), rough=0.7)
-P_GOLD = material("PlainGold", srgb(176, 140, 70), rough=0.35, metal=0.8)
-P_BONE = material("PlainBone", srgb(150, 140, 120), rough=0.6)
+FIRE = material("PlaceFireBall", srgb(255, 140, 50), rough=0.5, glow=6.0)
 
 
 def floor(x0, x1, y0, y1):
-    o = plain(SHARED, "Slab", (x1 - x0, y1 - y0, 0.5), ((x0 + x1) / 2, (y0 + y1) / 2, -0.3), SLAB)
+    plain("Slab", (x1 - x0, y1 - y0, 0.5), ((x0 + x1) / 2, (y0 + y1) / 2, -0.3), SLAB)
     for i in range(int((x1 - x0) // 4)):
         for j in range(int((y1 - y0) // 4)):
-            plain(SHARED, "Tile", (3.84, 3.84, 0.1), (x0 + 2 + 4 * i, y0 + 2 + 4 * j, -0.05), TILE)
-    return o
+            plain("Tile", (3.84, 3.84, 0.1), (x0 + 2 + 4 * i, y0 + 2 + 4 * j, -0.05), TILE)
 
 
-def wall_x(x0, x1, y, n_caps):
-    """A 2-thick, 8-tall wall along X from x0 to x1 centred on y, its edging (after) or plain Cap (before)."""
-    plain(SHARED, "Wall", (x1 - x0, 2, 8), ((x0 + x1) / 2, y, 4), WALL)
-    for k in range(int((x1 - x0) // 16)):
-        plain(BEFORE, "Cap", (16.6, 2.6, 0.5), (x0 + 8 + 16 * k, y, 8.2 + 0.01 * k), P_DARK)  # (no flicker where two meet)
-    step = (x1 - x0 + 0.6) / n_caps
-    for k in range(n_caps):
-        place(AFTER, "CryptWallCap", (x0 - 0.3 + step * (k + 0.5), y, 7.95), scale=(step / 8, 1, 1))
+def caps(a0, a1, at, along_x):
+    """Caps over a wall from a0 to a1 (plus 0.3 at each end), as many 16s as fit, an 8 for what's left, all stretched
+    to fill (what a placement script would do)."""
+    length = a1 - a0 + 0.6
+    n16 = int(length // 16)
+    n8 = 1 if length - 16 * n16 >= 4 else 0
+    if n16 + n8 == 0:
+        n8 = 1
+    stretch = length / (16 * n16 + 8 * n8)
+    pos = a0 - 0.3
+    for piece, size in [("Kit_WallCap16", 16)] * n16 + [("Kit_WallCap8", 8)] * n8:
+        mid = pos + size * stretch / 2
+        pos += size * stretch
+        loc = (mid, at, 7.95) if along_x else (at, mid, 7.95)
+        place(piece, loc, rot=0 if along_x else math.pi / 2, scale=(stretch, 1, 1))
 
 
-def wall_y(x, y0, y1, n_caps):
-    plain(SHARED, "Wall", (2, y1 - y0, 8), (x, (y0 + y1) / 2, 4), WALL)
-    for k in range(int((y1 - y0) // 16)):
-        plain(BEFORE, "Cap", (2.6, 16.6, 0.5), (x, y0 + 8 + 16 * k, 8.215 + 0.01 * k), P_DARK)
-    step = (y1 - y0 + 0.6) / n_caps
-    for k in range(n_caps):
-        place(AFTER, "CryptWallCap", (x, y0 - 0.3 + step * (k + 0.5), 7.95), rot=math.pi / 2, scale=(step / 8, 1, 1))
+def wall_x(x0, x1, y):
+    plain("Wall", (x1 - x0, 2, 8), ((x0 + x1) / 2, y, 4), WALL)
+    caps(x0, x1, y, True)
 
 
-def pillar_pair(x, y, post=False):
-    if post:
-        plain(BEFORE, "Post", (3, 3, 9.5), (x, y, 4.75), P_PILLAR)
-        plain(BEFORE, "PostCap", (3.6, 3.6, 0.6), (x, y, 9.8), P_DARK)
-        place(AFTER, "CryptPillar", (x, y, 0), scale=(0.72, 0.72, 10.1 / 8.65))
-    else:
-        plain(BEFORE, "Pillar", (4, 4, 8), (x, y, 4), P_PILLAR)
-        plain(BEFORE, "PillarBase", (5, 5, 0.8), (x, y, 0.4), P_DARK)
-        plain(BEFORE, "PillarCap", (5, 5, 0.6), (x, y, 8.3), P_DARK)
-        place(AFTER, "CryptPillar", (x, y, 0))
+def wall_y(x, y0, y1):
+    plain("Wall", (2, y1 - y0, 8), (x, (y0 + y1) / 2, 4), WALL)
+    caps(y0, y1, x, False)
 
 
-def coffin_pair(x, y, rot=0.0):
-    r = Matrix.Rotation(rot, 4, "Z")
-
-    def at(dx, dy, z):
-        return tuple(Vector((x, y, 0)) + r @ Vector((dx, dy, z)))
-
-    plain(BEFORE, "Coffin", (3.2, 6.4, 1.4), at(0, 0, 0.7), P_WOOD, rot=(0, 0, rot))
-    plain(BEFORE, "Lid", (3.4, 6.6, 0.3), at(0, 0, 1.55), P_WOOD, rot=(0, 0, rot))
-    plain(BEFORE, "Cross", (0.5, 1.6, 0.1), at(0, -1.2, 1.75), P_GOLD, rot=(0, 0, rot))
-    plain(BEFORE, "Cross", (1.6, 0.5, 0.1), at(0, -1.5, 1.75), P_GOLD, rot=(0, 0, rot))
-    place(AFTER, "CryptCoffin", (x, y, 0), rot=rot)
-
-
-def bones_pair(x, y, rot=0.0):
-    for k in range(4):
-        a = rot + random.uniform(0, math.pi)
-        plain(BEFORE, "Bone", (0.3, 1.8, 0.3), (x + random.uniform(-0.9, 0.9), y + random.uniform(-0.9, 0.9), 0.15 + 0.3 * (k == 3)), P_BONE, rot=(0, 0, a))
-    for dx, dy in ((-0.7, 0.5), (0.8, -0.5)):
-        plain(BEFORE, "Skull", (1.0, 1.0, 1.0), (x + dx, y + dy, 0.5), P_BONE, shape="ball")
-    place(AFTER, "CryptBones", (x, y, 0), rot=rot)
-
-
-def label(word, loc):
-    o = text("Label" + word, word, 1.8, loc, INK, rot=(0, 0, math.pi), depth=0.03)
-    o.visible_shadow = False
-    return o
+def fire_ball(x, y):
+    """The place's own fire ball over a brazier (not part of the kit), and its light."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.9, location=(x, y, 3.4), segments=24, ring_count=14)
+    o = bpy.context.object
+    for p in o.data.polygons:
+        p.use_smooth = True
+    o.data.materials.append(FIRE)
+    o.name = "PlaceFireBall"
+    into(o)
+    lamp = bpy.data.lights.new("PlaceFireLight", "POINT")
+    lamp.energy = 900
+    lamp.color = (1.0, 0.6, 0.3)
+    lamp.shadow_soft_size = 0.9
+    lo = bpy.data.objects.new("PlaceFireLight", lamp)
+    lo.location = (x, y, 3.4)
+    ROOM.objects.link(lo)
 
 
 def light_rig():
@@ -494,7 +588,7 @@ def light_rig():
     so.rotation_euler = (math.radians(-32), 0, math.radians(28))
     scene.collection.objects.link(so)
     scene.render.engine = "CYCLES"
-    scene.cycles.samples = 64
+    scene.cycles.samples = 96
     scene.cycles.use_denoising = True
     scene.view_settings.view_transform = "Standard"
     try:
@@ -513,74 +607,48 @@ def light_rig():
     return cam
 
 
-def show(col, on):
-    col.hide_render = not on
-
-
 def render(path):
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
     return path
 
 
-def pixels(path):
-    img = bpy.data.images.load(path)
-    w, h = img.size
-    a = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
-    bpy.data.images.remove(img)
-    return a
-
-
-def write(path, a):
-    h, w = a.shape[:2]
-    img = bpy.data.images.new(os.path.basename(path), w, h, alpha=True)
-    img.pixels.foreach_set(a.ravel())
-    img.filepath_raw = path
-    img.file_format = "PNG"
-    img.save()
-    bpy.data.images.remove(img)
-    return path
-
-
-def side_by_side(a, b, gap=8):
-    sep = np.ones((a.shape[0], gap, 4), np.float32)
-    return np.concatenate([a, sep, b], axis=1)
-
-
 if PREVIEW:
-    # The room corner: a back wall the camera faces, a side wall, two pillars, two coffins, two bone piles.
-    floor(-28, 20, -16, 20)
-    wall_x(-20, 12, -11, 4)
-    wall_y(-19, -10, 6, 2)
-    pillar_pair(-9, -3)
-    pillar_pair(5, -3)
-    coffin_pair(-13, 3)
-    coffin_pair(1, 6, rot=math.pi / 2)
-    bones_pair(-15.5, -7)
-    bones_pair(8.5, 3.5, rot=0.8)
-    lab_before = into(BEFORE, label("BEFORE", (-4, 12.5, 0.02)))
-    lab_after = into(AFTER, label("AFTER", (-4, 12.5, 0.02)))
-    # The beauty set, off to the side: a short run of wall, a pillar and a door post, a coffin, a bone pile.
-    floor(52, 108, -16, 16)
-    wall_x(64, 96, -7, 4)
-    pillar_pair(70, -2)
-    pillar_pair(76.5, -3.2, post=True)
-    coffin_pair(84, 0.5)
-    bones_pair(90.5, 1.5, rot=-0.3)
-    for o in BEFORE.objects:
-        if o.location.x > 40:
-            o.hide_render = True  # (the beauty shot shows only the kit)
+    # A boss room's north end: the back wall (far from the camera) with the throne against it between two braziers,
+    # a side wall each way (the right one with a doorway between two posts), the corner blocks where the caps meet,
+    # four pillars, two coffins and two bone piles.
+    floor(-28, 28, -20, 20)
+    wall_x(-22, 22, -13)
+    wall_y(-21, -12, 12)
+    wall_y(21, -12, -3)
+    wall_y(21, 5, 12)
+    for x in (-21, 21):
+        place("Kit_Corner", (x, -13, 7.95))
+    for y in (-3, 5):
+        place("Kit_Pillar", (21, y, 0), scale=(0.72, 0.72, 10.1 / 8.65))  # (a door post)
+    for x in (-10, 10):
+        for y in (-5, 6):
+            place("Kit_Pillar", (x, y, 0))
+    place("Kit_Throne", (0, -12 + D, 0), rot=math.pi)  # (half round: facing the room from the north wall)
+    for x in (-6, 6):
+        place("Kit_Brazier", (x, -9.5, 0))
+        fire_ball(x, -9.5)
+    place("Kit_Coffin", (-16, 2, 0))
+    place("Kit_Coffin", (15, 9, 0), rot=math.pi / 2)
+    place("Kit_Bones", (-4.5, 3.5, 0), rot=0.3)
+    place("Kit_Bones", (14.5, -7.5, 0), rot=-0.6)
 
     cam = light_rig()
     # The game's camera: 64 up and 26 back (Roblox +Z, Blender +Y) from the point it looks at, a 70 degree tall view.
-    look = Vector((-4, -1, 0))
+    look = Vector((0, -1, 0))
     cam.location = look + Vector((0, 26, 64))
     cam.rotation_euler = (look - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.data.sensor_fit = "VERTICAL"
     cam.data.angle_y = math.radians(70)
     bpy.context.view_layer.update()
-    # (Only the room corner is kept from the whole frame, at the scale the full frame gives.)
-    corners = [Vector((x, y, z)) for x in (-21, 13) for y in (-13, 14) for z in (0, 9)]
+    # (A 1080p screen at twice its size, about 22 pixels a stud; only the room is kept, at the scale the full frame
+    # gives.)
+    corners = [Vector((x, y, z)) for x in (-23, 23) for y in (-15, 14) for z in (0, 10)]
     pts = [world_to_camera_view(scene, cam, c) for c in corners]
     scene.render.use_border = True
     scene.render.use_crop_to_border = True
@@ -588,35 +656,18 @@ if PREVIEW:
     scene.render.border_max_x = min(1, max(p.x for p in pts) + 0.01)
     scene.render.border_min_y = max(0, min(p.y for p in pts) - 0.01)
     scene.render.border_max_y = min(1, max(p.y for p in pts) + 0.01)
-    OUTS = {}
-    # A 1080p screen at twice its size (about 22 pixels a stud), then a phone (375 tall: about 4 pixels a stud).
-    for res, tag_ in (((3840, 2160), "desk"), ((667, 375), "phone")):
-        scene.render.resolution_x, scene.render.resolution_y = res
-        for which, on in (("before", BEFORE), ("after", AFTER)):
-            show(BEFORE, which == "before")
-            show(AFTER, which == "after")
-            OUTS[(tag_, which)] = render(os.path.join(OUT, "_crypt_%s_%s.png" % (tag_, which)))
-    write(os.path.join(OUT, "crypt_game_compare.png"), side_by_side(pixels(OUTS[("desk", "before")]), pixels(OUTS[("desk", "after")])))
-    pa = pixels(OUTS[("phone", "after")])
-    write(os.path.join(OUT, "crypt_phone.png"), pa)
-    big = side_by_side(pixels(OUTS[("phone", "before")]), pa, gap=2)
-    write(os.path.join(OUT, "crypt_phone_x4.png"), np.repeat(np.repeat(big, 4, axis=0), 4, axis=1))
-    write(os.path.join(OUT, "crypt_game_after.png"), pixels(OUTS[("desk", "after")]))
-    for p in OUTS.values():
-        os.remove(p)
+    scene.render.resolution_x, scene.render.resolution_y = 3840, 2160
+    render(os.path.join(OUT, "crypt_kit_game.png"))
 
-    # The beauty shot: low and close, from the camera's side.
+    # The closer shot: lower, from the camera's side, on the throne end.
     scene.render.use_border = False
-    show(BEFORE, False)
-    show(AFTER, True)
-    lab_after.hide_render = True
     scene.render.resolution_x, scene.render.resolution_y = 1800, 1100
     cam.data.sensor_fit = "AUTO"
-    cam.data.lens = 30
-    target = Vector((80.5, -1.5, 3.4))
-    cam.location = Vector((80.5, 23, 12.5))
+    cam.data.lens = 28
+    target = Vector((0, -6, 3.0))
+    cam.location = Vector((6, 16, 14))
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     scene.cycles.samples = 128
-    render(os.path.join(OUT, "crypt_beauty.png"))
+    render(os.path.join(OUT, "crypt_kit_close.png"))
 
 save("crypt_kit")

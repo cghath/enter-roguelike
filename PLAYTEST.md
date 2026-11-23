@@ -92,6 +92,12 @@ guns left on the rack showing their picture and name. Not seen: the other five r
 - [ ] **The Gun Rack.** Pick up a second gun, leave one on a rack, and open the rack again. *You should see:* the
   gun's picture and name under ON THE RACK. Click it. *You should see:* it comes back to your belt.
 
+- [ ] **The crypt kit (step B).** Walk floor 1 again. *You should see:* stone edging along every wall top with a
+  block at each corner, shaped door posts, coffin-shaped coffins in Bone Hall, bone piles in the corners, and in
+  the boss room four shaped pillars, four braziers with their fires sitting in them, and a throne facing you.
+- [ ] **Cover still works.** Stand behind a boss-room pillar and a door post. *You should see:* they block you
+  and stop bullets exactly as before.
+
 ### On a real phone
 
 - [ ] **Arriving.** *You should see:* "INTO THE CRYPT" with nothing printed through it; the gold arrow and room

@@ -140,8 +140,10 @@ To restore, drag a `.rbxm` into Studio (or use Import) and move its contents bac
 - To rebuild a floor's map after changing its rooms in `GShared`, run its builder in Edit mode:
   `loadstring(game.ServerStorage.Builders.Observatory.Source)().build()`. Then run the ones that dress the maps,
   in this order, since a floor builder makes its doors and rooms afresh: Rock, CryptDressing (floor 1), Candles,
-  Doors, Atmosphere, and last CryptPolish (floor 1's colours and lights; it has an `undo()`). Each deletes or
-  redoes what it did before, so any of them can be run again. Then save the place.
+  Doors, Atmosphere, CryptPolish (floor 1's colours and lights) and last CryptKit (floor 1's Blender pieces from
+  `ServerStorage.CryptKit`, laid over its plain parts). Each deletes or redoes what it did before, so any of them can
+  be run again. CryptPolish and CryptKit both have an `undo()`; run CryptKit's first, since it holds the plain parts
+  it replaced in `ServerStorage.CryptKitHeld`, out of CryptPolish's reach. Then save the place.
 - In Studio playtests, the red DEV button and the Dev remote help: `gun` (any gun), `god`, `boss` (to this floor's
   boss door), `floor` (jump the run to floor N's landing) and `killall`.
 

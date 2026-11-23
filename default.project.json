@@ -92,6 +92,9 @@
         "CryptPolish": {
           "$path": "src/ServerStorage/Builders/CryptPolish.lua"
         },
+        "CryptKit": {
+          "$path": "src/ServerStorage/Builders/CryptKit.lua"
+        },
         "Candles": {
           "$path": "src/ServerStorage/Builders/Candles.lua"
         },
